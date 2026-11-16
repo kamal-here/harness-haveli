@@ -605,6 +605,13 @@ class Engine(object):
                 env_clear = True
             if flags.get("noop"):
                 return ("opaque", None)
+            if "text" in flags:
+                text = flags["text"]
+                if text.u:
+                    self.ask("43", "a command string only known at run time")
+                else:
+                    self.walk_text(text.t, scope.copy(), depth, "43")
+                return ("opaque", None)
         if not words:
             return ("opaque", None)
         self.cur = " ".join(w.t.replace("\x00", "?") for w in words)[:400]
@@ -756,7 +763,8 @@ class Engine(object):
                  "taskset", "watch", "strace", "dtruss", "busybox", "setsid", "noglob", "nocorrect")
 
     def strip_wrapper(self, name, rest, scope, penv, depth):
-        """Return (remaining words, flags) when `name` is a wrapper, else None."""
+        """Return (remaining words, flags) when `name` is a wrapper, else None. flags may carry
+        "text": a command string the wrapper hands to `sh -c` (watch, script -c)."""
         if name not in self._WRAPPERS:
             return None
         if name == "busybox":
@@ -778,6 +786,8 @@ class Engine(object):
         npos = self._W_POS.get(name, 0)
         i = 0
         have_c = False
+        c_text = None
+        watch_exec = False
         while i < len(rest):
             t = rest[i].t
             if t == "--":
@@ -785,62 +795,134 @@ class Engine(object):
                 break
             if t.startswith("-") and len(t) > 1:
                 base = t.split("=", 1)[0]
+                if name == "watch" and t in ("-x", "--exec"):
+                    watch_exec = True
                 if t == "-c" and name == "taskset":
                     have_c = True
                     i += 2
                     continue
+                if name == "script" and (t in ("-c", "--command") or t.startswith("--command=")
+                                         or (not t.startswith("--") and "c" in t[1:])):
+                    # util-linux `script -c <cmd>`: the command string runs through a shell
+                    if t.startswith("--command="):
+                        c_text = rest[i]._replace(t=t.split("=", 1)[1])
+                        i += 1
+                    elif not t.startswith("--") and not t.endswith("c"):
+                        c_text = rest[i]._replace(t=t[t.index("c", 1) + 1:])
+                        i += 1
+                    elif i + 1 < len(rest):
+                        c_text = rest[i + 1]
+                        i += 2
+                    else:
+                        i += 1
+                    continue
                 if base in arg_opts and "=" not in t:
                     i += 2
-                else:
-                    i += 1
+                    continue
+                if not t.startswith("--") and len(t) > 2:
+                    # a short-option cluster (`-iu root`): the first letter that takes a value
+                    # takes the rest of the cluster, or the next word when it is the last letter
+                    taken = False
+                    for k in range(1, len(t)):
+                        if "-" + t[k] in arg_opts:
+                            i += 2 if k == len(t) - 1 else 1
+                            taken = True
+                            break
+                    if not taken:
+                        i += 1
+                    continue
+                i += 1
                 continue
             break
+        if c_text is not None:
+            return [], {"text": c_text}
         if name == "taskset" and not have_c:
             i += 1
-        else:
-            i += npos if name not in ("script",) else (npos if not any(a.t == "-c" for a in rest) else 0)
+        elif name != "script" or not any(a.t == "-c" for a in rest):
+            i += npos
         if name == "flock" and any(a.t == "-c" for a in rest):
             return [], {"noop": True}
+        if name == "watch" and not watch_exec and i < len(rest):
+            # watch joins its arguments and runs them with `sh -c`
+            tail = rest[i:]
+            joined = " ".join(a.t for a in tail)
+            return [], {"text": A(joined, any(a.u for a in tail), False)}
         return rest[i:], {}
 
     def strip_env(self, rest, scope, penv, depth):
         flags = {}
         i = 0
         extra = []
+        split = None
         while i < len(rest):
             t = rest[i].t
             if t == "--":
                 i += 1
                 break
-            if t in ("-i", "-", "--ignore-environment"):
+            if t in ("-", "--ignore-environment"):
                 flags["clear_env"] = True
                 i += 1
-            elif t in ("-u", "--unset") and i + 1 < len(rest):
-                if rest[i + 1].t == "CLAUDECODE":
-                    flags["clear_env"] = True
-                    self.deny("35", "do not unset CLAUDECODE")
-                i += 2
-            elif t.startswith("--unset="):
-                if t.split("=", 1)[1] == "CLAUDECODE":
-                    flags["clear_env"] = True
-                    self.deny("35", "do not unset CLAUDECODE")
+                continue
+            if t.startswith("--"):
+                key, eq, val = t.partition("=")
+                if key in ("--unset", "--chdir", "--split-string", "--argv0", "--default-signal",
+                           "--ignore-signal", "--block-signal"):
+                    if not eq:
+                        if i + 1 >= len(rest):
+                            i += 1
+                            continue
+                        val = rest[i + 1].t
+                        i += 2
+                    else:
+                        i += 1
+                    if key == "--unset" and val == "CLAUDECODE":
+                        flags["clear_env"] = True
+                        self.deny("35", "do not unset CLAUDECODE")
+                    if key == "--split-string":
+                        split = A(val, rest[i - 1].u)
+                        break
+                    continue
                 i += 1
-            elif t in ("-C", "--chdir", "-P") and i + 1 < len(rest):
-                i += 2
-            elif t in ("-S", "--split-string") and i + 1 < len(rest):
-                try:
-                    parts = shlex.split(rest[i + 1].t)
-                except ValueError:
-                    parts = []
-                extra = [A(p, rest[i + 1].u) for p in parts]
-                i += 2
-                break
-            elif t.startswith("-") and len(t) > 1 and not re.match(r"^-[A-Za-z0-9_]+=", t):
-                if "i" in t[1:] and not t.startswith("--"):
-                    flags["clear_env"] = True
-                i += 1
-            else:
-                break
+                continue
+            if t.startswith("-") and len(t) > 1 and not re.match(r"^-[A-Za-z0-9_]+=", t):
+                # getopt cluster: -i, -0, -v flags; -u, -C, -P, -S take a value
+                k = 1
+                consumed_next = False
+                stop = False
+                while k < len(t):
+                    c = t[k]
+                    if c == "i":
+                        flags["clear_env"] = True
+                        k += 1
+                        continue
+                    if c in "uCPS":
+                        if k + 1 < len(t):
+                            val, val_u = t[k + 1:], rest[i].u
+                        elif i + 1 < len(rest):
+                            val, val_u = rest[i + 1].t, rest[i + 1].u
+                            consumed_next = True
+                        else:
+                            val, val_u = "", False
+                        if c == "u" and val == "CLAUDECODE":
+                            flags["clear_env"] = True
+                            self.deny("35", "do not unset CLAUDECODE")
+                        if c == "S":
+                            split = A(val, val_u)
+                            stop = True
+                        break
+                    k += 1
+                i += 2 if consumed_next else 1
+                if stop:
+                    break
+                continue
+            break
+        if split is not None:
+            try:
+                parts = shlex.split(split.t)
+            except ValueError:
+                parts = []
+                self.ask("43", "an env -S string that cannot be read")
+            extra = [A(p, split.u, False) for p in parts]
         while i < len(rest):
             t = rest[i].t
             m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", t)
@@ -850,6 +932,18 @@ class Engine(object):
                 self.deny("35", "do not change CLAUDECODE")
             penv[m.group(1)] = None if rest[i].u else m.group(2)
             i += 1
+        if extra:
+            # env -S: the split string supplies assignments, then the command
+            j = 0
+            while j < len(extra):
+                m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", extra[j].t)
+                if not m:
+                    break
+                if m.group(1) == "CLAUDECODE":
+                    self.deny("35", "do not change CLAUDECODE")
+                penv[m.group(1)] = m.group(2)
+                j += 1
+            extra = extra[j:]
         return extra + rest[i:], flags
 
     # ------------------------------------------------------------ builtins
@@ -948,9 +1042,9 @@ class Engine(object):
                     continue
                 if "c" in t[1:] and t[0] == "-":
                     c_mode = True
+                # options may follow -c (`bash -c -e 'cmd'`, `bash -c -- 'cmd'`): the command
+                # string is the first word that is not an option
                 i += 1
-                if c_mode:
-                    break
                 continue
             break
         if c_mode:

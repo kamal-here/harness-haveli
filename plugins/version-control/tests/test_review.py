@@ -73,5 +73,49 @@ class FieldSplitting(Base):
         self.assertEqual(D('x=; git push origin feat/x $x').verdict, "none")
 
 
+class Wrappers(Base):
+    """Wrapper and shell entry options the walker misread (rows 1, 35)."""
+
+    def test_REV_04_env_split_string_attached(self):
+        self.chk("env -S'git push origin HEAD:main'", "deny", "1")
+
+    def test_REV_04_env_split_string_long_equals(self):
+        self.chk("env --split-string='git push origin HEAD:main'", "deny", "1")
+
+    def test_REV_04_env_clustered_unset(self):
+        d = self.chk("env -iu FOO git push origin HEAD:main", "deny", "1")
+        self.assertIn("35", rows_of(d))
+
+    def test_REV_04_env_clustered_split_string(self):
+        self.chk("env -vS 'git push origin HEAD:main'", "deny", "1")
+
+    def test_REV_04_sudo_clustered_user(self):
+        self.chk("sudo -iu root git push origin HEAD:main", "deny", "1")
+
+    def test_REV_04_sudo_attached_user_still_ok(self):
+        self.chk("sudo -uroot git push origin HEAD:main", "deny", "1")
+
+    def test_REV_05_watch_single_string(self):
+        self.chk("watch -n1 'git push origin HEAD:main'", "deny", "1")
+
+    def test_REV_05_watch_split_words_still_denied(self):
+        self.chk("watch git push origin HEAD:main", "deny", "1")
+
+    def test_REV_06_script_dash_c(self):
+        self.chk("script -c 'git push origin HEAD:main' /dev/null", "deny", "1")
+
+    def test_REV_06_script_clustered_qc(self):
+        self.chk("script -qc 'git push origin HEAD:main' /dev/null", "deny", "1")
+
+    def test_REV_07_bash_c_double_dash(self):
+        self.chk("bash -c -- 'git push origin HEAD:main'", "deny", "1")
+
+    def test_REV_07_bash_c_then_option(self):
+        self.chk("bash -c -e 'git push origin HEAD:main'", "deny", "1")
+
+    def test_REV_07_sh_c_then_set_option(self):
+        self.chk("sh -c -o errexit 'git push origin HEAD:main'", "deny", "1")
+
+
 if __name__ == "__main__":
     unittest.main()
