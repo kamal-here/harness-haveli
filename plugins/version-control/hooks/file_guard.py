@@ -6,8 +6,10 @@ created: 2026-11-16
 Contract: reads one hook event as JSON on stdin; prints at most one JSON object (deny or ask,
 never allow); always exits 0 unless Python is too old (exit 2 blocks). Rows 37-39 of
 research/vc-policy-review.md section 7: no writes inside a git dir (except info/exclude), ask for
-git and gh config files, deny the guard's own switch and settings that turn hooks off, ask for
-edits to the installed plugin while it runs in place. Fails closed like vc_guard.py.
+git and gh config files and shell start-up files, deny the guard's own switch and settings that turn
+hooks off, ask for edits to the installed plugin while it runs in place. V3 adds 39a (a settings edit
+that changes the sandbox: deny when it weakens it, otherwise ask; also permissions and
+excludedCommands) and 39d (a secret file: ask). Fails closed like vc_guard.py.
 """
 import sys
 

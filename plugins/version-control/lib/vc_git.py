@@ -356,13 +356,29 @@ def _generic_options(C):
             out_paths.append(C.args[idx + 1])
         elif t == "-o" and verb in ("archive", "format-patch") and idx + 1 < len(C.args):
             out_paths.append(C.args[idx + 1])
+    if verb == "bundle":
+        # `git bundle create [options] <file> <rev-list args>` writes <file> (REV-23)
+        names = [a.t for a in C.args]
+        if "create" in names:
+            k = names.index("create") + 1
+            while k < len(C.args):
+                t = C.args[k].t
+                if t == "--version":
+                    k += 2
+                    continue
+                if t.startswith("-"):
+                    k += 1
+                    continue
+                out_paths.append(C.args[k])
+                break
     for p in out_paths:
         if p.u:
             eng.ask("43", "an output path only known at run time")
             continue
-        full = eng.paths.norm(p.t, C.scope.cwd)
+        full = eng.paths.norm(p.t, C.repo.dir or C.scope.cwd)
         if eng.paths.in_git_dir(full) is not None:
             eng.deny("37", "git would write output inside a git dir")
+        eng.check_settings_target(full, "write")
 
 
 # ---------------------------------------------------------------- helpers
