@@ -117,5 +117,16 @@ class Wrappers(Base):
         self.chk("sh -c -o errexit 'git push origin HEAD:main'", "deny", "1")
 
 
+class Coproc(Base):
+    def test_REV_08_named_coproc_group(self):
+        self.chk("coproc foo { git push origin HEAD:main; }", "deny", "1")
+
+    def test_REV_08_named_coproc_subshell(self):
+        self.chk("coproc foo ( git push origin HEAD:main )", "deny", "1")
+
+    def test_REV_08_plain_coproc_still_denied(self):
+        self.chk("coproc git push origin HEAD:main", "deny", "1")
+
+
 if __name__ == "__main__":
     unittest.main()

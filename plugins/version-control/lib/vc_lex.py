@@ -443,6 +443,8 @@ class _Parser(object):
                 if lit in ("esac",) and "esac" in stop_words:
                     return _STOP
                 if lit in RESERVED and not simple.assigns and lit not in ("in",):
+                    if lit == "coproc":
+                        self._coproc_name()
                     if lit == "time":
                         self.skip_ws()
                         if self.startswith("-p") and self.peek(2) in (" ", "\t", ""):
@@ -466,6 +468,24 @@ class _Parser(object):
         if not simple.words and not simple.assigns and not simple.redirs:
             return None
         return simple
+
+    _COMPOUND = ("{", "(", "if", "while", "until", "for", "select", "case", "[[")
+
+    def _coproc_name(self):
+        """`coproc NAME compound-command`: skip NAME so the compound command is parsed as code.
+        `coproc cmd args` (a simple command) keeps its first word."""
+        save = self.i
+        self.skip_ws()
+        w = self.read_word(META)
+        if w is None or w.literal() is None or not _NAME.match(w.literal()):
+            self.i = save
+            return
+        self.skip_ws()
+        rest = self.s[self.i:]
+        for kw in self._COMPOUND:
+            if rest.startswith(kw) and (kw == "(" or rest[len(kw):len(kw) + 1] in ("", " ", "\t", "\n")):
+                return
+        self.i = save
 
     def _brace(self, w):
         if not w.has_unquoted("{"):
