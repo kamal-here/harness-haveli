@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 
@@ -21,6 +22,33 @@ class WorkdirTests(unittest.TestCase):
         self.assertEqual(workdir.find_root(sub), os.path.join(self.root, "a"))
         os.makedirs(os.path.join(self.root, "g", "x", ".git"))
         self.assertEqual(workdir.find_root(os.path.join(self.root, "g", "x")), os.path.join(self.root, "g", "x"))
+
+    def test_find_root_linked_worktree(self):
+        main = os.path.join(self.root, "main")
+        os.makedirs(main)
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e.x",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@e.x")
+
+        def git(*a):
+            subprocess.run(["git", "-C", main] + list(a), check=True, capture_output=True, env=env)
+
+        git("init", "-q")
+        git("commit", "-q", "--allow-empty", "-m", "init")
+        wt = os.path.join(self.root, "wt")
+        git("worktree", "add", "-q", wt, "-b", "side")
+        sub = os.path.join(wt, "x", "y")
+        os.makedirs(sub)
+        self.assertEqual(workdir.find_root(wt), os.path.realpath(main))
+        self.assertEqual(workdir.find_root(sub), os.path.realpath(main))
+
+    def test_find_root_submodule_shape_keeps_own_root(self):
+        gd = os.path.join(self.root, "super", ".git", "modules", "m")
+        os.makedirs(gd)
+        mod = os.path.join(self.root, "super", "m")
+        os.makedirs(mod)
+        with open(os.path.join(mod, ".git"), "w") as fh:
+            fh.write("gitdir: ../.git/modules/m\n")
+        self.assertEqual(workdir.find_root(mod), mod)
 
     def test_find_root_fallback_cwd(self):
         sub = os.path.join(self.root, "plain")
