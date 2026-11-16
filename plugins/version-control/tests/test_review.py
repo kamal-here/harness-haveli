@@ -169,5 +169,41 @@ class LiteralProducers(Base):
         self.chk("printf 'git push origin HEAD:ma\\x69n' | sh", "deny", "1")
 
 
+class KillSwitch(Base):
+    """Row 39: any command that creates DISABLED or PAUSE in the data dir is denied."""
+
+    def setUp(self):
+        self.data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.data, True)
+        self.s = {"data_dir": self.data}
+
+    def sw(self, cmd, verdict="deny"):
+        return self.chk(cmd.replace("DATA", self.data), verdict, "39" if verdict == "deny" else None, settings=self.s)
+
+    def test_REV_11_mkdir_switch(self):
+        self.sw("mkdir DATA/DISABLED")
+
+    def test_REV_11_mkdir_parent_of_switch(self):
+        self.sw("mkdir -p DATA/DISABLED/x")
+
+    def test_REV_11_git_init_switch(self):
+        self.sw("git init DATA/DISABLED")
+
+    def test_REV_11_git_clone_switch(self):
+        self.sw("git clone https://example.invalid/r.git DATA/PAUSE")
+
+    def test_REV_11_curl_output_switch(self):
+        self.sw("curl -o DATA/DISABLED https://example.invalid/")
+
+    def test_REV_11_attached_option_value(self):
+        self.sw("git diff --output=DATA/DISABLED")
+
+    def test_REV_11_relative_after_cd(self):
+        self.sw("cd DATA && mkdir DISABLED")
+
+    def test_REV_11_reading_the_switch_is_none(self):
+        self.assertEqual(D("ls %s/DISABLED" % self.data, settings=self.s).verdict, "none")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -627,6 +627,7 @@ class Engine(object):
                 self.ask("43", "the command word is only known at run time")
             return ("opaque", None)
         rest = words[1:]
+        self.check_switch_args(name, rest, scope)
         return self.dispatch(name, rest, words, scope, penv, depth, stdin, env_clear, trailing)
 
     def expand_alias(self, words, scope, depth):
@@ -646,6 +647,33 @@ class Engine(object):
         finally:
             self._alias_active.discard(w0.t)
         return True
+
+    _READS = ("ls", "cat", "stat", "test", "[", "file", "head", "tail", "wc", "readlink", "realpath", "echo",
+              "printf", "less", "more", "grep", "egrep", "fgrep", "rg", "diff", "cmp", "shasum", "md5", "md5sum",
+              "get-item", "get-childitem", "gci", "dir", "test-path", "get-content", "gc", "type")
+
+    def check_switch_args(self, name, rest, scope):
+        """Row 39: any command that names the guard switch as an argument, other than a read, may
+        create it (`mkdir`, `git init`, `curl -o`, `--output=`, `New-Item`): deny."""
+        if name in self._READS:
+            return
+        for a in rest:
+            if a.u:
+                continue
+            t = a.t
+            cands = [t]
+            if "=" in t:
+                cands.append(t.split("=", 1)[1])
+            if t.startswith("-") and not t.startswith("--") and len(t) > 2:
+                cands.append(t[2:])
+            for c in cands:
+                if not c or (scope.cwd is None and not c.startswith(("/", "~"))):
+                    continue
+                if "disabled" not in c.lower() and "pause" not in c.lower():
+                    continue
+                if self.paths.switch_hit(self.paths.norm(c, scope.cwd)):
+                    self.deny("39", "a command that names the version-control guard switch")
+                    return
 
     @staticmethod
     def cmd_name(w):

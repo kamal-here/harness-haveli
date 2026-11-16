@@ -207,6 +207,19 @@ class PathRules(object):
                 return True
         return False
 
+    def switch_hit(self, path):
+        """True when path is the guard switch (DISABLED / PAUSE in the data dir) or lies under it:
+        `mkdir -p <data>/DISABLED/x` creates the switch as a directory."""
+        p = path
+        for _ in range(64):
+            if self._guard_integrity(p):
+                return True
+            parent = os.path.dirname(p)
+            if parent == p or not parent:
+                return False
+            p = parent
+        return False
+
     def _under_plugin_root(self, path):
         if not self.plugin_root:
             return False
