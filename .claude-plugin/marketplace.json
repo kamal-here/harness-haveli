@@ -1,0 +1,14 @@
+{
+  "name": "value-harness",
+  "owner": {
+    "name": "value-harness"
+  },
+  "description": "value-harness: a personal plugin pool judged by money, time and impact — authoring, routing, context survival, git, workflow, coding, design, docs, research and self-learning.",
+  "plugins": [
+    {
+      "name": "utility",
+      "source": "./plugins/utility",
+      "description": "Author skills, agents, hooks and rules with skill-manager; route subagents by model and effort; keep sessions grounded with a sourced STATE; restart with /fresh and /refresh."
+    }
+  ]
+}

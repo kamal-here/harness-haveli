@@ -1,0 +1,7 @@
+{
+  "name": "fixture-valid",
+  "version": "0.1.0",
+  "description": "Test fixture: a plugin that passes every sm-validate check.",
+  "author": { "name": "value-harness" },
+  "license": "MIT"
+}

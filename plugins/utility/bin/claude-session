@@ -1,0 +1,36 @@
+#!/bin/sh
+# claude-session: run claude; restart it when /utility:fresh or /utility:refresh asks (max 3 in a row).
+# The restart executor writes <state>/<this pid>.argv (a JSON list) and sends claude SIGTERM.
+# Install with: util-relaunch install-wrapper --shell bash|zsh|fish
+state="${XDG_STATE_HOME:-$HOME/.local/state}/claude-utility/relaunch"
+mkdir -p "$state" 2>/dev/null
+CLAUDE_UTILITY_WRAPPER=1
+CLAUDE_UTILITY_LAUNCHER_PID=$$
+export CLAUDE_UTILITY_WRAPPER CLAUDE_UTILITY_LAUNCHER_PID
+
+command claude "$@"
+rc=$?
+
+# where the helper scripts live: next to this file (plugin checkout), else the path the executor recorded
+here=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+root="${CLAUDE_UTILITY_ROOT:-}"
+if [ -z "$root" ] && [ -f "$here/../lib/relaunch_argv.py" ]; then root="$here/.."; fi
+if [ -z "$root" ] && [ -f "$state/plugin-root" ]; then root=$(cat "$state/plugin-root"); fi
+
+n=0
+while [ -f "$state/$$.argv" ] && [ "$n" -lt 3 ]; do
+  n=$((n + 1))
+  run="$state/$$.argv.run"
+  mv "$state/$$.argv" "$run" 2>/dev/null || break
+  stty sane 2>/dev/null
+  if [ -z "$root" ] || ! args=$(sh "$root/bin/pyrun" "$root/lib/relaunch_argv.py" "$run"); then
+    command rm -f "$run"
+    echo "claude-session: cannot read the relaunch request; start claude yourself" >&2
+    break
+  fi
+  command rm -f "$run"
+  eval "set -- $args"
+  command claude "$@"
+  rc=$?
+done
+exit $rc

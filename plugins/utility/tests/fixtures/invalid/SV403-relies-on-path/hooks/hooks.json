@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pyrun",
+            "timeout": 10,
+            "args": [
+              "hooks/fixture_hook.py"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

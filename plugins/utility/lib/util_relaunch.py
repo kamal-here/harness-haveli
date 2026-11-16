@@ -1,0 +1,620 @@
+"""util-relaunch: arm / disarm / status / exec / install-wrapper.
+
+Purpose: restart the Claude session for /fresh and /refresh. The Stop hook starts
+`exec` detached once the turn has ended; `exec` hands an argv to the `claude-session`
+launcher and sends SIGTERM (never a hard kill) to claude, or drives `claude respawn` /
+`claude --bg` for background sessions.
+
+Contract:
+  arm --mode fresh|refresh --data DIR [--handoff P] [--name N] [--force]
+        writes DIR/relaunch/arm-<session>.json (expires in 10 min); exit 2 when SL_REVIEW=1
+        or there is no session id. Mode `none` writes nothing.
+  disarm --data DIR [--session S]
+  status                         prints `<wrapper|background|none> - <why>`
+  exec --data DIR --session S [--transcript P]     detached executor (spec 4)
+  install-wrapper --shell bash|zsh|fish|pwsh [--rc FILE] [--dry-run] [--uninstall]
+Python 3.9 stdlib only.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+LIB = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, LIB)
+import relaunch_argv as ra  # noqa: E402
+
+PLUGIN_ROOT = os.path.realpath(os.path.join(LIB, ".."))
+EXPIRY_S = 600
+BLOCK_START = "# >>> value-harness claude-session >>>"
+BLOCK_END = "# <<< value-harness claude-session <<<"
+NO_EOL_MARK = "# no-eol-original"
+_SID = re.compile(r"[^A-Za-z0-9._-]")
+
+
+# ------------------------------------------------------------------ paths
+
+def relaunch_dir(data):
+    return os.path.join(data, "relaunch")
+
+
+def arm_path(data, sid):
+    return os.path.join(relaunch_dir(data), "arm-%s.json" % _SID.sub("_", sid)[:128])
+
+
+def log_path(data):
+    return os.path.join(relaunch_dir(data), "log")
+
+
+def state_dir():
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "claude-utility", "relaunch")
+
+
+def _log(data, msg):
+    try:
+        os.makedirs(relaunch_dir(data), exist_ok=True)
+        with open(log_path(data), "a", encoding="utf-8") as fh:
+            fh.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), msg))
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------ process probes (patched in tests)
+
+def _ps(field, pid):
+    try:
+        env = dict(os.environ, LC_ALL="C")
+        p = subprocess.run(["ps", "-o", field + "=", "-p", str(pid)], capture_output=True, text=True,
+                           timeout=5, env=env)
+        return p.stdout.strip() if p.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _alive(pid):
+    try:
+        pid = int(pid)
+        if pid <= 1:
+            return False
+        os.kill(pid, 0)  # signal 0 only checks existence
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+    return True
+
+
+def _comm(pid):
+    return _ps("comm", pid)
+
+
+def _start_time(pid):
+    return _ps("lstart", pid)
+
+
+def _ppid(pid):
+    v = _ps("ppid", pid)
+    return int(v) if v.isdigit() else None
+
+
+def _kill_term(pid):
+    os.kill(int(pid), signal.SIGTERM)
+
+
+def _original_argv(pid):
+    try:
+        with open("/proc/%d/cmdline" % int(pid), "rb") as fh:
+            parts = [x.decode("utf-8", "surrogateescape") for x in fh.read().split(b"\0") if x]
+        if parts:
+            for i, w in enumerate(parts):
+                if "claude" in os.path.basename(w).lower():
+                    return parts[i + 1:]
+            return parts[1:]
+    except (OSError, ValueError):
+        pass
+    line = _ps("args", pid)
+    return ra.split_original(line) if line else []
+
+
+def _find_claude_ancestor(start=None, limit=12):
+    pid = start or os.getppid()
+    for _ in range(limit):
+        if not pid or pid <= 1:
+            return None
+        if "claude" in os.path.basename(_comm(pid)).lower():
+            return pid
+        pid = _ppid(pid)
+    return None
+
+
+def _dirty(cwd):
+    try:
+        p = subprocess.run(["git", "status", "--porcelain"], cwd=cwd or None, capture_output=True,
+                           text=True, timeout=5)
+        return p.returncode == 0 and bool(p.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+# ------------------------------------------------------------------ detection
+
+def _job_state_matches(job_dir, sid):
+    try:
+        with open(os.path.join(job_dir, "state.json"), encoding="utf-8") as fh:
+            return json.load(fh).get("sessionId") == sid
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def detect(env=None):
+    """-> dict(mode, why, claude_pid, launcher_pid, job_id)."""
+    env = os.environ if env is None else env
+    sid = env.get("CLAUDE_CODE_SESSION_ID")
+    out = {"mode": "none", "why": "", "claude_pid": None, "launcher_pid": None, "job_id": None}
+    pid = env.get("CLAUDE_PID", "")
+    out["claude_pid"] = int(pid) if pid.isdigit() else _find_claude_ancestor()
+    job = env.get("CLAUDE_JOB_DIR")
+    if job and sid and _job_state_matches(job, sid):
+        out.update(mode="background", job_id=os.path.basename(job.rstrip("/\\")),
+                   why="job dir %s belongs to this session" % os.path.basename(job.rstrip("/\\")))
+        return out
+    lp = env.get("CLAUDE_UTILITY_LAUNCHER_PID", "")
+    if env.get("CLAUDE_UTILITY_WRAPPER") == "1" and lp.isdigit():
+        out["launcher_pid"] = int(lp)
+        if not _alive(lp):
+            out["why"] = "launcher pid %s is not running" % lp
+        elif not out["claude_pid"]:
+            out["why"] = "claude process not found"
+        elif _ppid(out["claude_pid"]) != int(lp):
+            out["why"] = "launcher %s is not the parent of claude %s (stale wrapper variable)" % (lp, out["claude_pid"])
+        else:
+            out.update(mode="wrapper", why="claude-session launcher pid %s is running claude" % lp)
+        return out
+    out["why"] = "no claude-session wrapper and not a background session"
+    return out
+
+
+# ------------------------------------------------------------------ arm / disarm / status
+
+def load_arm(data, sid):
+    try:
+        with open(arm_path(data, sid), encoding="utf-8") as fh:
+            a = json.load(fh)
+        return a if isinstance(a, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def remove_arm(data, sid):
+    try:
+        os.remove(arm_path(data, sid))
+    except OSError:
+        pass
+
+
+def cmd_arm(args):
+    if os.environ.get("SL_REVIEW") == "1":
+        print("util-relaunch: refused inside a review session (SL_REVIEW=1)", file=sys.stderr)
+        return 2
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not sid:
+        print("util-relaunch: CLAUDE_CODE_SESSION_ID is not set; run this inside a Claude session", file=sys.stderr)
+        return 2
+    if args.mode == "fresh" and not args.handoff:
+        print("util-relaunch: --handoff is required for --mode fresh", file=sys.stderr)
+        return 2
+    d = detect()
+    if d["mode"] == "none":
+        remove_arm(args.data, sid)
+        print("none - " + d["why"])
+        return 0
+    cwd = os.getcwd()
+    rec = {
+        "mode": args.mode, "session_id": sid, "runner": d["mode"], "claude_pid": d["claude_pid"],
+        "pid_start": _start_time(d["claude_pid"]) if d["claude_pid"] else "",
+        "launcher_pid": d["launcher_pid"], "job_id": d["job_id"],
+        "argv": _original_argv(d["claude_pid"]) if d["claude_pid"] else [],
+        "handoff": os.path.abspath(args.handoff) if args.handoff else None,
+        "name": args.name or ("session" if args.mode == "fresh" else None),
+        "force": bool(args.force), "dirty": _dirty(cwd), "cwd": cwd,
+        "created": time.time(), "expires": time.time() + EXPIRY_S,
+    }
+    os.makedirs(relaunch_dir(args.data), exist_ok=True)
+    with open(arm_path(args.data, sid), "w", encoding="utf-8") as fh:
+        json.dump(rec, fh)
+    print("armed %s via %s - restarts when this turn ends" % (args.mode, d["mode"]))
+    if rec["dirty"] and not rec["force"]:
+        print("risk: uncommitted changes")
+    return 0
+
+
+def cmd_disarm(args):
+    sid = args.session or os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not sid:
+        print("util-relaunch: no session id", file=sys.stderr)
+        return 2
+    remove_arm(args.data, sid)
+    print("disarmed")
+    return 0
+
+
+def cmd_status(_args):
+    d = detect()
+    print("%s - %s" % (d["mode"], d["why"]))
+    return 0
+
+
+# ------------------------------------------------------------------ Stop handler logic
+
+def spawn_detached(argv, log):
+    """Start argv fully detached (double fork + setsid; stdio to log)."""
+    nospawn = os.environ.get("UTIL_RELAUNCH_NOSPAWN")
+    if nospawn:  # test hook: record instead of starting
+        with open(nospawn, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(argv) + "\n")
+        return
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    if not hasattr(os, "fork"):
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        with open(log, "ab") as out:
+            subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=out, creationflags=flags)
+        return
+    pid = os.fork()
+    if pid:
+        os.waitpid(pid, 0)
+        return
+    try:
+        os.setsid()
+        if os.fork():
+            os._exit(0)
+        fd_in = os.open(os.devnull, os.O_RDONLY)
+        fd_out = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        os.dup2(fd_in, 0)
+        os.dup2(fd_out, 1)
+        os.dup2(fd_out, 2)
+        os.execv(argv[0], argv)
+    except BaseException:  # noqa: BLE001
+        pass
+    os._exit(1)
+
+
+def risk_reasons(arm, event):
+    why = []
+    n = len(event.get("background_tasks") or [])
+    if n:
+        why.append("%d background task%s running" % (n, "" if n == 1 else "s"))
+    n = len(event.get("session_crons") or [])
+    if n:
+        why.append("%d scheduled cron%s active" % (n, "" if n == 1 else "s"))
+    if arm.get("dirty"):
+        why.append("uncommitted changes")
+    return why
+
+
+def handle_stop(event, data, spawn=spawn_detached):
+    """-> block reason string or None."""
+    if event.get("stop_hook_active"):
+        return None
+    sid = event.get("session_id")
+    if not sid:
+        return None
+    arm = load_arm(data, sid)
+    if not arm:
+        return None
+    if time.time() >= float(arm.get("expires") or 0):
+        remove_arm(data, sid)
+        return None
+    if not arm.get("force"):
+        why = risk_reasons(arm, event)
+        if why:
+            return "Restart paused: %s. Confirm with /utility:%s --force, or wait." % (
+                ", ".join(why), arm.get("mode", "refresh"))
+    argv = [sys.executable, "-I", os.path.join(LIB, "util_relaunch.py"), "exec", "--data", data,
+            "--session", sid]
+    if event.get("transcript_path"):
+        argv += ["--transcript", event["transcript_path"]]
+    spawn(argv, log_path(data))
+    return None
+
+
+# ------------------------------------------------------------------ executor
+
+def _claude_bin():
+    return shutil.which("claude") or "claude"
+
+
+def _run(cmd, env=None, cwd=None):
+    p = subprocess.run(cmd, env=env, cwd=cwd, capture_output=True, text=True, timeout=120)
+    return p.returncode, (p.stdout + p.stderr).strip()[-300:]
+
+
+def _write_json_atomic(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(obj, fh)
+    os.replace(tmp, path)
+
+
+def run_exec(data, sid, transcript=None, settle=1.5, quiet=2.0, max_wait=60.0, sleep=time.sleep):
+    """Returns a short outcome string (also logged). Always removes the arm file."""
+    arm = load_arm(data, sid)
+    if not arm:
+        msg = "abort: no arm file"
+        _log(data, "%s session=%s" % (msg, sid))
+        return msg
+    try:
+        msg = _exec_armed(data, sid, arm, transcript, settle, quiet, max_wait, sleep)
+    except Exception as exc:  # noqa: BLE001
+        msg = "abort: error %s: %s" % (type(exc).__name__, exc)
+    finally:
+        remove_arm(data, sid)
+    _log(data, "%s session=%s mode=%s runner=%s" % (msg, sid, arm.get("mode"), arm.get("runner")))
+    return msg
+
+
+def _exec_armed(data, sid, arm, transcript, settle, quiet, max_wait, sleep):
+    if time.time() >= float(arm.get("expires") or 0):
+        return "abort: arm file expired"
+    sleep(settle)
+    if transcript:
+        waited = 0.0
+        while True:
+            try:
+                age = time.time() - os.path.getmtime(transcript)
+            except OSError:
+                break
+            if age >= quiet:
+                break
+            if waited >= max_wait:
+                return "abort: transcript still changing after %ds" % int(max_wait)
+            sleep(0.5)
+            waited += 0.5
+    pid = arm.get("claude_pid")
+    runner = arm.get("runner")
+    if pid:
+        if not _alive(pid):
+            return "abort: claude pid %s not alive" % pid
+        if "claude" not in _comm(pid).lower():
+            return "abort: pid %s is not a claude process" % pid
+        if arm.get("pid_start") and _start_time(pid) != arm.get("pid_start"):
+            return "abort: pid %s start time changed (pid reused)" % pid
+    elif runner == "wrapper":
+        return "abort: no claude pid recorded"
+    if runner == "wrapper":
+        return _exec_wrapper(arm, sid, pid, sleep)
+    if runner == "background":
+        return _exec_background(arm)
+    return "noop: no wrapper and not background"
+
+
+def _exec_wrapper(arm, sid, pid, sleep):
+    lp = arm.get("launcher_pid")
+    if not lp or not _alive(lp):
+        return "abort: launcher %s not alive" % lp
+    if _ppid(pid) != int(lp):
+        return "abort: launcher %s is not the parent of claude %s" % (lp, pid)
+    if arm["mode"] == "refresh":
+        argv = ra.refresh_argv(arm.get("argv") or [], sid)
+    else:
+        argv = ra.fresh_argv(arm.get("name") or "session", arm.get("handoff") or "")
+    sd = state_dir()
+    req = os.path.join(sd, "%s.argv" % lp)
+    _write_json_atomic(req, argv)
+    with open(os.path.join(sd, "plugin-root"), "w", encoding="utf-8") as fh:
+        fh.write(PLUGIN_ROOT + "\n")
+    _kill_term(pid)
+    for _ in range(10):
+        sleep(0.5)
+        if not _alive(pid):
+            return "ok: SIGTERM sent, launcher %s will restart claude" % lp
+    try:
+        os.remove(req)
+    except OSError:
+        pass
+    return "abort: claude %s still alive 5s after SIGTERM; relaunch request removed" % pid
+
+
+def _exec_background(arm):
+    job = arm.get("job_id")
+    if not job:
+        return "abort: no job id recorded"
+    cwd = arm.get("cwd") or None
+    claude = _claude_bin()
+    if arm["mode"] == "refresh":
+        rc, out = _run([claude, "respawn", job], cwd=cwd)
+        return "%s: claude respawn %s rc=%s %s" % ("ok" if rc == 0 else "fail", job, rc, out)
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("CLAUDE_JOB_DIR", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE")}
+    name = (arm.get("name") or "session") + " ↻"
+    rc, out = _run([claude, "--bg", "--name", name, "--", ra.seed_prompt(arm.get("handoff") or "")],
+                   env=env, cwd=cwd)
+    if rc != 0:
+        return "fail: claude --bg rc=%s (old session kept) %s" % (rc, out)
+    rc2, out2 = _run([claude, "stop", job], cwd=cwd)
+    return "ok: new background session started; claude stop %s rc=%s" % (job, rc2)
+
+
+# ------------------------------------------------------------------ wrapper installer
+
+def wrapper_block(shell):
+    if shell in ("bash", "zsh"):
+        body = [
+            'claude() {',
+            '  if [ -x "$HOME/.local/bin/claude-session" ]; then',
+            '    "$HOME/.local/bin/claude-session" "$@"',
+            '  else',
+            '    command claude "$@"',
+            '  fi',
+            '}',
+        ]
+    elif shell == "fish":
+        body = [
+            'function claude',
+            '    if test -x "$HOME/.local/bin/claude-session"',
+            '        "$HOME/.local/bin/claude-session" $argv',
+            '    else',
+            '        command claude $argv',
+            '    end',
+            'end',
+        ]
+    elif shell == "pwsh":
+        body = [
+            'function claude {',
+            "    $s = Join-Path $env:USERPROFILE 'bin\\claude-session.ps1'",
+            '    if (Test-Path $s) { & $s @args }',
+            '    else { & (Get-Command claude -CommandType Application | Select-Object -First 1) @args }',
+            '}',
+        ]
+    else:
+        raise ValueError("unknown shell %r" % shell)
+    return "\n".join([BLOCK_START] + body + [BLOCK_END]) + "\n"
+
+
+def default_rc(shell, home):
+    if shell == "bash":
+        return os.path.join(home, ".bashrc")
+    if shell == "zsh":
+        return os.path.join(home, ".zshrc")
+    if shell == "fish":
+        return os.path.join(home, ".config", "fish", "config.fish")
+    if os.name == "nt":
+        return os.path.join(home, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1")
+    return os.path.join(home, ".config", "powershell", "Microsoft.PowerShell_profile.ps1")
+
+
+_BLOCK_RX = re.compile(re.escape(BLOCK_START) + r".*?" + re.escape(BLOCK_END) + r"\n?", re.S)
+
+
+def add_block(text, block):
+    """Return text with the block appended; an existing block is replaced (idempotent).
+
+    Layout: original + one blank separator line + block. When the original had no final
+    newline, one is added and the block carries a no-eol marker so remove_block restores
+    the original byte for byte.
+    """
+    text = remove_block(text)
+    no_eol = bool(text) and not text.endswith("\n")
+    if no_eol:
+        block = block.replace(BLOCK_START + "\n", BLOCK_START + "\n" + NO_EOL_MARK + "\n", 1)
+    return text + ("\n" if no_eol else "") + ("\n" if text else "") + block
+
+
+def remove_block(text):
+    m = _BLOCK_RX.search(text)
+    if not m:
+        return text
+    before, after = text[:m.start()], text[m.end():]
+    if before.endswith("\n\n"):
+        before = before[:-1]
+        if NO_EOL_MARK in m.group(0):
+            before = before[:-1]
+    return before + after
+
+
+def _timestamp():
+    return time.strftime("%Y%m%dT%H%M%S")
+
+
+def cmd_install(args):
+    home = os.path.expanduser("~")
+    rc = args.rc or default_rc(args.shell, home)
+    try:
+        block = wrapper_block(args.shell)
+        old = ""
+        exists = os.path.isfile(rc)
+        if exists:
+            with open(rc, encoding="utf-8", newline="") as fh:
+                old = fh.read()
+        new = remove_block(old) if args.uninstall else add_block(old, block)
+        changed = new != old
+        script = "claude-session.ps1" if args.shell == "pwsh" else "claude-session"
+        dest_dir = os.path.join(home, "bin") if args.shell == "pwsh" else os.path.join(home, ".local", "bin")
+        dest = os.path.join(dest_dir, script)
+        if args.dry_run:
+            print("dry-run: rc file %s (%s)" % (rc, "would change" if changed else "no change"))
+            if not args.uninstall:
+                print("dry-run: would copy %s to %s" % (script, dest))
+            print(block if not args.uninstall else "dry-run: would remove the value-harness block", end="")
+            return 0
+        if not args.uninstall:
+            os.makedirs(dest_dir, exist_ok=True)
+            shutil.copyfile(os.path.join(PLUGIN_ROOT, "bin", script), dest)
+            os.chmod(dest, 0o755)
+            sd = state_dir()
+            os.makedirs(sd, exist_ok=True)
+            with open(os.path.join(sd, "plugin-root"), "w", encoding="utf-8") as fh:
+                fh.write(PLUGIN_ROOT + "\n")
+            print("launcher: %s" % dest)
+        if changed:
+            if exists:
+                bak, n = "%s.value-harness.bak.%s" % (rc, _timestamp()), 1
+                while os.path.exists(bak):  # never overwrite an earlier backup
+                    n += 1
+                    bak = "%s.value-harness.bak.%s.%d" % (rc, _timestamp(), n)
+                shutil.copyfile(rc, bak)
+                print("backup: %s" % bak)
+            else:
+                os.makedirs(os.path.dirname(rc) or ".", exist_ok=True)
+                print("backup: none (%s did not exist)" % rc)
+            with open(rc, "w", encoding="utf-8", newline="") as fh:
+                fh.write(new)
+            print("%s: %s" % ("removed block from" if args.uninstall else "installed block in", rc))
+        else:
+            print("no change: %s %s" % (rc, "has no block" if args.uninstall else "already has the block"))
+    except (OSError, ValueError) as exc:
+        print("util-relaunch: %s" % exc, file=sys.stderr)
+        return 2
+    return 0
+
+
+# ------------------------------------------------------------------ main
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="util-relaunch")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    default_data = os.environ.get("CLAUDE_PLUGIN_DATA")
+    a = sub.add_parser("arm")
+    a.add_argument("--mode", required=True, choices=("fresh", "refresh"))
+    a.add_argument("--data", default=default_data, required=default_data is None)
+    a.add_argument("--handoff")
+    a.add_argument("--name")
+    a.add_argument("--force", action="store_true")
+    d = sub.add_parser("disarm")
+    d.add_argument("--data", default=default_data, required=default_data is None)
+    d.add_argument("--session")
+    sub.add_parser("status")
+    e = sub.add_parser("exec")
+    e.add_argument("--data", default=default_data, required=default_data is None)
+    e.add_argument("--session", required=True)
+    e.add_argument("--transcript")
+    i = sub.add_parser("install-wrapper")
+    i.add_argument("--shell", required=True, choices=("bash", "zsh", "fish", "pwsh"))
+    i.add_argument("--rc")
+    i.add_argument("--dry-run", action="store_true")
+    i.add_argument("--uninstall", action="store_true")
+    args = ap.parse_args(argv)
+    if args.cmd == "arm":
+        return cmd_arm(args)
+    if args.cmd == "disarm":
+        return cmd_disarm(args)
+    if args.cmd == "status":
+        return cmd_status(args)
+    if args.cmd == "exec":
+        run_exec(args.data, args.session, args.transcript)
+        return 0
+    return cmd_install(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

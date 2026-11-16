@@ -1,0 +1,3 @@
+#!/bin/sh
+# sm-budget: estimate always-on token cost per plugin and compare with data/budget.json.
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/sm_budget.py" "$@"

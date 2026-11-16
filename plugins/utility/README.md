@@ -1,0 +1,69 @@
+# utility
+
+The base plugin of value-harness. Install it first; the other plugins are written with its tools.
+
+## What it gives you
+- **skill-manager**: creates, checks and releases skills, agents, hooks and rules (`sm-validate`, `sm-new`, `sm-budget`, `sm-rule-test`, `brief-lint`, `doc-lint`).
+- **Routing tiers**: ten agents, each with a fixed model and effort (`scout` haiku/low up to `security-auditor` opus/max). `delegate` picks the tier and writes the brief.
+- **Context survival**: `util-state` keeps a sourced, capped `WORKDIR/<work>/STATE.md`. It is re-injected at session start, after `/clear` and after compaction.
+- **Work folders**: `/utility:work new|switch|list|close` manages `WORKDIR/<YYYY-MM-DD-slug>/`.
+- **Restart**: `/utility:fresh` (new session + handoff) and `/utility:refresh` (restart + resume).
+
+## Install
+```sh
+claude plugin marketplace add <path-or-repo-of-value-harness>
+claude plugin install utility@value-harness
+```
+
+## Requirements
+Python 3.9 or newer (`python3`, `py -3` or `python`). No other dependencies.
+
+## Turn it off
+Create the file `DISABLED` in the plugin's data folder (`~/.claude/plugins/data/utility-value-harness/`) to make every hook exit at once, or run `/plugin disable utility@value-harness`.
+
+## Shell wrapper for automatic restart
+`/utility:fresh` and `/utility:refresh` restart Claude by themselves when you start it through `claude-session`, a small launcher. The built-in `/restart` is untouched. The installer does three things: it copies the launcher, adds a marked block to your shell's rc file that makes `claude` call the launcher, and saves a backup of the rc file first (it prints the backup path). Running it again changes nothing. Open a new shell afterwards.
+
+The block sits between `# >>> value-harness claude-session >>>` and `# <<< value-harness claude-session <<<`. `--uninstall` removes only that block. `--dry-run` shows what would change. Run these from the plugin folder, or use the full path to `bin/util-relaunch`.
+
+**bash**
+```sh
+sh bin/util-relaunch install-wrapper --shell bash        # edits ~/.bashrc
+sh bin/util-relaunch install-wrapper --shell bash --uninstall
+```
+**zsh**
+```sh
+sh bin/util-relaunch install-wrapper --shell zsh         # edits ~/.zshrc
+sh bin/util-relaunch install-wrapper --shell zsh --uninstall
+```
+**fish**
+```sh
+sh bin/util-relaunch install-wrapper --shell fish        # edits ~/.config/fish/config.fish
+sh bin/util-relaunch install-wrapper --shell fish --uninstall
+```
+**PowerShell** (copies `claude-session.ps1` to `%USERPROFILE%\bin`, edits your profile)
+```sh
+sh bin/util-relaunch install-wrapper --shell pwsh
+sh bin/util-relaunch install-wrapper --shell pwsh --uninstall
+```
+Pass `--rc FILE` to use a different rc or profile file.
+
+**By hand.** Copy `bin/claude-session` to `~/.local/bin/` and make it executable, then add one of these to your rc file.
+```sh
+# bash, zsh
+claude() { "$HOME/.local/bin/claude-session" "$@"; }
+```
+```fish
+# fish
+function claude; "$HOME/.local/bin/claude-session" $argv; end
+```
+```powershell
+# PowerShell
+function claude { & "$env:USERPROFILE\bin\claude-session.ps1" @args }
+```
+
+**Without the wrapper.** Nothing restarts on its own. `/utility:fresh` writes the handoff and tells you to type `/clear`; the new context then opens with "Handoff waiting: read <path> first". `/utility:refresh` records a checkpoint and tells you to type `/restart`. In a background session no wrapper is needed: `/utility:refresh` runs `claude respawn`, and `/utility:fresh` starts a new background session and stops the old one only when the new one started.
+
+**When it asks first.** The restart pauses when background tasks or crons are running, or the git tree has uncommitted changes. Confirm with `--force` (`/utility:fresh --force`) or wait.
+
+**Windows.** The PowerShell launcher is written to the same design but untested (spike S17). Report problems before relying on it.
