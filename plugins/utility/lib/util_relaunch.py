@@ -111,7 +111,33 @@ def _kill_term(pid):
     os.kill(int(pid), signal.SIGTERM)
 
 
-def _original_argv(pid):
+def _recorded_argv(launcher_pid):
+    """argv the wrapper recorded in <state>/<pid>.orig: NUL separated (sh) or a JSON array (.ps1)."""
+    try:
+        with open(os.path.join(state_dir(), "%d.orig" % int(launcher_pid)), "rb") as fh:
+            raw = fh.read()
+    except (OSError, ValueError, TypeError):
+        return None
+    if not raw:
+        return None
+    try:
+        if raw.lstrip(b"\xef\xbb\xbf").lstrip().startswith(b"["):
+            v = json.loads(raw.decode("utf-8-sig"))
+            if isinstance(v, list) and all(isinstance(x, str) for x in v):
+                return v
+        parts = raw.split(b"\0")
+        if parts and parts[-1] == b"":
+            parts.pop()
+        return [x.decode("utf-8", "surrogateescape") for x in parts]
+    except (ValueError, UnicodeError):
+        return None
+
+
+def _original_argv(pid, launcher_pid=None):
+    if launcher_pid:
+        rec = _recorded_argv(launcher_pid)
+        if rec is not None:
+            return rec
     try:
         with open("/proc/%d/cmdline" % int(pid), "rb") as fh:
             parts = [x.decode("utf-8", "surrogateescape") for x in fh.read().split(b"\0") if x]
@@ -223,7 +249,7 @@ def cmd_arm(args):
         "mode": args.mode, "session_id": sid, "runner": d["mode"], "claude_pid": d["claude_pid"],
         "pid_start": _start_time(d["claude_pid"]) if d["claude_pid"] else "",
         "launcher_pid": d["launcher_pid"], "job_id": d["job_id"],
-        "argv": _original_argv(d["claude_pid"]) if d["claude_pid"] else [],
+        "argv": _original_argv(d["claude_pid"], d["launcher_pid"]) if d["claude_pid"] else [],
         "handoff": os.path.abspath(args.handoff) if args.handoff else None,
         "name": args.name or ("session" if args.mode == "fresh" else None),
         "force": bool(args.force), "dirty": _dirty(cwd), "cwd": cwd,

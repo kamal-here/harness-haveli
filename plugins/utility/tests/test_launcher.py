@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,6 +26,128 @@ if [ "$n" -le "$FAKE_RELAUNCHES" ]; then
 fi
 exit $((n + 10))
 '''
+
+
+# fake claude that records what the wrapper saved, and on first launch plays the executor
+FAKE_ORIG = r"""#!/bin/sh
+n=$(cat "$FAKE_DIR/count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_DIR/count"
+{ for a in "$@"; do printf '%s\0' "$a"; done; printf '\n'; } >> "$FAKE_DIR/argv.log"
+cp "$XDG_STATE_HOME/claude-utility/relaunch/$CLAUDE_UTILITY_LAUNCHER_PID.orig" "$FAKE_DIR/orig.$n"
+if [ "$n" -eq 1 ] && [ -n "$FAKE_EXEC" ]; then
+  /usr/bin/python3 -I "$FAKE_EXEC" "$CLAUDE_UTILITY_LAUNCHER_PID"
+fi
+exit 0
+"""
+
+# stands in for the executor: read the recorded argv, build the refresh argv, write <pid>.argv
+EXEC = r"""
+import os, sys
+sys.path.insert(0, sys.argv[0].rsplit("/", 1)[0])
+sys.path.insert(0, os.environ["UTIL_LIB"])
+import util_relaunch as ur, relaunch_argv as ra
+lp = int(sys.argv[1])
+argv = ur._original_argv(os.getpid(), lp)
+ur._write_json_atomic(os.path.join(ur.state_dir(), "%d.argv" % lp), ra.refresh_argv(argv, "sid-123"))
+"""
+
+ARGS = ["-n", "a b", "--append-system-prompt", 'x "y" z', "héllo wörld"]
+
+
+class OrigArgvTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = self.tmp.name
+        self.fake = os.path.join(d, "fake")
+        os.makedirs(os.path.join(self.fake, "bin"))
+        self.state = os.path.join(d, "state")
+        os.makedirs(os.path.join(self.state, "claude-utility", "relaunch"))
+        self.reldir = os.path.join(self.state, "claude-utility", "relaunch")
+        p = os.path.join(self.fake, "bin", "claude")
+        with open(p, "w") as fh:
+            fh.write(FAKE_ORIG)
+        os.chmod(p, 0o755)
+        self.exec = os.path.join(self.fake, "exec.py")
+        with open(self.exec, "w") as fh:
+            fh.write(EXEC)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_launcher(self, args, **extra):
+        env = clean_env(PATH=os.path.join(self.fake, "bin") + os.pathsep + os.environ["PATH"],
+                        FAKE_DIR=self.fake, HOME=self.tmp.name, XDG_STATE_HOME=self.state,
+                        LC_ALL="en_US.UTF-8", **extra)
+        return subprocess.run(["sh", LAUNCHER] + list(args), env=env, input="", capture_output=True)
+
+    def read_orig(self, n):
+        raw = open(os.path.join(self.fake, "orig.%d" % n), "rb").read()
+        self.assertTrue(raw.endswith(b"\0"))
+        return [x.decode("utf-8") for x in raw[:-1].split(b"\0")]
+
+    def test_orig_file_exact_and_removed(self):
+        p = self.run_launcher(ARGS)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.read_orig(1), ARGS)
+        self.assertEqual(os.listdir(self.reldir), [])
+
+    def test_stale_orig_pruned_live_kept(self):
+        stale = os.path.join(self.reldir, "999999.orig")
+        live = os.path.join(self.reldir, "%d.orig" % os.getpid())
+        for f in (stale, live):
+            open(f, "wb").write(b"x\0")
+        self.run_launcher([])
+        self.assertFalse(os.path.exists(stale))
+        self.assertTrue(os.path.exists(live))
+
+    def test_end_to_end_relaunch_is_byte_exact(self):
+        p = self.run_launcher(ARGS, FAKE_EXEC=self.exec, UTIL_LIB=os.path.join(PLUGIN, "lib"))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(open(os.path.join(self.fake, "count")).read().strip(), "2")
+        raw = open(os.path.join(self.fake, "argv.log"), "rb").read().decode("utf-8")
+        first, second = [x.split("\0") for x in raw.split("\0\n")[:2]]
+        self.assertEqual(first, ARGS)
+        # refresh_argv drops the positional prompt by design; flags and values stay byte-exact
+        self.assertEqual(second, ARGS[:4] + ["--resume", "sid-123"])
+        self.assertEqual(self.read_orig(2), second)
+        self.assertEqual(os.listdir(self.reldir), [])
+
+
+class RecordedArgvTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = os.environ.get("XDG_STATE_HOME")
+        os.environ["XDG_STATE_HOME"] = self.tmp.name
+        self.sd = ur.state_dir()
+        os.makedirs(self.sd)
+
+    def tearDown(self):
+        if self.old is None:
+            os.environ.pop("XDG_STATE_HOME", None)
+        else:
+            os.environ["XDG_STATE_HOME"] = self.old
+        self.tmp.cleanup()
+
+    def write(self, data, pid=4242):
+        with open(os.path.join(self.sd, "%d.orig" % pid), "wb") as fh:
+            fh.write(data)
+
+    def test_prefers_file_over_ps(self):
+        self.write("-n\0a b\0héllo\0".encode("utf-8"))
+        with mock.patch.object(ur, "_ps", side_effect=AssertionError("ps must not run")):
+            self.assertEqual(ur._original_argv(1, 4242), ["-n", "a b", "héllo"])
+
+    def test_json_form_from_powershell(self):
+        self.write(b"\xef\xbb\xbf" + json.dumps(["-n", "a b"]).encode("utf-8"))
+        self.assertEqual(ur._original_argv(1, 4242), ["-n", "a b"])
+
+    def test_falls_back_when_missing_or_unreadable(self):
+        with mock.patch.object(ur, "_ps", return_value="/bin/claude --model opus"):
+            self.assertEqual(ur._original_argv(1, 777), ["--model", "opus"])
+            self.write(b"")
+            self.assertEqual(ur._original_argv(1, 4242), ["--model", "opus"])
+            p = os.path.join(self.sd, "5555.orig")
+            os.mkdir(p)  # a directory: open() fails
+            self.assertEqual(ur._original_argv(1, 5555), ["--model", "opus"])
 
 
 class LauncherTests(unittest.TestCase):

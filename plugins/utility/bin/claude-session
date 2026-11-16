@@ -1,6 +1,8 @@
 #!/bin/sh
 # claude-session: run claude; restart it when /utility:fresh or /utility:refresh asks (max 3 in a row).
 # The restart executor writes <state>/<this pid>.argv (a JSON list) and sends claude SIGTERM.
+# Before each claude call it records the exact argv (NUL separated) in <state>/<this pid>.orig so the executor
+# reads it instead of `ps`; the file is removed on exit.
 # Install with: util-relaunch install-wrapper --shell bash|zsh|fish
 state="${XDG_STATE_HOME:-$HOME/.local/state}/claude-utility/relaunch"
 mkdir -p "$state" 2>/dev/null
@@ -8,6 +10,21 @@ CLAUDE_UTILITY_WRAPPER=1
 CLAUDE_UTILITY_LAUNCHER_PID=$$
 export CLAUDE_UTILITY_WRAPPER CLAUDE_UTILITY_LAUNCHER_PID
 
+orig="$state/$$.orig"
+cleanup() { command rm -f "$orig" "$orig.tmp"; }
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+# prune records of wrappers that are gone
+for f in "$state"/*.orig; do
+  [ -f "$f" ] || continue
+  b=${f##*/}; b=${b%.orig}
+  case "$b" in ''|*[!0-9]*) continue ;; esac
+  kill -0 "$b" 2>/dev/null || command rm -f "$f"
+done
+record_argv() { printf '%s\0' "$@" > "$orig.tmp" 2>/dev/null && mv -f "$orig.tmp" "$orig" 2>/dev/null; }
+
+record_argv "$@"
 command claude "$@"
 rc=$?
 
@@ -30,6 +47,7 @@ while [ -f "$state/$$.argv" ] && [ "$n" -lt 3 ]; do
   fi
   command rm -f "$run"
   eval "set -- $args"
+  record_argv "$@"
   command claude "$@"
   rc=$?
 done
