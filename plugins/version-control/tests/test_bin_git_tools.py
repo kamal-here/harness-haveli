@@ -108,7 +108,8 @@ class SandboxTests(RepoCase):
         cfg = json.loads(out)["sandbox"]
         common = os.path.join(self.repo, ".git")
         self.assertEqual(cfg["filesystem"]["denyWrite"],
-                         [common + "/refs/heads/main", common + "/refs/heads/master", common + "/packed-refs"])
+                         [common + "/refs/heads/main", common + "/logs/refs/heads/main", common + "/refs/heads/master",
+                          common + "/logs/refs/heads/master", common + "/packed-refs"])
         self.assertTrue(all(os.path.isabs(p) for p in cfg["filesystem"]["denyWrite"]))
         self.assertIs(cfg["enabled"], True)
         self.assertIs(cfg["allowUnsandboxedCommands"], False)
@@ -128,7 +129,7 @@ class SandboxTests(RepoCase):
         self.assertEqual(data["permissions"], {"allow": ["Read"]})
         self.assertEqual(data["sandbox"]["filesystem"]["allowWrite"], ["/y"])
         deny = data["sandbox"]["filesystem"]["denyWrite"]
-        self.assertEqual(len(deny), 4)
+        self.assertEqual(len(deny), 6)
         self.assertEqual(deny[0], "/x")
 
     def test_bad_json_and_not_a_repo(self):
