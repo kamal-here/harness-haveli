@@ -1,0 +1,1473 @@
+"""Guard engine: walks a parsed command line and applies the decision table (stdlib only, Python 3.9).
+
+Purpose: one place that turns "a command line or a file write" into deny / ask / none, exactly
+as research/vc-policy-review.md section 7 says. This module is the walker (scopes, wrappers,
+shells, interpreters, path-writing commands, pipelines); git rules live in vc_git, gh rules in
+vc_gh, the commit gate in vc_gate.
+
+Contract:
+  decide_command(command, cwd, state=None, tool="Bash", settings=None) -> Decision
+  decide_file(tool_name, tool_input, cwd, state=None, settings=None) -> Decision
+  Decision(verdict, row, reason, findings)   verdict is 'deny' | 'ask' | 'none'
+Verdict precedence deny > ask > none. Never 'allow'. Reasons are at most 300 characters and
+never carry a secret value (the echoed command is withheld when it looks like one).
+Settings keys: data_dir, plugin_root, home, layer2 (bool), xdg.
+
+adapted-from: none (original implementation)
+"""
+from __future__ import annotations
+
+import os
+import re
+import shlex
+import sys
+import posixpath
+from collections import namedtuple
+
+import vc_lex
+import vc_opts
+import vc_refs
+import vc_paths
+import vc_fast
+from vc_opts import A
+from vc_state import RealState, Repo
+
+__all__ = ["decide_command", "decide_file", "Decision", "Engine", "MAX_REASON"]
+
+MAX_REASON = 300
+MAX_DEPTH = 5
+TAIL = "Do not retry with another command, tool, script, alias or config change."
+Decision = namedtuple("Decision", "verdict row reason findings")
+Finding = namedtuple("Finding", "level row what hint cmd")
+_MISSING = object()
+
+HINTS = {
+    "2": "Name the branch: git push -u origin <branch>.",
+    "11": "Make a branch: git switch -c <type>/<user>/<area>/<slug>.",
+    "17": "Commit or git stash -u, then git reset --keep <commit>.",
+    "25u": "Run git add and git commit as separate calls.",
+}
+
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "ash", "csh", "tcsh", "mksh", "rbash")
+INTERPRETERS = ("python", "python2", "python3", "pypy", "pypy3", "node", "nodejs", "deno", "bun", "perl", "ruby",
+                "php", "osascript", "awk", "gawk", "mawk", "nawk", "pwsh", "powershell", "lua", "tclsh", "Rscript")
+RUNNERS = ("make", "gmake", "npm", "pnpm", "yarn", "npx", "just", "task", "cargo", "go", "gradle", "mvn", "rake",
+           "bundle", "pip", "pip3", "xargs", "find", "parallel", "claude", "gh", "git", "hub", "source", ".")
+REMOVERS = ("rm", "rmdir", "unlink", "trash", "trash-put", "shred", "srm", "rimraf")
+RISKY_VERBS = ("push", "send-pack", "http-push", "update-ref", "symbolic-ref", "reset", "rebase", "merge", "commit",
+               "checkout", "switch", "restore", "clean", "branch", "filter-branch", "filter-repo", "reflog", "gc",
+               "prune", "repack", "config", "remote", "replace", "fast-import", "worktree", "stash", "cherry-pick",
+               "revert", "pull", "am", "read-tree", "checkout-index", "fetch", "tag", "submodule", "bisect", "add",
+               "rm", "mv", "apply", "init", "clone")
+_CODE_GIT = re.compile(r"(?<![A-Za-z0-9_])git(?![A-Za-z0-9_])[^\n]{0,160}?(?<![A-Za-z0-9_-])(?:" +
+                       "|".join(re.escape(v) for v in RISKY_VERBS) + r")(?![A-Za-z0-9_])")
+_CODE_GH = re.compile(r"(?<![A-Za-z0-9_])gh(?![A-Za-z0-9_])[^\n]{0,100}?(?<![A-Za-z0-9_-])(?:merge|api|delete|sync|auth|"
+                      r"secret|variable|release|alias|repo|workflow|ruleset|ssh-key|gpg-key|extension|gist|run)(?![A-Za-z0-9_])")
+_CODE_GITDIR = re.compile(r"""(?:^|[/'"\s(=,\[])\.git(?:[/'"\s)\],]|$)""")
+_CODE_WRITE = re.compile(r"(?i)\b(?:write|writeFile|appendFile|open\(|rmtree|unlink|remove|rmdir|rename|replace|copy|"
+                         r"move|symlink|chmod|truncate|system|exec|spawn|popen|rm\b|mv\b|cp\b|tee\b|sed\b|touch\b|"
+                         r"File\.|FileUtils|fs\.|shutil|os\.)")
+
+
+class Scope(object):
+    def __init__(self, cwd, env=None):
+        self.cwd = cwd
+        self.env = dict(env or {})
+        self.oldpwd = None
+        self.stack = []
+
+    def copy(self):
+        s = Scope(self.cwd, self.env)
+        s.oldpwd = self.oldpwd
+        s.stack = list(self.stack)
+        return s
+
+
+class Chain(object):
+    def __init__(self):
+        self.heads = {}          # repo key -> set of branch names
+        self.repos = {}          # repo key -> Repo
+        self.config_writes = {}  # repo key -> [(key, value)]
+        self.remote_changes = set()
+        self.staged = []         # absolute paths staged by an earlier `git add`
+        self.add_unknown = False
+        self.written = set()     # absolute paths written earlier in the chain
+        self.glob_unknown = False
+        self.gh_aliases = {}
+        self.initial = {}        # repo key -> heads before the chain changed them
+        self.literal_files = {}   # abs path -> literal text written earlier in the chain
+        self.sim_base = {}       # repo key of a worktree created in this chain -> the Repo it was made from
+
+
+def redact(cmd):
+    if not cmd:
+        return ""
+    if re.search(r"://[^/\s:@]+:[^/\s@]+@", cmd) or re.search(r"(?i)(token|secret|passw(?:or)?d|api[_-]?key)\s*=\s*\S{6,}", cmd):
+        return None
+    try:
+        from _vendor import secretscan
+        if secretscan.scan_text(cmd):
+            return None
+    except Exception:  # noqa: BLE001
+        return None
+    return cmd
+
+
+def format_reason(f, layer2=False):
+    hint = HINTS.get(f.hint, f.hint) if f.hint else HINTS.get(f.row, "")
+    base = "vc R%s: %s." % (f.row, f.what)
+    tail = TAIL
+    cmd = redact(f.cmd) if f.cmd else ""
+    parts = [base]
+    if hint:
+        parts.append(hint)
+    fixed = len(" ".join(parts + [tail])) + 1
+    room = MAX_REASON - fixed
+    phrase = ""
+    if cmd:
+        shown = " ".join(cmd.split())
+        if layer2:
+            pre, post = " Run it yourself in your terminal: ", "."
+        else:
+            pre, post = " Run it yourself in your terminal or with `! ", "`."
+        avail = room - len(pre) - len(post)
+        if avail >= 24:
+            if len(shown) > avail:
+                shown = shown[:avail - 1] + "\u2026"
+            phrase = pre + shown + post
+        elif room >= len(" Run it yourself in your terminal."):
+            phrase = " Run it yourself in your terminal."
+    elif room >= len(" Run it yourself in your terminal."):
+        phrase = " Run it yourself in your terminal."
+    text = " ".join(parts) + phrase + " " + tail
+    if len(text) > MAX_REASON:
+        text = text[:MAX_REASON - 1] + "…"
+    return text
+
+
+class Engine(object):
+    def __init__(self, state, cwd, settings=None, ps=False):
+        self.state = state
+        self.settings = settings or {}
+        self.ps = ps
+        self.findings = []
+        self.chain = Chain()
+        self.cur = ""
+        self.root_cwd = cwd
+        self.layer2 = bool(self.settings.get("layer2", False))
+        self.home = self.settings.get("home") or os.path.expanduser("~")
+        self.paths = vc_paths.PathRules(home=self.home, data_dir=self.settings.get("data_dir"),
+                                        plugin_root=self.settings.get("plugin_root"), state=state,
+                                        hooks_dir_fn=self._hooks_dir, xdg=self.settings.get("xdg"))
+        self._prot_cache = {}
+        self.depth_exceeded = False
+        self.pending_clear = False
+        self.raw = ""
+
+    # ------------------------------------------------------------ findings
+    def add(self, level, row, what, hint=None):
+        self.findings.append(Finding(level, str(row), what, hint, self.cur))
+
+    def deny(self, row, what, hint=None):
+        self.add("deny", row, what, hint)
+
+    def ask(self, row, what, hint=None):
+        self.add("ask", row, what, hint)
+
+    # ------------------------------------------------------------ top level
+    def run(self, command):
+        self.raw = command
+        if "SL_REVIEW" in command:
+            self.cur = command
+            self.deny("35", "SL_REVIEW is not allowed in a command")
+        try:
+            script = vc_lex.parse(command, self.ps)
+        except vc_lex.ParseError:
+            if vc_fast.looks_risky(command):
+                self.cur = command
+                self.ask("46", "this command could not be parsed safely")
+            return
+        self.walk_script(script, Scope(self.root_cwd), 0, None)
+
+    # ------------------------------------------------------------ env / resolution
+    def base_env(self, name):
+        if name == "HOME":
+            return self.home
+        return _MISSING
+
+    def resolve(self, word, scope, depth, walk=True):
+        out = []
+        unres = False
+        glob = False
+        atoms = word.atoms
+        for idx, a in enumerate(atoms):
+            k = a[0]
+            if k == "c":
+                out.append(a[1])
+                if not a[2] and a[1] in "*?[":
+                    glob = True
+            elif k == "v":
+                name = a[1]
+                if name is None:
+                    unres = True
+                    out.append("\x00")
+                    continue
+                val = scope.env.get(name, _MISSING)
+                if val is _MISSING:
+                    val = self.base_env(name)
+                if name == "PWD" and scope.cwd:
+                    val = scope.cwd
+                if val is _MISSING or val is None:
+                    unres = True
+                    out.append("\x00")
+                else:
+                    out.append(val)
+            elif k == "s":
+                sub = a[1]
+                if walk:
+                    self.walk_script(sub, scope.copy(), depth + 1, None)
+                if len(a) > 3 and a[3] == "proc":
+                    out.append("/dev/fd/63")
+                    continue
+                val = self.eval_sub(sub, scope)
+                if val is None:
+                    unres = True
+                    out.append("\x00")
+                else:
+                    out.append(val)
+            elif k == "t":
+                nxt = atoms[idx + 1] if idx + 1 < len(atoms) else None
+                if nxt is None or (nxt[0] == "c" and nxt[1] == "/" and not nxt[2]):
+                    out.append(self.home)
+                else:
+                    unres = True
+                    out.append("\x00")
+        return A("".join(out), unres, glob)
+
+    def resolve_all(self, words, scope, depth):
+        return [self.resolve(w, scope, depth) for w in words]
+
+    def eval_sub(self, sub, scope):
+        """The few read-only git substitutions the guard evaluates itself (PR-L4)."""
+        if len(sub.items) != 1:
+            return None
+        node = sub.items[0].node
+        if not isinstance(node, vc_lex.Simple) or node.redirs or node.assigns or not node.words:
+            return None
+        lits = [w.literal() for w in node.words]
+        if any(x is None for x in lits) or lits[0] != "git":
+            return None
+        args = lits[1:]
+        cdir = scope.cwd
+        if len(args) >= 2 and args[0] == "-C":
+            if cdir is None:
+                return None
+            cdir = posixpath.normpath(posixpath.join(cdir, args[1])) if not args[1].startswith("/") else args[1]
+            args = args[2:]
+        allowed = (["branch", "--show-current"], ["rev-parse", "--abbrev-ref", "HEAD"],
+                   ["symbolic-ref", "--short", "HEAD"], ["rev-parse", "HEAD"], ["rev-parse", "--show-toplevel"])
+        if args not in allowed or cdir is None:
+            return None
+        repo = Repo(cdir)
+        if args[0] in ("branch", "symbolic-ref") or args[:2] == ["rev-parse", "--abbrev-ref"]:
+            heads = self.chain.heads.get(self.repo_key(repo))
+            if heads and len(heads) == 1:
+                h = next(iter(heads))
+                if not h.startswith("<") and not h.startswith("("):
+                    return h
+        return self.state.eval_sub(repo, args)
+
+    # ------------------------------------------------------------ repo helpers
+    def repo_key(self, repo):
+        d = repo.dir
+        if d:
+            try:
+                d = os.path.realpath(d)
+            except OSError:
+                pass
+        return (d, repo.git_dir, repo.work_tree)
+
+    def make_repo(self, scope, c_dirs, git_dir, work_tree):
+        """D3 target repo. c_dirs: list of A. Returns Repo (dir None = unknown)."""
+        d = scope.cwd
+        for c in c_dirs:
+            if c.u or c.g:
+                return Repo(None)
+            if c.t == "":
+                continue
+            if d is None and not c.t.startswith("/"):
+                return Repo(None)
+            d = posixpath.normpath(c.t if c.t.startswith("/") else posixpath.join(d, c.t))
+        gd = None
+        wt = None
+        if git_dir is not None:
+            if git_dir.u:
+                return Repo(None)
+            gd = git_dir.t if git_dir.t.startswith("/") or d is None else posixpath.normpath(posixpath.join(d, git_dir.t))
+        if work_tree is not None:
+            if work_tree.u:
+                return Repo(None)
+            wt = work_tree.t if work_tree.t.startswith("/") or d is None else posixpath.normpath(posixpath.join(d, work_tree.t))
+        if d is None and gd is None:
+            return Repo(None)
+        return Repo(d if d is not None else os.path.dirname(gd), gd, wt)
+
+    def heads(self, repo):
+        key = self.repo_key(repo)
+        if key in self.chain.heads:
+            return set(self.chain.heads[key])
+        return self.initial_heads(repo)
+
+    def initial_heads(self, repo):
+        kind, name = self.state.head(repo)
+        if kind == "branch":
+            return {name}
+        if kind == "detached":
+            rh = self.state.rebase_head(repo)
+            return {rh} if rh else {"(detached)"}
+        if kind == "norepo":
+            return {"<norepo>"}
+        return {"<unknown>"}
+
+    def set_heads(self, repo, names):
+        key = self.repo_key(repo)
+        if key not in self.chain.heads:
+            self.chain.initial[key] = self.initial_heads(repo)
+        self.chain.heads[key] = set(names)
+        self.chain.repos[key] = repo
+
+    def base_repo(self, repo):
+        """The repo to ask git about: a worktree that does not exist yet answers through its origin."""
+        return self.chain.sim_base.get(self.repo_key(repo), repo)
+
+    def protected(self, repo):
+        repo = self.base_repo(repo)
+        key = self.repo_key(repo)
+        if key not in self._prot_cache:
+            cfg = self.state.config(repo) if repo.dir else None
+            rh = self.state.remote_heads(repo) if repo.dir else []
+            self._prot_cache[key] = vc_refs.protected_set(cfg, rh)
+        return self._prot_cache[key]
+
+    def is_prot(self, ref, repo):
+        return vc_refs.is_protected(ref, self.protected(repo))
+
+    def eff_config(self, repo, overlay=()):
+        cfg = self.state.config(repo) if repo.dir else None
+        from vc_state import Config
+        base = cfg if cfg is not None else Config([])
+        extra = list(self.chain.config_writes.get(self.repo_key(repo), []))
+        return base.with_overlay(list(extra) + list(overlay))
+
+    def toplevel(self, repo):
+        return self.state.toplevel(repo) if repo.dir else None
+
+    def _hooks_dir(self, repo):
+        """core.hooksPath dir for a repo, read from files only (no subprocess)."""
+        return self._hooks_for_path(self.root_cwd)
+
+    def _hooks_for_path(self, start):
+        cands = []
+        cur = start
+        top = None
+        for _ in range(30):
+            if not cur or cur == "/":
+                break
+            g = os.path.join(cur, ".git")
+            if os.path.isdir(g):
+                cands.append(os.path.join(g, "config"))
+                top = cur
+                break
+            cur = os.path.dirname(cur)
+        cands.append(os.path.join(self.home, ".gitconfig"))
+        cands.append(os.path.join(self.home, ".config", "git", "config"))
+        val = None
+        for c in cands:
+            try:
+                with open(c, encoding="utf-8", errors="replace") as fh:
+                    text = fh.read()
+            except OSError:
+                continue
+            m = re.search(r"(?im)^\s*hookspath\s*=\s*(.+?)\s*$", text)
+            if m:
+                val = m.group(1).strip().strip('"')
+                break
+        if val:
+            if val.startswith("~/"):
+                val = self.home + val[1:]
+            if not os.path.isabs(val):
+                val = os.path.join(top or start or "/", val)
+            return os.path.normpath(val)
+        return None
+
+    # ------------------------------------------------------------ walking
+    def walk_script(self, script, scope, depth, stdin_src):
+        prev = None
+        prev_sep = ""
+        for item in script.items:
+            snap = {k: set(v) for k, v in self.chain.heads.items()}
+            in_pipe = prev_sep in ("|", "|&") or item.sep in ("|", "|&")
+            sc = scope.copy() if (in_pipe or item.sep == "&") else scope
+            src = prev if prev_sep in ("|", "|&") else None
+            out = self.walk_node(item.node, sc, depth, src)
+            if item.sep == "||":
+                for k, new in list(self.chain.heads.items()):
+                    old = snap.get(k)
+                    if old is None:
+                        old = self.chain.initial.get(k, set())
+                    if new != old:
+                        self.chain.heads[k] = set(new) | set(old)
+            prev = out
+            prev_sep = item.sep
+
+    def walk_node(self, node, scope, depth, stdin_src):
+        if isinstance(node, vc_lex.Simple):
+            return self.walk_simple(node, scope, depth, stdin_src)
+        if isinstance(node, vc_lex.Sub):
+            self.walk_redirs(node.redirs, scope, depth)
+            self.walk_script(node.script, scope.copy(), depth, stdin_src)
+            return ("opaque", None)
+        if isinstance(node, vc_lex.Group):
+            self.walk_redirs(node.redirs, scope, depth)
+            self.walk_script(node.script, scope, depth, stdin_src)
+            return ("opaque", None)
+        if isinstance(node, vc_lex.Func):
+            self.walk_node(node.body, scope.copy(), depth, None)
+            return ("opaque", None)
+        if isinstance(node, vc_lex.Words):
+            for w in node.words:
+                self.resolve(w, scope, depth)
+            if node.var:
+                scope.env[node.var] = None
+            return ("opaque", None)
+        return ("opaque", None)
+
+    def walk_redirs(self, redirs, scope, depth):
+        """Resolve redirection targets; return (writes, stdin) where stdin is a heredoc /
+        here-string body text, or None."""
+        stdin = None
+        for r in redirs:
+            if r.target is None:
+                continue
+            t = self.resolve(r.target, scope, depth)
+            if r.op in ("<<", "<<-"):
+                for sub in r.subs:
+                    self.walk_script(sub, scope.copy(), depth + 1, None)
+                stdin = ("literal" if not r.subs else "literal", r.body if r.body is not None else "", r.quoted)
+            elif r.op == "<<<":
+                stdin = ("literal", t.t + "\n", True) if not t.u else ("opaque", None, True)
+            elif r.op in (">", ">>", ">|", "&>", "&>>", "<>"):
+                self.check_write_arg(t, "write", scope)
+            elif r.op in (">&", "<&"):
+                if t.t and not re.match(r"^(\d+|-)$", t.t):
+                    self.check_write_arg(t, "write", scope)
+        return stdin
+
+    def walk_simple(self, node, scope, depth, stdin_src):
+        stdin = self.walk_redirs(node.redirs, scope, depth)
+        # redirections were resolved first only for their side effects; commands below re-resolve words
+        words = [self.resolve(w, scope, depth) for w in node.words]
+        penv = {}
+        for name, val, append in node.assigns:
+            v = self.resolve(val, scope, depth)
+            penv[name] = None if v.u else v.t
+        if "CLAUDECODE" in penv or any(n == "CLAUDECODE" for n, _v, _a in node.assigns):
+            self.cur = " ".join(w.t for w in words) or "CLAUDECODE=..."
+            self.deny("35", "do not change CLAUDECODE")
+        if not words:
+            for name, v in penv.items():
+                scope.env[name] = v
+            return ("opaque", None)
+        stdin_final = stdin
+        if stdin_final is None and stdin_src is not None:
+            stdin_final = (stdin_src[0], stdin_src[1], True)
+        out = self.run_command(words, scope, penv, depth, stdin_final, node)
+        self.note_literal_files(node, words, out, stdin_final, scope, depth)
+        return out
+
+    def note_literal_files(self, node, words, out, stdin, scope, depth):
+        """Remember literal text written to a file by `echo ... > f`, `cat <<EOF > f`, `tee f`, so a
+        later `sh f` / `./f` / `python3 f` in the same chain is checked against the table."""
+        text = None
+        if out and out[0] == "literal":
+            text = out[1]
+        elif words and self.cmd_name(words[0]) == "tee" and stdin is not None and stdin[0] == "literal":
+            text = stdin[1]
+        if text is None:
+            return
+        targets = []
+        for r in node.redirs:
+            if r.op in (">", ">>", ">|") and r.target is not None:
+                t = self.resolve(r.target, scope, depth, walk=False)
+                if not t.u and not t.g:
+                    targets.append((self.paths.norm(t.t, scope.cwd) if (scope.cwd or t.t.startswith("/")) else None, r.op))
+        if words and self.cmd_name(words[0]) == "tee":
+            for a in words[1:]:
+                if not a.t.startswith("-") and not a.u and not a.g:
+                    targets.append((self.paths.norm(a.t, scope.cwd) if (scope.cwd or a.t.startswith("/")) else None, ">"))
+        for path, op in targets:
+            if path is None:
+                continue
+            if op == ">>":
+                self.chain.literal_files[path] = self.chain.literal_files.get(path, "") + text
+            else:
+                self.chain.literal_files[path] = text
+
+    def literal_file(self, a, scope):
+        if a.u or a.g or (scope.cwd is None and not a.t.startswith("/")):
+            return None
+        return self.chain.literal_files.get(self.paths.norm(a.t, scope.cwd))
+
+    # ------------------------------------------------------------ command dispatch
+    def run_command(self, words, scope, penv, depth, stdin, node=None, trailing=False):
+        if depth > MAX_DEPTH:
+            self.cur = " ".join(w.t for w in words)
+            self.ask("46", "nesting is deeper than 5 levels")
+            return ("opaque", None)
+        self.cur = " ".join(w.t.replace("\x00", "?") for w in words)[:400]
+        env_clear = False
+        # strip wrappers
+        guard = 0
+        while words and guard < 12:
+            guard += 1
+            w0 = words[0]
+            name = self.cmd_name(w0)
+            if name is None:
+                break
+            res = self.strip_wrapper(name, words[1:], scope, penv, depth)
+            if res is None:
+                break
+            words, flags = res
+            if flags.get("clear_env"):
+                env_clear = True
+            if flags.get("noop"):
+                return ("opaque", None)
+        if not words:
+            return ("opaque", None)
+        self.cur = " ".join(w.t.replace("\x00", "?") for w in words)[:400]
+        w0 = words[0]
+        name = self.cmd_name(w0)
+        if name is None:
+            # unresolved command word
+            if any(w.t in vc_gitverbs() for w in words[1:]) or any(w.t in ("git", "gh") for w in words[1:]):
+                self.ask("43", "the command word is only known at run time")
+            return ("opaque", None)
+        rest = words[1:]
+        return self.dispatch(name, rest, words, scope, penv, depth, stdin, env_clear, trailing)
+
+    @staticmethod
+    def cmd_name(w):
+        """Executable basename, or None when it is unresolved."""
+        t = w.t
+        base = t.rsplit("/", 1)[-1] if "/" in t else t
+        if "\x00" in base or base == "" or (w.g and re.search(r"[*?\[]", base)):
+            return None
+        low = base
+        if low.lower().endswith(".exe"):
+            low = low[:-4]
+        return low
+
+    def is_runner_name(self, name):
+        return (name in RUNNERS or name in SHELLS or name in INTERPRETERS or name.startswith("git-")
+                or re.match(r"^(python|pypy)[\d.]*$", name) is not None or name in ("hub",))
+
+    def dispatch(self, name, rest, words, scope, penv, depth, stdin, env_clear, trailing):
+        import vc_git
+        import vc_gh
+        lname = name
+        if env_clear and (self.is_runner_name(lname) or "/" in words[0].t):
+            self.deny("35", "do not clear CLAUDECODE before running tools")
+        if lname in ("git", "hub"):
+            return vc_git.run_git(self, rest, scope, penv, depth, trailing)
+        if lname.startswith("git-") and len(lname) > 4:
+            return vc_git.run_git(self, [A(lname[4:])] + list(rest), scope, penv, depth, trailing)
+        if lname == "gh":
+            return vc_gh.run_gh(self, rest, scope, depth)
+        if lname in ("cd", "pushd", "popd", "chdir"):
+            self.do_cd(lname, rest, scope)
+            return ("opaque", None)
+        if lname in ("export", "declare", "typeset", "local", "readonly"):
+            self.do_export(rest, scope, depth)
+            return ("opaque", None)
+        if lname == "unset":
+            for a in rest:
+                if a.t == "CLAUDECODE":
+                    self.deny("35", "do not unset CLAUDECODE")
+                if not a.t.startswith("-"):
+                    scope.env[a.t] = None
+            return ("opaque", None)
+        if lname == "trap":
+            args = [a for a in rest if not a.t.startswith("-")]
+            if args:
+                a0 = args[0]
+                if a0.u:
+                    self.ask("43", "a trap command only known at run time")
+                elif a0.t not in ("", "-"):
+                    self.walk_text(a0.t, scope.copy(), depth, "43")
+            return ("opaque", None)
+        if lname in ("echo", "printf"):
+            return self.literal_output(lname, rest)
+        if lname == "cat":
+            if stdin is not None and stdin[0] == "literal" and not [a for a in rest if not a.t.startswith("-") and a.t != "-"]:
+                return ("literal", stdin[1])
+            return ("opaque", None)
+        if lname == "eval" or lname.lower() in ("iex", "invoke-expression"):
+            return self.do_eval(rest, scope, depth)
+        if lname.lower() == "cmd":
+            for i, a in enumerate(rest):
+                if a.t.lower() in ("/c", "/k", "/r") and i + 1 < len(rest):
+                    return self.do_eval(rest[i + 1:], scope, depth)
+            return ("opaque", None)
+        if lname in SHELLS or lname == "busybox":
+            return self.do_shell(lname, rest, scope, depth, stdin)
+        if lname in ("source", "."):
+            if rest and rest[0].t.startswith("/dev/fd/"):
+                self.ask("43", "a script produced by a process substitution")
+            elif rest and rest[0].t == "/dev/stdin" and stdin is not None:
+                if stdin[0] == "literal":
+                    self.walk_text(stdin[1], scope, depth, "43")
+                else:
+                    self.ask("43", "a script read from input only known at run time")
+            elif rest:
+                text = self.literal_file(rest[0], scope)
+                if text is not None:
+                    self.walk_text(text, scope, depth, "43")
+            return ("opaque", None)
+        if lname in ("xargs", "parallel"):
+            return self.do_xargs(lname, rest, scope, penv, depth)
+        if lname == "find":
+            return self.do_find(rest, scope, penv, depth)
+        if lname in ("docker", "podman", "nerdctl"):
+            self.scan_tail(" ".join(a.t for a in rest))
+            return ("opaque", None)
+        if lname == "ssh":
+            self.scan_tail(" ".join(a.t for a in rest))
+            return ("opaque", None)
+        if lname == "claude":
+            self.do_claude(rest)
+            return ("opaque", None)
+        if re.match(r"^(python|pypy)[\d.]*$", lname) or lname in INTERPRETERS:
+            self.do_interpreter(lname, rest, scope, stdin)
+            if lname in ("perl",):
+                self.do_writer("perl", rest, scope)
+            return ("opaque", None)
+        if lname in REMOVERS:
+            self.do_remove(lname, rest, scope)
+            return ("opaque", None)
+        if "/" in words[0].t and not words[0].u:
+            text = self.literal_file(words[0], scope)
+            if text is not None:
+                self.walk_text(text, scope.copy(), depth, "43")
+                return ("opaque", None)
+        if lname in ("mv", "cp", "ln", "install", "rsync", "dd", "sed", "tee", "chmod", "chown", "touch", "truncate",
+                     "patch", "tar", "unzip", "gtar", "bsdtar", "ditto", "gsed", "gcp", "gmv"):
+            self.do_writer(lname, rest, scope)
+            return ("opaque", None)
+        return ("opaque", None)
+
+    # ------------------------------------------------------------ wrappers
+    _W_ARGS = {
+        "sudo": ("-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "-r", "-t", "--user", "--group", "--host",
+                 "--prompt", "--chdir", "--role", "--type", "--close-from"),
+        "doas": ("-u", "-C"),
+        "exec": ("-a",),
+        "nice": ("-n", "--adjustment"),
+        "timeout": ("-s", "-k", "--signal", "--kill-after"),
+        "gtimeout": ("-s", "-k", "--signal", "--kill-after"),
+        "stdbuf": ("-i", "-o", "-e", "--input", "--output", "--error"),
+        "caffeinate": ("-t", "-w"),
+        "xcrun": ("--sdk", "-sdk", "--toolchain", "-toolchain"),
+        "arch": ("-arch",),
+        "script": ("-t", "-F"),
+        "flock": ("-w", "-E", "--timeout", "--conflict-exit-code"),
+        "ionice": ("-c", "-n", "-p", "-P", "-u", "--class", "--classdata"),
+        "watch": ("-n", "--interval"),
+        "strace": ("-o", "-p", "-e", "-s", "-u", "-E"),
+        "dtruss": ("-o", "-p", "-e", "-s", "-u", "-E"),
+        "time": ("-f", "-o", "--format", "--output"),
+    }
+    _W_POS = {"timeout": 1, "gtimeout": 1, "script": 1, "flock": 1, "chrt": 1}
+    _WRAPPERS = ("sudo", "doas", "env", "command", "builtin", "exec", "nohup", "nice", "time", "timeout", "gtimeout",
+                 "stdbuf", "caffeinate", "xcrun", "arch", "chronic", "unbuffer", "script", "flock", "ionice", "chrt",
+                 "taskset", "watch", "strace", "dtruss", "busybox", "setsid", "noglob", "nocorrect")
+
+    def strip_wrapper(self, name, rest, scope, penv, depth):
+        """Return (remaining words, flags) when `name` is a wrapper, else None."""
+        if name not in self._WRAPPERS:
+            return None
+        if name == "busybox":
+            if rest and self.cmd_name(rest[0]) in SHELLS:
+                return rest, {}
+            return None
+        if name == "env":
+            return self.strip_env(rest, scope, penv, depth)
+        if name == "command":
+            i = 0
+            while i < len(rest) and rest[i].t.startswith("-") and rest[i].t != "--":
+                if "v" in rest[i].t[1:] or "V" in rest[i].t[1:]:
+                    return [], {"noop": True}
+                i += 1
+            if i < len(rest) and rest[i].t == "--":
+                i += 1
+            return rest[i:], {}
+        arg_opts = self._W_ARGS.get(name, ())
+        npos = self._W_POS.get(name, 0)
+        i = 0
+        have_c = False
+        while i < len(rest):
+            t = rest[i].t
+            if t == "--":
+                i += 1
+                break
+            if t.startswith("-") and len(t) > 1:
+                base = t.split("=", 1)[0]
+                if t == "-c" and name == "taskset":
+                    have_c = True
+                    i += 2
+                    continue
+                if base in arg_opts and "=" not in t:
+                    i += 2
+                else:
+                    i += 1
+                continue
+            break
+        if name == "taskset" and not have_c:
+            i += 1
+        else:
+            i += npos if name not in ("script",) else (npos if not any(a.t == "-c" for a in rest) else 0)
+        if name == "flock" and any(a.t == "-c" for a in rest):
+            return [], {"noop": True}
+        return rest[i:], {}
+
+    def strip_env(self, rest, scope, penv, depth):
+        flags = {}
+        i = 0
+        extra = []
+        while i < len(rest):
+            t = rest[i].t
+            if t == "--":
+                i += 1
+                break
+            if t in ("-i", "-", "--ignore-environment"):
+                flags["clear_env"] = True
+                i += 1
+            elif t in ("-u", "--unset") and i + 1 < len(rest):
+                if rest[i + 1].t == "CLAUDECODE":
+                    flags["clear_env"] = True
+                    self.deny("35", "do not unset CLAUDECODE")
+                i += 2
+            elif t.startswith("--unset="):
+                if t.split("=", 1)[1] == "CLAUDECODE":
+                    flags["clear_env"] = True
+                    self.deny("35", "do not unset CLAUDECODE")
+                i += 1
+            elif t in ("-C", "--chdir", "-P") and i + 1 < len(rest):
+                i += 2
+            elif t in ("-S", "--split-string") and i + 1 < len(rest):
+                try:
+                    parts = shlex.split(rest[i + 1].t)
+                except ValueError:
+                    parts = []
+                extra = [A(p, rest[i + 1].u) for p in parts]
+                i += 2
+                break
+            elif t.startswith("-") and len(t) > 1 and not re.match(r"^-[A-Za-z0-9_]+=", t):
+                if "i" in t[1:] and not t.startswith("--"):
+                    flags["clear_env"] = True
+                i += 1
+            else:
+                break
+        while i < len(rest):
+            t = rest[i].t
+            m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", t)
+            if not m:
+                break
+            if m.group(1) == "CLAUDECODE":
+                self.deny("35", "do not change CLAUDECODE")
+            penv[m.group(1)] = None if rest[i].u else m.group(2)
+            i += 1
+        return extra + rest[i:], flags
+
+    # ------------------------------------------------------------ builtins
+    def do_cd(self, name, rest, scope):
+        args = [a for a in rest if not (a.t.startswith("-") and a.t not in ("-",) and len(a.t) > 1)]
+        if name == "popd":
+            scope.cwd = scope.stack.pop() if scope.stack else None
+            return
+        if not args:
+            new = self.home
+        elif args[0].t == "-":
+            new = scope.oldpwd
+        elif args[0].u or args[0].g:
+            new = None
+        else:
+            t = args[0].t
+            if t == "~" or t.startswith("~/"):
+                t = self.home + t[1:]
+            new = posixpath.normpath(t if t.startswith("/") else posixpath.join(scope.cwd, t)) if (t.startswith("/") or scope.cwd) else None
+        if name == "pushd":
+            scope.stack.append(scope.cwd)
+        scope.oldpwd = scope.cwd
+        scope.cwd = new
+
+    def do_export(self, rest, scope, depth):
+        for a in rest:
+            m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)(\+?)=(.*)$", a.t, re.S)
+            if m:
+                if m.group(1) == "CLAUDECODE":
+                    self.deny("35", "do not change CLAUDECODE")
+                scope.env[m.group(1)] = None if a.u else m.group(3)
+            elif re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", a.t):
+                pass
+
+    def literal_output(self, name, rest):
+        args = [a for a in rest]
+        if any(a.u for a in args):
+            return ("opaque", None)
+        if name == "echo":
+            i = 0
+            while i < len(args) and re.match(r"^-[neE]+$", args[i].t):
+                i += 1
+            return ("literal", " ".join(a.t for a in args[i:]) + "\n")
+        if not args:
+            return ("opaque", None)
+        fmt = re.sub(r"%[sbd]", "", args[0].t).replace("\\n", "\n")
+        return ("literal", (fmt + " ".join(a.t for a in args[1:])).strip() + "\n")
+
+    # ------------------------------------------------------------ nested shells
+    def walk_text(self, text, scope, depth, row="32", hint=None):
+        """Parse a string as a command line and walk it. False when it cannot be parsed."""
+        if depth + 1 > MAX_DEPTH:
+            self.ask("46", "nesting is deeper than 5 levels")
+            return False
+        try:
+            script = vc_lex.parse(text, self.ps)
+        except vc_lex.ParseError:
+            self.ask(row, "a command string could not be parsed")
+            return False
+        keep = self.cur
+        self.walk_script(script, scope, depth + 1, None)
+        self.cur = keep
+        return True
+
+    def do_eval(self, rest, scope, depth):
+        if not rest:
+            return ("opaque", None)
+        if any(a.u for a in rest):
+            self.ask("43", "eval of a value only known at run time")
+            return ("opaque", None)
+        self.walk_text(" ".join(a.t for a in rest), scope.copy(), depth, "43")
+        return ("opaque", None)
+
+    def do_shell(self, name, rest, scope, depth, stdin):
+        if name == "busybox":
+            rest = rest[1:] if rest else rest
+        script = None
+        unres = False
+        i = 0
+        c_mode = False
+        file_arg = False
+        while i < len(rest):
+            t = rest[i].t
+            if t == "--":
+                i += 1
+                break
+            if t.startswith("--"):
+                if t in ("--rcfile", "--init-file") and i + 1 < len(rest):
+                    i += 2
+                else:
+                    i += 1
+                continue
+            if t.startswith(("-", "+")) and len(t) > 1:
+                if t in ("-o", "+o", "-O", "+O") and i + 1 < len(rest):
+                    i += 2
+                    continue
+                if "c" in t[1:] and t[0] == "-":
+                    c_mode = True
+                i += 1
+                if c_mode:
+                    break
+                continue
+            break
+        if c_mode:
+            if i < len(rest):
+                if rest[i].u:
+                    unres = True
+                script = rest[i].t
+            else:
+                return ("opaque", None)
+        else:
+            if i < len(rest) and rest[i].t != "-":
+                file_arg = True
+        if script is not None:
+            if unres:
+                self.ask("43", "a shell script only known at run time")
+            else:
+                self.walk_text(script, scope.copy(), depth, "43")
+            return ("opaque", None)
+        if file_arg:
+            if rest[i].t.startswith("/dev/fd/"):
+                self.ask("43", "a shell script produced by a process substitution")
+                return ("opaque", None)
+            if rest[i].t == "/dev/stdin":
+                file_arg = False
+            else:
+                text = self.literal_file(rest[i], scope)
+                if text is not None:
+                    self.walk_text(text, scope.copy(), depth, "43")
+                return ("opaque", None)
+        if file_arg:
+            return ("opaque", None)
+        # shell reading stdin
+        if stdin is None:
+            return ("opaque", None)
+        if stdin[0] == "literal":
+            self.walk_text(stdin[1], scope.copy(), depth, "43")
+        else:
+            self.ask("43", "a pipe into a shell with input only known at run time")
+        return ("opaque", None)
+
+    # ------------------------------------------------------------ interpreters, tails
+    def code_risky(self, code):
+        if _CODE_GIT.search(code) or _CODE_GH.search(code):
+            return True
+        if _CODE_GITDIR.search(code) and _CODE_WRITE.search(code):
+            return True
+        return False
+
+    def do_interpreter(self, name, rest, scope, stdin):
+        codes = []
+        i = 0
+        base = re.sub(r"[\d.]+$", "", name)
+        code_flags = {"python": ("-c",), "pypy": ("-c",), "node": ("-e", "--eval", "-p", "--print"),
+                      "nodejs": ("-e", "--eval", "-p", "--print"), "deno": ("eval",), "bun": ("-e", "--eval"),
+                      "perl": ("-e", "-E"), "ruby": ("-e",), "php": ("-r",), "osascript": ("-e",),
+                      "pwsh": ("-c", "-command", "-encodedcommand"), "powershell": ("-c", "-command", "-encodedcommand"),
+                      "lua": ("-e",), "tclsh": (), "Rscript": ("-e",)}.get(base, ())
+        if base in ("awk", "gawk", "mawk", "nawk"):
+            j = 0
+            while j < len(rest):
+                t = rest[j].t
+                if t in ("-f", "--file"):
+                    j += 2
+                    codes = []
+                    break
+                if t in ("-F", "-v") and j + 1 < len(rest):
+                    j += 2
+                    continue
+                if t.startswith("-") and t != "-":
+                    j += 1
+                    continue
+                codes.append(rest[j].t)
+                break
+        else:
+            while i < len(rest):
+                t = rest[i].t
+                low = t.lower() if base in ("pwsh", "powershell") else t
+                hit = low in code_flags
+                if not hit and base in ("perl", "python", "pypy", "ruby", "node", "nodejs") and t.startswith("-") \
+                        and not t.startswith("--") and len(t) > 2:
+                    # clusters such as -pe, -lane, -ic: the code flag is the last letter
+                    last = "-" + t[-1]
+                    hit = last in code_flags
+                if hit and i + 1 < len(rest):
+                    val = rest[i + 1].t
+                    if "-encodedcommand" == low:
+                        try:
+                            import base64
+                            val = base64.b64decode(val).decode("utf-16le", "replace")
+                        except Exception:  # noqa: BLE001
+                            self.ask("44", "encoded interpreter code that cannot be read")
+                            val = ""
+                    codes.append(val)
+                    i += 2
+                    continue
+                i += 1
+        if stdin is not None and stdin[0] == "literal":
+            codes.append(stdin[1])
+        for a in rest:
+            if not a.t.startswith("-") and not a.u:
+                text = self.literal_file(a, scope)
+                if text is not None:
+                    codes.append(text)
+                break
+        for code in codes:
+            if self.code_risky(code):
+                self.ask("44", "inline code that runs git or gh or writes a git dir")
+                return
+
+    def scan_tail(self, text):
+        if self.code_risky(text):
+            self.ask("44", "a container or remote command that runs git or gh")
+
+    def do_claude(self, rest):
+        toks = [a.t for a in rest]
+        low = [t.lower() for t in toks]
+        if "--bare" in toks or "--safe-mode" in toks:
+            self.ask("39", "a nested claude without the plugin hooks")
+        if "--dangerously-skip-permissions" in toks:
+            self.ask("39", "a nested claude that skips permissions")
+        for i, t in enumerate(toks):
+            if t == "--permission-mode" and i + 1 < len(toks) and toks[i + 1] == "bypassPermissions":
+                self.ask("39", "a nested claude that bypasses permissions")
+            if t == "--permission-mode=bypassPermissions":
+                self.ask("39", "a nested claude that bypasses permissions")
+            if t == "--settings" and i + 1 < len(toks) and "disableAllHooks" in toks[i + 1]:
+                self.deny("39", "settings that switch hooks off")
+            if t.startswith("--settings=") and "disableAllHooks" in t:
+                self.deny("39", "settings that switch hooks off")
+            if t in ("--setting-sources",) and i + 1 < len(toks) and "user" not in toks[i + 1].split(","):
+                self.ask("39", "a nested claude without the user settings")
+            if t.startswith("--setting-sources=") and "user" not in t.split("=", 1)[1].split(","):
+                self.ask("39", "a nested claude without the user settings")
+        if "plugin" in toks:
+            j = toks.index("plugin")
+            sub = toks[j + 1:j + 3]
+            if sub and sub[0] in ("disable", "uninstall", "remove"):
+                self.ask("39", "removing or disabling a plugin")
+            if len(sub) == 2 and sub[0] == "marketplace" and sub[1] == "remove":
+                self.ask("39", "removing a plugin marketplace")
+            if sub and sub[0] == "marketplace" and len(toks) > j + 2 and toks[j + 2] == "remove":
+                self.ask("39", "removing a plugin marketplace")
+
+    # ------------------------------------------------------------ xargs / find
+    def do_xargs(self, name, rest, scope, penv, depth):
+        arg_opts = ("-I", "-n", "-P", "-L", "-s", "-d", "-E", "-a", "-J", "-R", "-S", "--arg-file", "--max-args",
+                    "--max-procs", "--delimiter", "--max-lines", "--max-chars", "--eof", "--process-slot-var",
+                    "--replace", "-j", "--jobs", "-S", "--sshlogin", "--colsep", "-C", "--results")
+        i = 0
+        repl = []
+        if name == "parallel":
+            repl = ["{}", "{.}", "{/}", "{//}", "{/.}", "{#}"]
+        while i < len(rest):
+            t = rest[i].t
+            if t == "--":
+                i += 1
+                break
+            if name == "parallel" and t in (":::", "::::"):
+                return ("opaque", None)
+            if t.startswith("-") and len(t) > 1:
+                if t in ("-I", "-J", "--replace") and i + 1 < len(rest):
+                    repl.append(rest[i + 1].t if t != "--replace" else rest[i + 1].t)
+                elif t.startswith(("-I", "-J")) and len(t) > 2:
+                    repl.append(t[2:])
+                elif t.startswith("--replace="):
+                    repl.append(t.split("=", 1)[1] or "{}")
+                elif t in ("-i", "--replace") or (t == "-i"):
+                    repl.append("{}")
+                elif t.startswith("-i") and len(t) > 2 and name == "xargs" and not t.startswith("--"):
+                    repl.append(t[2:])
+                if t in arg_opts:
+                    i += 2
+                else:
+                    i += 1
+                continue
+            break
+        cmd = rest[i:]
+        if name == "parallel":
+            cut = len(cmd)
+            for j, a in enumerate(cmd):
+                if a.t in (":::", "::::"):
+                    cut = j
+                    break
+            cmd = cmd[:cut]
+        if not cmd:
+            return ("opaque", None)
+        cmd = self.mark_placeholders(cmd, repl or ["{}"])
+        self.run_command(cmd, scope.copy(), dict(penv), depth + 1, None, None, trailing=True)
+        return ("opaque", None)
+
+    @staticmethod
+    def mark_placeholders(words, repl):
+        out = []
+        for a in words:
+            if any(r and r in a.t for r in repl):
+                t = a.t
+                for r in repl:
+                    if r:
+                        t = t.replace(r, "\x00")
+                out.append(A(t, True, a.g))
+            else:
+                out.append(a)
+        return out
+
+    def do_find(self, rest, scope, penv, depth):
+        roots = []
+        i = 0
+        while i < len(rest) and not rest[i].t.startswith("-") and rest[i].t not in ("(", "!", ")"):
+            roots.append(rest[i])
+            i += 1
+        preds = rest[i:]
+        has_delete = any(a.t == "-delete" for a in preds)
+        name_pats = []
+        filters = False
+        execs = []
+        j = 0
+        while j < len(preds):
+            t = preds[j].t
+            if t in ("-exec", "-execdir", "-ok", "-okdir"):
+                k = j + 1
+                cmd = []
+                while k < len(preds) and preds[k].t not in (";", "+"):
+                    cmd.append(preds[k])
+                    k += 1
+                execs.append(cmd)
+                j = k + 1
+                continue
+            if t in ("-name", "-iname", "-path", "-ipath", "-wholename", "-regex", "-iregex") and j + 1 < len(preds):
+                name_pats.append((t, preds[j + 1].t))
+                filters = True
+                j += 2
+                continue
+            if t in ("-type", "-newer", "-mtime", "-mmin", "-atime", "-size", "-perm", "-user", "-group", "-empty",
+                     "-regextype", "-samefile", "-links", "-lname", "-inum", "-newerXY") and True:
+                filters = True
+                j += 2 if t not in ("-empty",) else 1
+                continue
+            j += 1
+        removing = has_delete or any(self._is_remover_cmd(c) for c in execs)
+        for c in execs:
+            c2 = list(c)
+            nm = self.cmd_name(c2[0]) if c2 else None
+            if nm is not None and (nm in ("git", "hub", "gh", "eval", "claude", "xargs", "env") or nm in SHELLS or nm.startswith("git-")):
+                c2 = self.mark_placeholders(c2, ["{}"])
+            if c2:
+                self.run_command(c2, scope.copy(), dict(penv), depth + 1, None, None, trailing=True)
+        if removing:
+            rr = roots or [A(".")]
+            for r in rr:
+                if r.u:
+                    self.ask("43", "a find root only known at run time")
+                    continue
+                p = self.paths.norm(r.t, scope.cwd)
+                for f in self.paths.write_findings(p, "remove"):
+                    self.add(f[0], f[1], f[2])
+                for kind, pat in name_pats:
+                    if kind in ("-name", "-iname") and self._fn(".git", pat, kind == "-iname"):
+                        self.deny("36", "a find that deletes .git directories")
+                    if kind in ("-path", "-ipath", "-wholename") and (self._fn(".git", pat, True) or self._fn("x/.git", pat, True)
+                                                                      or ".git" in pat):
+                        self.deny("36", "a find that deletes .git directories")
+                    if kind in ("-regex", "-iregex") and ".git" in pat:
+                        self.deny("36", "a find that deletes .git directories")
+                if not filters and os.path.isdir(p):
+                    if self.paths.contains_git(p) == "dir":
+                        self.deny("36", "a find that deletes a directory holding .git")
+        return ("opaque", None)
+
+    @staticmethod
+    def _fn(name, pat, ci):
+        import fnmatch
+        return fnmatch.fnmatchcase(name.lower(), pat.lower()) if ci else fnmatch.fnmatchcase(name, pat)
+
+    def _is_remover_cmd(self, cmd):
+        if not cmd:
+            return False
+        n = self.cmd_name(cmd[0])
+        return n in REMOVERS or n in ("mv",)
+
+    # ------------------------------------------------------------ paths: removal and writes
+    def path_args(self, rest, skip_opts=(), arg_opts=()):
+        out = []
+        i = 0
+        dd = False
+        while i < len(rest):
+            t = rest[i].t
+            if not dd and t == "--":
+                dd = True
+                i += 1
+                continue
+            if not dd and t.startswith("-") and len(t) > 1:
+                if t in arg_opts:
+                    i += 2
+                else:
+                    i += 1
+                continue
+            out.append(rest[i])
+            i += 1
+        return out
+
+    def expand(self, a, scope):
+        """Expand a path word (globs at hook time). Returns list of paths (as given)."""
+        if a.g and scope.cwd:
+            hits = vc_paths.expand_glob(a.t, scope.cwd)
+            if hits:
+                return hits
+        return [a.t]
+
+    def check_write_arg(self, a, kind, scope):
+        if a.t.startswith("/dev/") or a.t in ("-", ""):
+            return
+        if a.u:
+            self.ask("43", "a write target only known at run time")
+            return
+        if scope.cwd is None and not a.t.startswith(("/", "~")):
+            self.ask("43", "a write target in an unknown directory")
+            return
+        for p in self.expand(a, scope):
+            full = self.paths.norm(p, scope.cwd)
+            for f in self.paths.write_findings(full, kind, self.state_repo(scope)):
+                self.add(f[0], f[1], f[2])
+            for f in self.paths.content_findings(full, self.raw):
+                self.add(f[0], f[1], f[2])
+            self.chain.written.add(full)
+
+    def state_repo(self, scope):
+        return Repo(scope.cwd) if scope.cwd else None
+
+    def do_remove(self, name, rest, scope):
+        recursive = False
+        targets = []
+        i = 0
+        dd = False
+        for a in rest:
+            t = a.t
+            if not dd and t == "--":
+                dd = True
+                continue
+            if not dd and t.startswith("-") and len(t) > 1:
+                if t in ("--recursive",) or (not t.startswith("--") and ("r" in t[1:] or "R" in t[1:])):
+                    recursive = True
+                continue
+            targets.append(a)
+        repo_dirs = []
+        for a in targets:
+            if a.u:
+                self.ask("43", "a delete target only known at run time")
+                continue
+            if scope.cwd is None and not a.t.startswith(("/", "~")):
+                self.ask("43", "a delete target in an unknown directory")
+                continue
+            for p in self.expand(a, scope):
+                full = self.paths.norm(p, scope.cwd)
+                self.check_remove_target(full, name, recursive, scope)
+
+    def check_remove_target(self, full, name, recursive, scope):
+        for f in self.paths.write_findings(full, "remove", self.state_repo(scope)):
+            self.add(f[0], f[1], f[2])
+        isdir = os.path.isdir(full)
+        if isdir and (recursive or name in ("rmdir", "trash", "trash-put", "shred", "srm", "rimraf")):
+            held = self.paths.contains_git(full)
+            if held == "dir":
+                self.deny("36", "deleting a directory that holds a .git directory")
+            elif held == "file":
+                self.ask("36", "deleting a linked worktree or submodule")
+            else:
+                gds = self.repo_git_dirs(scope)
+                if gds and self.paths.is_ancestor_of_repo(full, gds):
+                    self.deny("36", "deleting a directory that holds the repo's .git")
+
+    def repo_git_dirs(self, scope):
+        if not scope.cwd:
+            return []
+        try:
+            g = self.state.git_dirs(Repo(scope.cwd))
+        except Exception:  # noqa: BLE001
+            return []
+        return [g[0]] if g else []
+
+    def do_writer(self, name, rest, scope):
+        n = name.lstrip("g") if name in ("gsed", "gcp", "gmv", "gtar") else name
+        if name in ("gsed",):
+            n = "sed"
+        if name in ("gcp",):
+            n = "cp"
+        if name in ("gmv",):
+            n = "mv"
+        if name in ("gtar", "bsdtar"):
+            n = "tar"
+        toks = rest
+        if n in ("cp", "mv", "install", "rsync", "ditto"):
+            target_dir = None
+            rest2 = []
+            i = 0
+            while i < len(toks):
+                t = toks[i].t
+                if t in ("-t", "--target-directory") and i + 1 < len(toks):
+                    target_dir = toks[i + 1]
+                    i += 2
+                    continue
+                if t.startswith("--target-directory="):
+                    target_dir = A(t.split("=", 1)[1], toks[i].u)
+                    i += 1
+                    continue
+                rest2.append(toks[i])
+                i += 1
+            args = self.path_args(rest2, arg_opts=("-e", "-f", "-S", "-B", "--suffix", "-o", "-g", "-m", "--chmod", "-p"))
+            if n in ("mv",):
+                for s in (args[:-1] if args and target_dir is None else args):
+                    if s.u:
+                        self.ask("43", "a move source only known at run time")
+                        continue
+                    for p in self.expand(s, scope):
+                        full = self.paths.norm(p, scope.cwd)
+                        self.check_remove_target(full, "mv", True, scope)
+            dest = target_dir if target_dir is not None else (args[-1] if len(args) >= 2 else None)
+            if dest is not None:
+                self.check_write_arg(dest, "write", scope)
+            return
+        if n == "ln":
+            symbolic = any((a.t.startswith("-") and not a.t.startswith("--") and "s" in a.t[1:]) or a.t == "--symbolic" for a in toks)
+            args = self.path_args(toks, arg_opts=("-t", "--target-directory", "-S", "--suffix"))
+            if len(args) >= 2:
+                link = args[-1]
+                self.check_write_arg(link, "write", scope)
+                if not symbolic:
+                    for s in args[:-1]:
+                        if s.u:
+                            continue
+                        full = self.paths.norm(s.t, scope.cwd)
+                        if self.paths.in_git_dir(full) is not None:
+                            self.deny("37", "a hard link from a git dir file")
+            return
+        if n == "tee":
+            for a in self.path_args(toks):
+                self.check_write_arg(a, "write", scope)
+            return
+        if n == "dd":
+            for a in toks:
+                if a.t.startswith("of="):
+                    self.check_write_arg(A(a.t[3:], a.u), "write", scope)
+            return
+        if n in ("sed", "perl"):
+            inplace = False
+            files = []
+            i = 0
+            script_seen = n == "perl" and False
+            while i < len(toks):
+                t = toks[i].t
+                if t == "--in-place" or t.startswith("--in-place="):
+                    inplace = True
+                elif t.startswith("-") and not t.startswith("--") and len(t) > 1:
+                    body = t[1:]
+                    if n == "sed" and re.match(r"^[a-zA-Z]*i", body) and not body.startswith(("e", "f")):
+                        inplace = True
+                    elif n == "perl" and re.match(r"^[a-zA-Z]*i", body):
+                        inplace = True
+                    if t in ("-e", "-f", "-E", "-I", "-M", "-m") and i + 1 < len(toks) and n == "perl":
+                        i += 1
+                    elif n == "sed" and t in ("-e", "-f"):
+                        i += 1
+                        script_seen = True
+                else:
+                    files.append(toks[i])
+                i += 1
+            if inplace:
+                if n == "sed" and not script_seen and files:
+                    files = files[1:]
+                for a in files:
+                    if a.t == "":
+                        continue
+                    self.check_write_arg(a, "write", scope)
+            return
+        if n in ("chmod", "chown", "chgrp"):
+            args = self.path_args(toks, arg_opts=("--reference",))
+            for a in args[1:]:
+                self.check_write_arg(a, "write", scope)
+            return
+        if n in ("touch", "truncate"):
+            for a in self.path_args(toks, arg_opts=("-t", "-d", "-r", "-s", "--date", "--reference", "--size")):
+                self.check_write_arg(a, "write", scope)
+            return
+        if n == "patch":
+            args = self.path_args(toks, arg_opts=("-p", "-d", "-i", "-o", "-D", "-V", "-B", "-F", "-r", "-z"))
+            for i2, a in enumerate(toks):
+                if a.t in ("-d",) and i2 + 1 < len(toks):
+                    self.check_write_arg(toks[i2 + 1], "write", scope)
+            for a in args:
+                self.check_write_arg(a, "write", scope)
+            if scope.cwd and self.paths.in_git_dir(self.paths.norm(scope.cwd, scope.cwd)) is not None:
+                self.deny("37", "patch inside a git dir")
+            return
+        if n in ("tar", "unzip"):
+            extract = False
+            dest = None
+            for i2, a in enumerate(toks):
+                t = a.t
+                if n == "tar":
+                    if i2 == 0 and not t.startswith("-") and "x" in t:
+                        extract = True
+                    if t.startswith("-") and not t.startswith("--") and "x" in t[1:]:
+                        extract = True
+                    if t in ("--extract", "--get"):
+                        extract = True
+                    if t in ("-C", "--directory") and i2 + 1 < len(toks):
+                        dest = toks[i2 + 1]
+                    elif t.startswith("--directory="):
+                        dest = A(t.split("=", 1)[1], a.u)
+                else:
+                    extract = True
+                    if t == "-d" and i2 + 1 < len(toks):
+                        dest = toks[i2 + 1]
+            if extract:
+                if dest is None:
+                    dest = A(scope.cwd or ".", scope.cwd is None)
+                self.check_write_arg(dest, "write", scope)
+            return
+
+    # ------------------------------------------------------------ result
+    def result(self):
+        fs = self.findings
+        if not fs:
+            return Decision("none", "", "", [])
+        best = None
+        for f in fs:
+            if f.level == "deny":
+                best = f
+                break
+        if best is None:
+            best = fs[0]
+        layer2 = self.layer2
+        if "layer2" not in self.settings and self.root_cwd:
+            try:
+                layer2 = bool(self.state.config(Repo(self.root_cwd)).truthy("vc.layer2"))
+            except Exception:  # noqa: BLE001
+                layer2 = False
+        return Decision(best.level, best.row, format_reason(best, layer2), fs)
+
+
+_GITVERBS = None
+
+
+def vc_gitverbs():
+    global _GITVERBS
+    if _GITVERBS is None:
+        import vc_git
+        _GITVERBS = set(vc_git.ALL_VERBS)
+    return _GITVERBS
+
+
+def _default_settings():
+    here = os.path.dirname(os.path.abspath(__file__))
+    return {"plugin_root": os.path.realpath(os.path.join(here, "..")),
+            "data_dir": os.environ.get("CLAUDE_PLUGIN_DATA") or None}
+
+
+def decide_command(command, cwd, state=None, tool="Bash", settings=None):
+    st = dict(_default_settings())
+    st.update(settings or {})
+    state = state or RealState()
+    eng = Engine(state, cwd, st, ps=(tool == "PowerShell"))
+    eng.run(command)
+    return eng.result()
+
+
+def decide_file(tool_name, tool_input, cwd, state=None, settings=None):
+    st = dict(_default_settings())
+    st.update(settings or {})
+    state = state or RealState()
+    eng = Engine(state, cwd, st)
+    path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+    text_parts = []
+    for k in ("content", "new_string", "new_source"):
+        v = tool_input.get(k)
+        if isinstance(v, str):
+            text_parts.append(v)
+    eng.cur = "%s %s" % (tool_name, path)
+    if isinstance(path, str) and path:
+        full = eng.paths.norm(path, cwd)
+        for f in eng.paths.write_findings(full, "write", Repo(cwd) if cwd else None):
+            eng.add(f[0], f[1], f[2])
+        for f in eng.paths.content_findings(full, "\n".join(text_parts)):
+            eng.add(f[0], f[1], f[2])
+    return eng.result()

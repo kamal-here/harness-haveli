@@ -1,0 +1,42 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "--strict",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/vc_guard.py",
+              "--data",
+              "${CLAUDE_PLUGIN_DATA}"
+            ],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ],
+        "matcher": "Bash|Monitor|PowerShell"
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "--strict",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/file_guard.py",
+              "--data",
+              "${CLAUDE_PLUGIN_DATA}"
+            ],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ],
+        "matcher": "Edit|Write|NotebookEdit"
+      }
+    ]
+  }
+}

@@ -27,3 +27,5 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `utility:security-auditor`: Security audits of money paths, secret handling and guard policies, read-only
 - `utility:specialist`: UI, front-end and tricky features that need deeper reasoning than the builder
 - `utility:test-writer`: Writing tests at agreed seams, red first, without touching production code
+
+## version-control

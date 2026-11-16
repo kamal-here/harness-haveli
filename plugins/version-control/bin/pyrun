@@ -1,0 +1,44 @@
+#!/bin/sh
+# pyrun: run a script with the first Python >= 3.9 found (python3, py -3, python), isolated (-I -S).
+# Leading flags (before the script path):
+#   --strict  no Python found: print the reason on stderr and exit 2 (a PreToolUse hook exit 2 blocks the
+#             tool call; exit 127 would let it run on Claude Code before 2.1.295). Guards use this.
+#   --ask     no Python found: print a PreToolUse "ask" JSON object on stdout and exit 0.
+# Environment (for manual runs): PYRUN_ON_MISSING=ask is the same as --ask; PYRUN_STRICT=1 exits 127.
+# With neither, a missing Python exits 0 silently so non-guard hooks never break a session.
+# Speed: python3 is exec'd without a version probe (the guard scripts check the version themselves),
+# which keeps the cost near one interpreter start.
+mode=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --strict) mode="strict"; shift ;;
+    --ask) mode="ask"; shift ;;
+    *) break ;;
+  esac
+done
+[ -z "$mode" ] && [ "${PYRUN_ON_MISSING:-}" = "ask" ] && mode="ask"
+
+ok() { "$@" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; }
+
+if command -v python3 >/dev/null 2>&1; then
+  exec python3 -I -S "$@"
+fi
+if command -v py >/dev/null 2>&1 && ok py -3; then
+  exec py -3 -I -S "$@"
+fi
+if command -v python >/dev/null 2>&1 && ok python; then
+  exec python -I -S "$@"
+fi
+msg="Python 3.9+ not found; the version-control guard cannot run (macOS: xcode-select --install or brew install python; Windows: winget install Python.Python.3.12)"
+echo "pyrun: $msg" >&2
+if [ "$mode" = "strict" ]; then
+  exit 2
+fi
+if [ "$mode" = "ask" ]; then
+  echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Python 3.9+ not found; the version-control guard cannot run, so confirm this call yourself."}}'
+  exit 0
+fi
+if [ "${PYRUN_STRICT:-}" = "1" ]; then
+  exit 127
+fi
+exit 0
