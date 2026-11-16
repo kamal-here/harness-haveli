@@ -97,6 +97,7 @@ class Chain(object):
         self.initial = {}        # repo key -> heads before the chain changed them
         self.literal_files = {}   # abs path -> literal text written earlier in the chain
         self.sim_base = {}       # repo key of a worktree created in this chain -> the Repo it was made from
+        self.shell_aliases = {}  # shell alias name -> value (None: only known at run time)
 
 
 def redact(cmd):
@@ -163,6 +164,7 @@ class Engine(object):
         self.depth_exceeded = False
         self.pending_clear = False
         self.raw = ""
+        self._alias_active = set()
 
     # ------------------------------------------------------------ findings
     def add(self, level, row, what, hint=None):
@@ -588,6 +590,8 @@ class Engine(object):
             self.ask("46", "nesting is deeper than 5 levels")
             return ("opaque", None)
         self.cur = " ".join(w.t.replace("\x00", "?") for w in words)[:400]
+        if node is not None and words and self.expand_alias(words, scope, depth):
+            return ("opaque", None)
         env_clear = False
         # strip wrappers
         guard = 0
@@ -625,6 +629,24 @@ class Engine(object):
         rest = words[1:]
         return self.dispatch(name, rest, words, scope, penv, depth, stdin, env_clear, trailing)
 
+    def expand_alias(self, words, scope, depth):
+        """Claude's shell runs with expand_aliases on: a shell alias defined earlier in the chain
+        replaces the command word. Walks the expansion and returns True when there was one."""
+        w0 = words[0]
+        if w0.u or w0.t not in self.chain.shell_aliases or w0.t in self._alias_active:
+            return False
+        value = self.chain.shell_aliases[w0.t]
+        if value is None:
+            self.ask("43", "a shell alias only known at run time")
+            return True
+        tail = " ".join("${__VC_UNRESOLVED__}" if w.u else shlex.quote(w.t) for w in words[1:])
+        self._alias_active.add(w0.t)
+        try:
+            self.walk_text(value + (" " + tail if tail else ""), scope, depth, "34")
+        finally:
+            self._alias_active.discard(w0.t)
+        return True
+
     @staticmethod
     def cmd_name(w):
         """Executable basename, or None when it is unresolved."""
@@ -659,6 +681,19 @@ class Engine(object):
             return ("opaque", None)
         if lname in ("export", "declare", "typeset", "local", "readonly"):
             self.do_export(rest, scope, depth)
+            return ("opaque", None)
+        if lname == "alias":
+            for a in rest:
+                m = re.match(r"^([^=\s/$`'\"]+)=(.*)$", a.t, re.S)
+                if m and not a.t.startswith("-"):
+                    self.chain.shell_aliases[m.group(1)] = None if a.u else m.group(2)
+            return ("opaque", None)
+        if lname == "unalias":
+            for a in rest:
+                if a.t == "-a":
+                    self.chain.shell_aliases.clear()
+                else:
+                    self.chain.shell_aliases.pop(a.t, None)
             return ("opaque", None)
         if lname == "unset":
             for a in rest:

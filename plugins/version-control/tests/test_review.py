@@ -128,5 +128,24 @@ class Coproc(Base):
         self.chk("coproc git push origin HEAD:main", "deny", "1")
 
 
+class ShellAliases(Base):
+    """Claude's shell runs with expand_aliases on, so an alias defined earlier runs (rows 1, 34)."""
+
+    def test_REV_09_alias_for_git(self):
+        self.chk("alias g=git\ng push origin HEAD:main", "deny", "1")
+
+    def test_REV_09_alias_for_whole_command(self):
+        self.chk("alias p='git push origin HEAD:main'\np", "deny", "1")
+
+    def test_REV_09_alias_chain(self):
+        self.chk("alias a=b; alias b='git push'\na origin HEAD:main", "deny", "1")
+
+    def test_REV_09_self_referencing_alias_terminates(self):
+        self.chk("alias git='git --no-pager'\ngit push origin HEAD:main", "deny", "1")
+
+    def test_REV_09_harmless_alias_none(self):
+        self.assertEqual(D("alias ll='ls -l'\nll").verdict, "none")
+
+
 if __name__ == "__main__":
     unittest.main()
