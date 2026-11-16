@@ -11,6 +11,8 @@ Contract:
     .write_findings(path, kind, repo=None) -> [(level, row, what)]
        kind: 'write' or 'remove'
     .content_findings(path, text) -> [(level, row, what)]   disableAllHooks etc. in written text
+    .settings_kind(path) -> (kind, base) | None   a Claude settings file ('project', 'user', 'managed')
+    .startup_file(path) -> bool                   a shell start-up file, the Claude session env dir or $CLAUDE_ENV_FILE
   Match is on the path component `.git`, never the substring (`.github`, `.gitignore` stay none).
 
 adapted-from: none (original implementation)
@@ -19,13 +21,21 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import posixpath
 import re
 import sys
 
 __all__ = ["PathRules", "expand_glob", "SETTINGS_RE"]
 
 SETTINGS_RE = re.compile(r"(^|/)\.claude/settings(\.local)?\.json$|(^|/)\.claude/settings\.[^/]*\.json$|(^|/)managed-settings\.json$")
+_SETTINGS_NAME = re.compile(r"^settings(\.[^/]+)?\.json$")
+_MANAGED_DIRS = ("/library/application support/claudecode", "/etc/claude-code")
+_STARTUP_NAMES = (".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zshenv", ".zprofile",
+                  ".zlogin", ".zlogout", ".cshrc", ".tcshrc", ".kshrc")
+_STARTUP_ETC = ("/etc/profile", "/etc/bashrc", "/etc/bash.bashrc", "/etc/zshenv", "/etc/zshrc", "/etc/zprofile", "/etc/zlogin")
+_PS_PROFILE = re.compile(r"(?:^|/)(?:microsoft\.[a-z]+_)?profile\.ps1$", re.I)
 _DISABLE_RE = re.compile(r"""["']?disableAllHooks["']?\s*[:=]\s*(true|1|"true")""", re.I)
+_UNESCAPE = re.compile(r"\\+u([0-9a-fA-F]{4})")     # JSON \uXXXX escapes, also as a shell writes them
 _PLUGIN_OFF_RE = re.compile(r"""["']version-control@[^"']*["']\s*:\s*false""", re.I)
 
 
@@ -75,6 +85,9 @@ class PathRules(object):
         self.casefold = (sys.platform in ("darwin", "win32")) if casefold is None else casefold
         self.xdg = xdg if xdg is not None else os.environ.get("XDG_CONFIG_HOME")
         self._in_git_cache = {}
+        self.lexical = {}       # resolved path -> the paths (symlinks not followed) it was reached by
+        self.project_dir = None     # the session cwd: its .claude and its parents' are project settings
+        self._targets = None
 
     # -- normalisation
     def norm(self, path, cwd):
@@ -90,7 +103,10 @@ class PathRules(object):
             tail.insert(0, os.path.basename(head))
             head = os.path.dirname(head)
         real = os.path.realpath(head) if head else head
-        return os.path.join(real, *tail) if tail else real
+        res = os.path.join(real, *tail) if tail else real
+        if res != p:
+            self.lexical.setdefault(res, set()).add(p)
+        return res
 
     def _is_gitdir_dir(self, d):
         try:
@@ -220,6 +236,100 @@ class PathRules(object):
             p = parent
         return False
 
+    def settings_kind(self, path):
+        """(kind, base) when `path` is a Claude settings file, else None. base is the directory a
+        relative sandbox path is read against: the project root for a project file, ~/.claude for the
+        user file."""
+        low = _cf(path, self.casefold)
+        name = posixpath.basename(low)
+        parent = posixpath.dirname(path)
+        pname = posixpath.basename(_cf(parent, self.casefold))
+        if pname == ".claude" and _SETTINGS_NAME.match(name):
+            grand = posixpath.dirname(parent)
+            if _cf(grand, self.casefold) == _cf(self.home, self.casefold):
+                return "user", parent
+            return "project", grand
+        if name == "managed-settings.json":
+            return "managed", parent
+        if pname == "managed-settings.d" and name.endswith(".json"):
+            return "managed", posixpath.dirname(parent)
+        if name.endswith(".json") and any(low == d or low.startswith(d + "/") for d in _MANAGED_DIRS):
+            return "managed", parent
+        cfg = os.environ.get("CLAUDE_CONFIG_DIR")
+        if cfg and name == "settings.json" and _cf(parent, self.casefold) == _cf(posixpath.normpath(cfg), self.casefold):
+            return "user", parent
+        return None
+
+    def settings_kind_of(self, full):
+        """settings_kind for a resolved path, also trying the paths it was reached by: a settings file that
+        is a symlink to a dotfiles repo is still `.claude/settings.json` to Claude Code. A path that a known
+        settings file (or its `.claude` dir) links to is that settings file too."""
+        for cand in [full] + sorted(self.lexical.get(full, ())):
+            sk = self.settings_kind(cand)
+            if sk is not None:
+                return sk
+        targets = self._settings_targets()
+        if targets:
+            return targets.get(_cf(full, self.casefold))
+        return None
+
+    def _settings_targets(self):
+        """{realpath of a symlinked settings file: (kind, base)} for the user files and the project files of
+        the session dir and its parents."""
+        if self._targets is not None:
+            return self._targets
+        cands = [posixpath.join(self.home, ".claude", n) for n in ("settings.json", "settings.local.json")]
+        cfg = os.environ.get("CLAUDE_CONFIG_DIR")
+        if cfg:
+            cands.append(posixpath.join(posixpath.normpath(cfg), "settings.json"))
+        d = os.path.abspath(self.project_dir) if self.project_dir else None
+        for _ in range(32):
+            if not d:
+                break
+            cands += [posixpath.join(d, ".claude", n) for n in ("settings.json", "settings.local.json")]
+            up = posixpath.dirname(d)
+            if up == d:
+                break
+            d = up
+        out = {}
+        for c in cands:
+            try:
+                real = os.path.realpath(c)
+            except (OSError, ValueError):
+                continue
+            if real != c and os.path.lexists(c):
+                sk = self.settings_kind(c)
+                if sk is not None:
+                    out.setdefault(_cf(real, self.casefold), sk)
+        self._targets = out
+        return out
+
+    def startup_file(self, path):
+        """Shell start-up files (bash, zsh, sh, fish, PowerShell profiles), $CLAUDE_ENV_FILE and
+        ~/.claude/session-env/**: what later Bash calls run when they start."""
+        low = _cf(path, self.casefold)
+        home = _cf(self.home, self.casefold).rstrip("/")
+        for n in _STARTUP_NAMES:
+            if low == home + "/" + n:
+                return True
+        if low in _STARTUP_ETC or low.startswith(("/etc/profile.d/", "/etc/zsh/")):
+            return True
+        for d in (home + "/.config/fish", home + "/.claude/session-env"):
+            if low == d or low.startswith(d + "/"):
+                return True
+        if low.startswith(home + "/") and _PS_PROFILE.search(low):
+            return True
+        for var in ("CLAUDE_ENV_FILE", "ZDOTDIR"):
+            val = os.environ.get(var)
+            if not val:
+                continue
+            val = _cf(posixpath.normpath(val), self.casefold)
+            if var == "CLAUDE_ENV_FILE" and low == val:
+                return True
+            if var == "ZDOTDIR" and low in [val + "/" + n for n in _STARTUP_NAMES if "z" in n]:
+                return True
+        return False
+
     def _under_plugin_root(self, path):
         if not self.plugin_root:
             return False
@@ -248,6 +358,8 @@ class PathRules(object):
             out.append(("deny", "39", "the version-control guard switch"))
         if self._config_ask(path, repo):
             out.append(("ask", "38", "a git or gh config file"))
+        if self.startup_file(path):
+            out.append(("ask", "38", "a shell start-up file or the Claude session env file"))
         if self._under_plugin_root(path):
             st = self.state
             inside = True
@@ -262,7 +374,9 @@ class PathRules(object):
         if not text:
             return out
         low = _cf(path, self.casefold)
-        if SETTINGS_RE.search(low) or low.endswith("settings.json") or low.endswith("settings.local.json"):
-            if _DISABLE_RE.search(text) or _PLUGIN_OFF_RE.search(text):
+        if SETTINGS_RE.search(low) or low.endswith("settings.json") or low.endswith("settings.local.json") \
+                or self.settings_kind_of(path) is not None:
+            plain = _UNESCAPE.sub(lambda m: chr(int(m.group(1), 16)), text) if "u" in text else text
+            if _DISABLE_RE.search(plain) or _PLUGIN_OFF_RE.search(plain):
                 out.append(("deny", "39", "a settings change that switches the guard off"))
         return out

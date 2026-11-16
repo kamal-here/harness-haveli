@@ -94,6 +94,35 @@ def _graphql_text(args):
     return parts
 
 
+_TRUE = ("1", "t", "true")
+
+
+def _flag_set(tokens, long_name, short, value_letters=""):
+    """True when the boolean flag `--long_name` / `-short` is on in `tokens`, the way pflag reads it:
+    `--name`, `--name=true`, `-s`, `-s=true`, and short clusters (`-ab`: a, then b). A letter that takes a
+    value (`-ba` is `-b a`) ends the cluster. `--name=false` is off."""
+    for t in tokens:
+        if t == "--":
+            break
+        if t.startswith("--"):
+            key, eq, val = t[2:].partition("=")
+            if key == long_name and (not eq or val.lower() in _TRUE):
+                return True
+        elif t.startswith("-") and len(t) > 1 and short:
+            body = t[1:]
+            for k, c in enumerate(body):
+                if c == "=":
+                    break
+                if c == short:
+                    rest = body[k + 1:]
+                    if not rest or not rest.startswith("=") or rest[1:].lower() in _TRUE:
+                        return True
+                    break
+                if c in value_letters:
+                    break
+    return False
+
+
 def _api(eng, args):
     ep = None
     method = None
@@ -242,19 +271,19 @@ def run_gh(eng, args, scope, depth, alias_depth=0):
         if (name, s) == ("repo", "delete") or True:
             eng.deny("40", "gh %s %s" % (name, s))
         return ("opaque", None)
-    if name == "pr" and s == "review" and any(f in ("--approve", "-a") for f in flags):
+    if name == "pr" and s == "review" and _flag_set(flags, "approve", "a", "bFR"):
         eng.deny("40", "approving a pull request")
         return ("opaque", None)
-    if name == "repo" and s == "sync" and any(f in ("--force", "-f") for f in flags):
+    if name == "repo" and s == "sync" and _flag_set(flags, "force", "f", "bsR"):
         eng.deny("40", "gh repo sync --force")
         return ("opaque", None)
-    if name == "auth" and s == "status" and any(f in ("-t", "--show-token") for f in flags):
+    if name == "auth" and s == "status" and _flag_set(flags, "show-token", "t", "h"):
         eng.deny("40", "printing a gh token")
         return ("opaque", None)
     if (name, s) in ASK_PAIRS:
         eng.ask("41", "gh %s %s changes a repo or account" % (name, s))
         return ("opaque", None)
-    if name == "pr" and s == "close" and any(f in ("--delete-branch", "-d") for f in flags):
+    if name == "pr" and s == "close" and _flag_set(flags, "delete-branch", "d", "cR"):
         eng.ask("41", "closing a pull request and deleting its branch")
         return ("opaque", None)
     return ("opaque", None)

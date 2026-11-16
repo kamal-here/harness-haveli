@@ -8,8 +8,9 @@ never allow); always exits 0 unless Python is too old (exit 2 blocks). Fails clo
 input or any error becomes ask (run_guard), a timeout or a missing Python blocks (hooks.json
 onFailure "block" and pyrun --strict). A call with nothing to do with git, gh, .git, the guard
 switch or shell obfuscation returns after a string-only fast path, before `re` and `json` are
-imported (UD4: no `if` filter, median under 35 ms). Decision table: research/vc-policy-review.md
-section 7.
+imported (UD4: no `if` filter, median under 35 ms). A call whose tool input sets
+`dangerouslyDisableSandbox` is never skipped: row 39c denies a git, gh or runner command that asks to
+leave the sandbox and asks for anything else. Decision table: research/vc-policy-review.md section 7.
 """
 import sys
 
@@ -39,6 +40,16 @@ def _data_dir():
     return _os.environ.get("CLAUDE_PLUGIN_DATA")
 
 
+def _sandbox_off(ti):
+    """True when the tool input asks to run outside the sandbox (`dangerouslyDisableSandbox`)."""
+    if not isinstance(ti, dict):
+        return False
+    v = ti.get("dangerouslyDisableSandbox")
+    if isinstance(v, str):
+        return v.strip().lower() in ("true", "1", "yes", "on")
+    return v is True or (isinstance(v, (int, float)) and not isinstance(v, bool) and v == 1)
+
+
 def _exists(path):
     try:
         _os.stat(path)
@@ -63,6 +74,8 @@ def _nothing_to_do(ev):
         return False
     data = _data_dir()
     if data and _exists(data + "/DISABLED"):
+        return False
+    if _sandbox_off(ti):
         return False
     return not vc_fast.looks_risky(cmd)
 
@@ -108,10 +121,11 @@ def guard(hookio):
         return
     cwd = ev.get("cwd") if isinstance(ev.get("cwd"), str) else os.getcwd()
     in_git = "/.git" in cwd.replace("\\", "/") + "/"
-    if not in_git and not vc_fast.looks_risky(cmd):
+    sandbox_off = _sandbox_off(ti)
+    if not in_git and not sandbox_off and not vc_fast.looks_risky(cmd):
         return
     import vc_engine
-    d = vc_engine.decide_command(cmd, cwd, tool=tool, settings={"data_dir": data})
+    d = vc_engine.decide_command(cmd, cwd, tool=tool, settings={"data_dir": data, "sandbox_off": sandbox_off})
     if d.verdict in ("deny", "ask"):
         hookio.pre_tool_decision(d.verdict, d.reason)
 

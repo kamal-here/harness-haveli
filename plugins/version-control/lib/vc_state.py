@@ -82,6 +82,13 @@ class StateBase(object):
         """('branch', name) | ('detached', None) | ('norepo', None) | ('unknown', None)"""
         raise NotImplementedError
 
+    def budget_left(self):
+        """Seconds of the per-call time budget that are left (callers that run other programs keep to it)."""
+        return TOTAL_BUDGET
+
+    def spend(self, seconds):
+        """Charge `seconds` spent outside this class (gitleaks) to the budget."""
+
 
 class RealState(StateBase):
     def __init__(self):
@@ -124,6 +131,13 @@ class RealState(StateBase):
         if key not in self._cache:
             self._cache[key] = fn()
         return self._cache[key]
+
+    # -- budget
+    def budget_left(self):
+        return max(0.0, TOTAL_BUDGET - self._spent)
+
+    def spend(self, seconds):
+        self._spent += max(0.0, float(seconds))
 
     # -- interface
     def config(self, repo):
@@ -232,7 +246,8 @@ class RealState(StateBase):
         return None if rc != 0 else [p for p in out.split("\0") if p]
 
     def staged_diff(self, repo):
-        rc, out = self._git(repo, ["diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--no-renames"])
+        # --no-textconv: a textconv driver from the repo config would run here, outside the sandbox
+        rc, out = self._git(repo, ["diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"])
         return out if rc == 0 else None
 
     def toplevel(self, repo):

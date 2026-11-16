@@ -25,6 +25,8 @@ git hub gh claude disabled pause sl_review claudecode disableallhooks settings h
 rm rmdir unlink mv cp ln install rsync dd sed perl tee chmod chown chgrp touch truncate patch tar unzip shred
 trash srm rimraf find xargs parallel docker podman nerdctl ssh source sudo doas env exec command builtin
 sh bash zsh dash ksh fish ash csh tcsh busybox powershell pwsh osascript trap iex invoke cmd ditto gtar bsdtar gsed gcp gmv
+sponge profile bashrc bash_profile bash_login bash_logout zshrc zshenv zprofile zlogin zlogout cshrc tcshrc kshrc
+claude_env_file
 """.split())
 _INTERP_PREFIX = ("python", "pypy", "node", "deno", "bun", "ruby", "php", "awk", "gawk", "mawk", "nawk", "lua", "tclsh")
 _HIDING = frozenset("`$\\{}[]?*")
@@ -82,7 +84,7 @@ def looks_risky(command):
         return True
     tokens = command.translate(_TABLE).lower().split()
     for t in tokens:
-        if t in RISK_WORDS or t.startswith("git"):
+        if t in RISK_WORDS or t.startswith("git") or t.endswith("_profile"):
             return True
     for t in tokens:
         if t.startswith(_INTERP_PREFIX):

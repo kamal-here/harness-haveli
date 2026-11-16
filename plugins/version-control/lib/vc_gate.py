@@ -12,17 +12,32 @@ Contract:
 Never prints or stores a secret value: findings carry the rule id and the path only.
 Scanning is bounded: at most MAX_FILES files, MAX_BYTES bytes read per file.
 
+gitleaks (user choice R5.4): when `gitleaks` is on PATH and the index has changes, the gate runs
+`gitleaks git --staged --redact --no-banner --exit-code 3` (with a JSON report on stdout) in the
+repo top level. Exit 3 is a finding: deny with `file:line rule`, never a value. A timeout or any
+other exit falls back to the regex scan and the reason says so. Its time comes out of the state's
+6 s budget (settings key `gitleaks_timeout` caps it; GITLEAKS_RESERVE seconds stay for the
+fallback). The regex scan always runs as well, because a repo's own `.gitleaks.toml` or
+`.gitleaksignore` can allow-list findings: a clean gitleaks run never hides a regex finding.
+The hook runs outside the sandbox, so a `gitleaks` found inside the repo or the session dir (a PATH
+entry such as `<repo>/.venv/bin` that a sandboxed command can write) is never run: the regex scan is used.
+
 adapted-from: none (original implementation)
 """
 from __future__ import annotations
 
 import fnmatch
 import os
+import re
 
-__all__ = ["commit_gate", "add_filename_gate", "MAX_FILES", "MAX_BYTES"]
+__all__ = ["commit_gate", "add_filename_gate", "MAX_FILES", "MAX_BYTES", "GITLEAKS_TIMEOUT", "GITLEAKS_RESERVE"]
 
 MAX_FILES = 400
 MAX_BYTES = 2 * 1024 * 1024
+GITLEAKS_TIMEOUT = 3.0      # seconds, at most
+GITLEAKS_RESERVE = 1.0      # seconds of the budget kept for the regex fallback
+GITLEAKS_ARGV = ["git", "--staged", "--redact", "--no-banner", "--exit-code", "3", "--report-format", "json",
+                 "--report-path", "-"]
 
 
 def _scan_mod():
@@ -38,6 +53,103 @@ def _max_mb(cfg):
         return 5.0
 
 
+def _which(name):
+    """First executable `name` in an absolute PATH entry (a relative or empty entry would run a file
+    from the repo Claude can write to)."""
+    exts = [""] if os.name != "nt" else ["", ".exe", ".cmd", ".bat"]
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if not d or not os.path.isabs(d):
+            continue
+        for ext in exts:
+            p = os.path.join(d, name + ext)
+            if os.path.isfile(p) and os.access(p, os.X_OK):
+                return p
+    return None
+
+
+def _safe(text, limit):
+    return re.sub(r"[^A-Za-z0-9._/@:+=~,-]", "?", str(text))[:limit]
+
+
+def _findings_from_report(raw):
+    """[(rule, file, line)] from gitleaks' JSON report; never reads the Secret or Match fields."""
+    import json
+    try:
+        data = json.loads(raw.decode("utf-8", "replace"))
+    except ValueError:
+        return []
+    out = []
+    for e in data if isinstance(data, list) else []:
+        if not isinstance(e, dict):
+            continue
+        line = e.get("StartLine")
+        out.append((_safe(e.get("RuleID", "rule"), 40), _safe(e.get("File", "file"), 80),
+                    line if isinstance(line, int) and not isinstance(line, bool) else "?"))
+    return out
+
+
+def _run_gitleaks(eng, top):
+    """('off', None) | ('clean', None) | ('found', [(rule, file, line)]) | ('fallback', why)."""
+    exe = _which("gitleaks")
+    if exe is None:
+        return "off", None
+    real = os.path.realpath(exe)
+    for d in (top, eng.root_cwd):
+        if d:
+            d = os.path.realpath(d).rstrip("/")
+            if real == d or real.startswith(d + "/"):
+                return "fallback", "a gitleaks inside the project was not run"
+    import subprocess
+    import time
+    st = eng.state
+    try:
+        cap = float(eng.settings.get("gitleaks_timeout", GITLEAKS_TIMEOUT))
+    except (TypeError, ValueError):
+        cap = GITLEAKS_TIMEOUT
+    limit = min(cap, st.budget_left() - GITLEAKS_RESERVE)
+    if limit < 0.2:
+        return "fallback", "gitleaks was skipped because the time budget is spent"
+    from vc_state import _LOCATION_ENV
+    env = {k: v for k, v in os.environ.items() if k not in _LOCATION_ENV}
+    env.update({"GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.fsmonitor",
+                "GIT_CONFIG_VALUE_0": "false"})
+    kw = {"start_new_session": True} if os.name != "nt" else {}
+    t0 = time.time()
+    try:
+        proc = subprocess.Popen([exe] + GITLEAKS_ARGV, cwd=top, env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **kw)
+    except (OSError, ValueError):
+        return "fallback", "gitleaks failed to start"
+    try:
+        out, _ = proc.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        _kill(proc)
+        st.spend(time.time() - t0)
+        return "fallback", "gitleaks timed out"
+    st.spend(time.time() - t0)
+    if proc.returncode == 0:
+        return "clean", None
+    if proc.returncode == 3:
+        return "found", _findings_from_report(out or b"")
+    return "fallback", "gitleaks failed (exit %s)" % proc.returncode
+
+
+def _kill(proc):
+    """Stop gitleaks and anything it started (its own process group)."""
+    try:
+        if hasattr(os, "killpg"):
+            import signal
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except (OSError, ProcessLookupError):
+        pass
+    try:
+        proc.communicate(timeout=1)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def add_filename_gate(eng, paths):
     ss = _scan_mod()
     for p in paths:
@@ -47,7 +159,7 @@ def add_filename_gate(eng, paths):
             return
 
 
-def _scan_file(eng, ss, full, rel, max_bytes_total):
+def _scan_file(eng, ss, full, rel, max_bytes_total, note=""):
     try:
         size = os.path.getsize(full)
     except OSError:
@@ -64,7 +176,7 @@ def _scan_file(eng, ss, full, rel, max_bytes_total):
     found = ss.scan_text(text, rel)
     if found:
         f = found[0]
-        eng.deny("25", "the commit gate found a possible secret (%s) at %s:%s" % (f.rule_id, rel, f.line))
+        eng.deny("25", "the commit gate found a possible secret (%s) at %s:%s%s" % (f.rule_id, rel, f.line, note))
 
 
 def commit_gate(eng, repo, cfg, specs, specs_unknown, use_all, scope):
@@ -155,12 +267,26 @@ def commit_gate(eng, repo, cfg, specs, specs_unknown, use_all, scope):
     if unknown:
         eng.deny("25", "the commit content is not knowable before this command runs", hint="25u")
         return
+    # gitleaks on the index, when it is installed
+    note = ""
+    if top and staged:
+        status, detail = _run_gitleaks(eng, top)
+        if status == "found":
+            if detail:
+                rule, fpath, line = detail[0]
+                more = " (+%d more)" % (len(detail) - 1) if len(detail) > 1 else ""
+                eng.deny("25", "gitleaks found a possible secret (%s) at %s:%s%s" % (rule, fpath, line, more))
+            else:
+                eng.deny("25", "gitleaks found a possible secret in the staged changes")
+            return
+        if status == "fallback":
+            note = " (%s, so the built-in scan was used)" % detail
     # content: worktree files
     for r in rels[:MAX_FILES]:
         if top:
             full = os.path.join(top, r)
             if os.path.isfile(full):
-                _scan_file(eng, ss, full, r, max_bytes)
+                _scan_file(eng, ss, full, r, max_bytes, note)
                 if any(f.level == "deny" and f.row in ("25", "24") for f in eng.findings):
                     return
     # content: the index (added lines)
@@ -172,7 +298,7 @@ def commit_gate(eng, repo, cfg, specs, specs_unknown, use_all, scope):
         found = ss.scan_added_lines(diff)
         if found:
             f = found[0]
-            eng.deny("25", "the commit gate found a possible secret (%s) at %s:%s" % (f.rule_id, f.path, f.line))
+            eng.deny("25", "the commit gate found a possible secret (%s) at %s:%s%s" % (f.rule_id, f.path, f.line, note))
             return
     # row 28: money paths
     pats = []

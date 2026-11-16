@@ -11,7 +11,12 @@ Contract:
   Decision(verdict, row, reason, findings)   verdict is 'deny' | 'ask' | 'none'
 Verdict precedence deny > ask > none. Never 'allow'. Reasons are at most 300 characters and
 never carry a secret value (the echoed command is withheld when it looks like one).
-Settings keys: data_dir, plugin_root, home, layer2 (bool), xdg.
+Settings keys: data_dir, plugin_root, home, layer2 (bool), xdg, sandbox_off (bool: the Bash tool input
+carried dangerouslyDisableSandbox, row 39c), gitleaks_timeout (seconds, tests).
+Rows added by V3: 39a (a settings edit that changes the sandbox, permissions or excludedCommands), 39b (a
+shell write to a settings file, `claude --settings`), 39c (a command that asks to leave the sandbox), 39d (a file
+tool on a secret file), 39e (a settings edit that adds or changes a key run outside the sandbox: hooks,
+statusLine, MCP servers, env ...); lib/vc_settings.py holds the settings analysis.
 
 adapted-from: none (original implementation)
 """
@@ -46,7 +51,22 @@ HINTS = {
     "11": "Make a branch: git switch -c <type>/<user>/<area>/<slug>.",
     "17": "Commit or git stash -u, then git reset --keep <commit>.",
     "25u": "Run git add and git commit as separate calls.",
+    "39a": "The sandbox is what keeps main safe.",
+    "39b": "The sandbox is what keeps main safe.",
+    "39c": "Outside the sandbox a command can move main.",
+    "39d": "Edit secret files yourself, or approve this edit if you meant it.",
 }
+_SYSTEM_BIN = ("/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/", "/usr/local/bin/", "/usr/local/sbin/", "/opt/homebrew/bin/",
+               "/opt/homebrew/sbin/")
+# interpreter code that names the guard switch, its data dir, a Claude settings file or a shell start-up file (SQ-1)
+_GUARD_CODE = (
+    re.compile(r"CLAUDE_PLUGIN_DATA|CLAUDE_ENV_FILE|session-env|plugins[/\\]data[/\\]version-control", re.I),
+    re.compile(r"[/\\](?:DISABLED|PAUSE)(?![A-Za-z0-9_])", re.I),
+    re.compile(r"""["'](?:DISABLED|PAUSE)["']"""),
+    re.compile(r"\.claude[/\\]settings(?:\.[\w.-]+)?\.json|settings\.local\.json|managed-settings", re.I),
+    re.compile(r"(?<![\w])\.(?:bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zshenv|zprofile|zlogin|zlogout|"
+               r"cshrc|tcshrc|kshrc)(?![\w-])|\.config[/\\]fish|profile\.ps1|\$PROFILE\b", re.I),
+)
 
 SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "ash", "csh", "tcsh", "mksh", "rbash")
 INTERPRETERS = ("python", "python2", "python3", "pypy", "pypy3", "node", "nodejs", "deno", "bun", "perl", "ruby",
@@ -160,11 +180,15 @@ class Engine(object):
         self.paths = vc_paths.PathRules(home=self.home, data_dir=self.settings.get("data_dir"),
                                         plugin_root=self.settings.get("plugin_root"), state=state,
                                         hooks_dir_fn=self._hooks_dir, xdg=self.settings.get("xdg"))
+        self.paths.project_dir = cwd        # where project settings files are looked up (symlink targets)
         self._prot_cache = {}
         self.depth_exceeded = False
         self.pending_clear = False
         self.raw = ""
         self._alias_active = set()
+        self.sandbox_off = bool(self.settings.get("sandbox_off"))    # row 39c
+        self.runner_seen = False        # a git, gh or runner word was run (row 39c)
+        self.parse_failed = False
 
     # ------------------------------------------------------------ findings
     def add(self, level, row, what, hint=None):
@@ -185,11 +209,35 @@ class Engine(object):
         try:
             script = vc_lex.parse(command, self.ps)
         except vc_lex.ParseError:
+            self.parse_failed = True
             if vc_fast.looks_risky(command):
                 self.cur = command
                 self.ask("46", "this command could not be parsed safely")
+            self.finish_sandbox_off()
             return
         self.walk_script(script, Scope(self.root_cwd), 0, None)
+        self.finish_sandbox_off()
+
+    @staticmethod
+    def _family(row):
+        """Rows 1-35 (git and gh) and 43-45 (unknown values, interpreter code, runners)."""
+        m = re.match(r"\d+", row)
+        n = int(m.group(0)) if m else 0
+        return 1 <= n <= 35 or n in (43, 44, 45)
+
+    def finish_sandbox_off(self):
+        """Row 39c: the tool input asked to run outside the sandbox. A command with a git, gh or runner
+        word is denied (a runner outside the sandbox can move main); anything else asks."""
+        if not self.sandbox_off:
+            return
+        self.cur = self.raw
+        crude = self.parse_failed and any(
+            self.is_runner_name(re.split(r"[/\\]", t)[-1].lower()) or t.startswith(("./", "../"))
+            for t in re.findall(r"[A-Za-z0-9_.+/\\-]+", self.raw))
+        if self.runner_seen or crude or any(self._family(f.row) for f in self.findings):
+            self.deny("39c", "a git, gh or runner command that asks to run outside the sandbox")
+        else:
+            self.ask("39c", "runs outside the sandbox")
 
     # ------------------------------------------------------------ env / resolution
     def base_env(self, name):
@@ -197,6 +245,11 @@ class Engine(object):
             return self.home
         if name == "IFS":
             return " \t\n"      # the shell default; `git${IFS}push` splits into two words
+        if name == "CLAUDE_ENV_FILE":
+            # set for SessionStart hooks only; Bash calls that name it write the file later calls source
+            return os.environ.get("CLAUDE_ENV_FILE") or self.home + "/.claude/session-env/CLAUDE_ENV_FILE"
+        if name == "PROFILE" and self.ps:
+            return self.home + "/Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
         return _MISSING
 
     def resolve(self, word, scope, depth, walk=True):
@@ -623,9 +676,12 @@ class Engine(object):
         name = self.cmd_name(w0)
         if name is None:
             # unresolved command word
+            self.runner_seen = True
             if any(w.t in vc_gitverbs() for w in words[1:]) or any(w.t in ("git", "gh") for w in words[1:]):
                 self.ask("43", "the command word is only known at run time")
             return ("opaque", None)
+        if self.is_runner_name(name) or name in ("eval", "iex", "invoke-expression") or self.script_path(w0):
+            self.runner_seen = True
         rest = words[1:]
         self.check_switch_args(name, rest, scope)
         return self.dispatch(name, rest, words, scope, penv, depth, stdin, env_clear, trailing)
@@ -687,6 +743,12 @@ class Engine(object):
         if low.endswith(".exe"):
             low = low[:-4]
         return low
+
+    @staticmethod
+    def script_path(w):
+        """`./run.sh`, `../tools/x`, `/opt/tool/run`: a script or program file, not a system command."""
+        t = w.t
+        return ("/" in t or "\\" in t) and not t.startswith(_SYSTEM_BIN)
 
     def is_runner_name(self, name):
         return (name in RUNNERS or name in SHELLS or name in INTERPRETERS or name.startswith("git-")
@@ -783,12 +845,15 @@ class Engine(object):
             self.scan_tail(" ".join(a.t for a in rest))
             return ("opaque", None)
         if lname == "claude":
-            self.do_claude(rest)
+            self.do_claude(rest, scope)
+            return ("opaque", None)
+        if lname in ("curl", "wget"):
+            self.do_download(lname, rest, scope)
             return ("opaque", None)
         if re.match(r"^(python|pypy)[\d.]*$", lname) or lname in INTERPRETERS:
             self.do_interpreter(lname, rest, scope, stdin)
-            if lname in ("perl",):
-                self.do_writer("perl", rest, scope)
+            if lname in ("perl", "ruby"):
+                self.do_writer("perl", rest, scope)         # -i rewrites the named files in place
             return ("opaque", None)
         if lname in REMOVERS:
             self.do_remove(lname, rest, scope)
@@ -799,21 +864,22 @@ class Engine(object):
                 self.walk_text(text, scope.copy(), depth, "43")
                 return ("opaque", None)
         if lname in ("mv", "cp", "ln", "install", "rsync", "dd", "sed", "tee", "chmod", "chown", "touch", "truncate",
-                     "patch", "tar", "unzip", "gtar", "bsdtar", "ditto", "gsed", "gcp", "gmv"):
+                     "patch", "tar", "unzip", "gtar", "bsdtar", "ditto", "gsed", "gcp", "gmv", "sponge", "ed", "ex", "vi", "vim",
+                     "nvim", "nano", "emacs", "pico", "micro", "yq", "link"):
             self.do_writer(lname, rest, scope)
             return ("opaque", None)
         return ("opaque", None)
 
     # ------------------------------------------------------------ PowerShell
     _PS_REMOVE = ("remove-item", "ri", "del", "erase", "rd")
-    _PS_MOVE = ("move-item", "mi", "move")
+    _PS_MOVE = ("move-item", "mi", "move", "rename-item", "rni", "ren")
     _PS_COPY = ("copy-item", "cpi", "copy")
     _PS_WRITE = ("set-content", "sc", "add-content", "ac", "out-file", "new-item", "ni", "clear-content", "clc",
                  "tee-object")
     _PS_START = ("start-process", "saps", "start")
     # value-taking parameters per cmdlet group (everything else is read as a switch)
     _PS_V_REMOVE = ("filter", "include", "exclude", "credential", "stream")
-    _PS_V_MOVE = ("destination", "filter", "include", "exclude", "credential", "tosession", "fromsession")
+    _PS_V_MOVE = ("destination", "filter", "include", "exclude", "credential", "tosession", "fromsession", "newname")
     _PS_V_WRITE = ("value", "encoding", "itemtype", "type", "filter", "include", "exclude", "stream", "width",
                    "inputobject", "credential", "target", "name")
     _PS_V_START = ("workingdirectory", "verb", "windowstyle", "redirectstandardoutput", "redirectstandarderror",
@@ -1370,8 +1436,36 @@ class Engine(object):
             return True
         return False
 
+    @staticmethod
+    def _ps_code_flag(low):
+        """pwsh / powershell parameters accept any unique prefix: -c, -com ... are -Command; -e, -ec,
+        -en ... are -EncodedCommand. Returns 'command', 'encoded' or None."""
+        if not low.startswith("-") or len(low) < 2 or low[1] == "-":
+            return None
+        key = low[1:]
+        if key == "c" or (len(key) >= 2 and "command".startswith(key)):
+            return "command"
+        if key in ("e", "ec") or (len(key) >= 2 and "encodedcommand".startswith(key)):
+            return "encoded"
+        return None
+
+    def code_names_guard(self, code):
+        """SQ-1: code that names the guard switch (`DISABLED`, `PAUSE`), its data dir, a Claude settings
+        file or a shell start-up file."""
+        if any(rx.search(code) for rx in _GUARD_CODE):
+            return True
+        dd = self.settings.get("data_dir")
+        if dd:
+            for cand in {dd.rstrip("/"), os.path.realpath(dd).rstrip("/")}:
+                if cand and cand in code:
+                    return True
+        if re.search(r"settings\.json", code, re.I) and re.search(r"claude", code, re.I):
+            return True
+        return False
+
     def do_interpreter(self, name, rest, scope, stdin):
         codes = []
+        encoded = False
         i = 0
         base = re.sub(r"[\d.]+$", "", name)
         code_flags = {"python": ("-c",), "pypy": ("-c",), "node": ("-e", "--eval", "-p", "--print"),
@@ -1400,6 +1494,9 @@ class Engine(object):
                 t = rest[i].t
                 low = t.lower() if base in ("pwsh", "powershell") else t
                 hit = low in code_flags
+                ps_kind = self._ps_code_flag(low) if base in ("pwsh", "powershell") else None
+                if ps_kind is not None:
+                    hit = True
                 if not hit and base in ("perl", "python", "pypy", "ruby", "node", "nodejs") and t.startswith("-") \
                         and not t.startswith("--") and len(t) > 2:
                     # clusters such as -pe, -lane, -ic: the code flag is the last letter
@@ -1407,17 +1504,22 @@ class Engine(object):
                     hit = last in code_flags
                 if hit and i + 1 < len(rest):
                     val = rest[i + 1].t
-                    if "-encodedcommand" == low:
+                    if ps_kind == "encoded":
+                        encoded = True
                         try:
                             import base64
-                            val = base64.b64decode(val).decode("utf-16le", "replace")
+                            val = base64.b64decode(val, validate=True).decode("utf-16le", "replace")
                         except Exception:  # noqa: BLE001
-                            self.ask("44", "encoded interpreter code that cannot be read")
                             val = ""
                     codes.append(val)
                     i += 2
                     continue
                 i += 1
+        if base in ("awk", "gawk", "mawk", "nawk") and any(a.t == "inplace" for a in rest):
+            # gawk -i inplace 'program' FILE...: FILE is rewritten
+            pos = [a for a in rest if not a.t.startswith("-") and a.t != "inplace"]
+            for a in (pos if any(x.t in ("-f", "--file") for x in rest) else pos[1:]):
+                self.check_write_arg(a, "write", scope)
         if stdin is not None and stdin[0] == "literal":
             codes.append(stdin[1])
         for a in rest:
@@ -1430,12 +1532,63 @@ class Engine(object):
             if self.code_risky(code):
                 self.ask("44", "inline code that runs git or gh or writes a git dir")
                 return
+            if self.code_names_guard(code):
+                self.ask("44", "inline code that names the guard switch, a settings file or a shell start-up file")
+                return
+        if encoded:
+            self.ask("44", "an encoded PowerShell command the guard cannot read ahead")
 
     def scan_tail(self, text):
         if self.code_risky(text):
             self.ask("44", "a container or remote command that runs git or gh")
 
-    def do_claude(self, rest):
+    def settings_ctx(self, kind, base):
+        """Context for vc_settings: where relative sandbox paths point, which git dirs and guard paths exist."""
+        import vc_settings
+        roots = [self.root_cwd] if self.root_cwd else []
+        git_dirs = []
+        if kind == "project" and base:
+            roots.append(base)
+        if self.root_cwd:
+            try:
+                repo = Repo(self.root_cwd)
+                top = self.toplevel(repo)
+                if top:
+                    roots.append(top)
+                gd = self.state.git_dirs(repo)
+                if gd:
+                    git_dirs.append(gd[1])
+            except Exception:  # noqa: BLE001
+                pass
+        guard = []
+        for g in (self.settings.get("data_dir"), self.settings.get("plugin_root")):
+            if g:
+                guard.append(os.path.realpath(g))
+        bases = ([base] if base else []) + ([self.root_cwd] if self.root_cwd else [])
+        return vc_settings.Ctx(self.home, bases, roots, git_dirs, guard,
+                               lambda n: self.is_runner_name(n) or n in self._WRAPPERS, self.paths.casefold)
+
+    def check_claude_settings_arg(self, arg, scope):
+        """`claude --settings <json or file>`: a value that weakens the sandbox is denied (row 39b)."""
+        import vc_settings
+        if arg.u:
+            self.ask("43", "a --settings value only known at run time")
+            return
+        text = arg.t.strip()
+        if not text.startswith("{"):
+            src = self.literal_file(arg, scope)
+            if src is None and (scope.cwd or text.startswith(("/", "~"))) and text:
+                src = vc_settings.read_text(self.paths.norm(text, scope.cwd))
+            text = src
+        obj = vc_settings.parse_lenient(text) if text else None
+        if obj is None:
+            return
+        for level, what, kind in vc_settings.assess({}, obj, self.settings_ctx("overlay", None)):
+            if kind in ("generic", "exec"):
+                continue
+            self.add(level, "39" if kind == "guard" else "39b", what + " in --settings")
+
+    def do_claude(self, rest, scope=None):
         toks = [a.t for a in rest]
         low = [t.lower() for t in toks]
         if "--bare" in toks or "--safe-mode" in toks:
@@ -1451,6 +1604,10 @@ class Engine(object):
                 self.deny("39", "settings that switch hooks off")
             if t.startswith("--settings=") and "disableAllHooks" in t:
                 self.deny("39", "settings that switch hooks off")
+            if scope is not None and t == "--settings" and i + 1 < len(rest):
+                self.check_claude_settings_arg(rest[i + 1], scope)
+            elif scope is not None and t.startswith("--settings="):
+                self.check_claude_settings_arg(A(t.split("=", 1)[1], rest[i].u), scope)
             if t in ("--setting-sources",) and i + 1 < len(toks) and "user" not in toks[i + 1].split(","):
                 self.ask("39", "a nested claude without the user settings")
             if t.startswith("--setting-sources=") and "user" not in t.split("=", 1)[1].split(","):
@@ -1464,6 +1621,35 @@ class Engine(object):
                 self.ask("39", "removing a plugin marketplace")
             if sub and sub[0] == "marketplace" and len(toks) > j + 2 and toks[j + 2] == "remove":
                 self.ask("39", "removing a plugin marketplace")
+
+    def do_download(self, name, rest, scope):
+        """The output file of a download command (`-o FILE` / `-O FILE`) is a write target (rows 37, 38, 39, 39b)."""
+        outs = []
+        i = 0
+        while i < len(rest):
+            t = rest[i].t
+            if name == "curl":
+                if t in ("-o", "--output") and i + 1 < len(rest):
+                    outs.append(rest[i + 1])
+                    i += 2
+                    continue
+                if t.startswith("--output="):
+                    outs.append(A(t.split("=", 1)[1], rest[i].u))
+                elif t.startswith("-o") and len(t) > 2 and not t.startswith("--"):
+                    outs.append(A(t[2:], rest[i].u))
+            else:
+                if t in ("-O", "--output-document") and i + 1 < len(rest):
+                    outs.append(rest[i + 1])
+                    i += 2
+                    continue
+                if t.startswith("--output-document="):
+                    outs.append(A(t.split("=", 1)[1], rest[i].u))
+                elif t.startswith("-O") and len(t) > 2 and not t.startswith("--"):
+                    outs.append(A(t[2:], rest[i].u))
+            i += 1
+        for a in outs:
+            if not a.u:
+                self.check_write_arg(a, "write", scope)
 
     # ------------------------------------------------------------ xargs / find
     def do_xargs(self, name, rest, scope, penv, depth):
@@ -1588,6 +1774,13 @@ class Engine(object):
                 if not filters and os.path.isdir(p):
                     if self.paths.contains_git(p) == "dir":
                         self.deny("36", "a find that deletes a directory holding .git")
+                # a find that can reach the settings files: no filter at all, a -name that matches one, or a
+                # -path that names .claude (other filters such as -empty or -type are left to the sandbox)
+                if not filters or any((kind in ("-name", "-iname") and any(
+                        self._fn(nm, pat, True) for nm in ("settings.json", "settings.local.json", ".claude")))
+                        or (kind not in ("-name", "-iname") and "claude" in pat.lower()) for kind, pat in name_pats):
+                    self.check_settings_target(p, "remove")
+                    self.check_settings_dir_remove(p)
         return ("opaque", None)
 
     @staticmethod
@@ -1630,7 +1823,64 @@ class Engine(object):
                 return hits
         return [a.t]
 
-    def check_write_arg(self, a, kind, scope):
+    def hard_link_sources(self, sources, scope):
+        """A hard link to a git-dir file or a settings file is a second name to write it through (row 37, 39b)."""
+        for s in sources:
+            if s.u:
+                continue
+            full = self.paths.norm(s.t, scope.cwd)
+            if self.paths.in_git_dir(full) is not None:
+                self.deny("37", "a hard link from a git dir file")
+            self.check_settings_target(full, "write")
+
+    def check_settings_target(self, full, kind):
+        """Row 39b: a shell write to a Claude settings file. Deny when the file exists and holds a
+        `sandbox` key (a write could switch the sandbox off), otherwise ask."""
+        if self.paths.settings_kind_of(full) is None:
+            return
+        if not os.path.lexists(full):
+            if kind != "remove":
+                self.ask("39b", "a write to a Claude settings file")
+            return
+        import vc_settings
+        if vc_settings.has_sandbox_key(full):
+            self.deny("39b", "a write to a Claude settings file that holds the sandbox")
+        else:
+            self.ask("39b", "a write to a Claude settings file")
+
+    def check_settings_dir_remove(self, full, kind="remove"):
+        """Deleting, moving or copying over a `.claude` dir, or a dir that holds one, takes its settings
+        files with it."""
+        if not os.path.isdir(full):
+            return
+        if posixpath.basename(full).lower() != ".claude":
+            full = posixpath.join(full, ".claude")
+            if not os.path.isdir(full):
+                return
+        try:
+            names = sorted(os.listdir(full))
+        except OSError:
+            return
+        for n in names:
+            child = posixpath.join(full, n)
+            if self.paths.settings_kind_of(child) is not None:
+                self.check_settings_target(child, kind)
+
+    def settings_into_dir(self, sources, dest, scope):
+        """`cp x.json .claude/` writes <dest>/<basename of x.json>: check that file for row 39b."""
+        if dest is None or dest.u or (scope.cwd is None and not dest.t.startswith(("/", "~"))):
+            return
+        dfull = self.paths.norm(dest.t, scope.cwd)
+        if not (os.path.isdir(dfull) or dest.t.endswith("/")):
+            return
+        for s in sources:
+            if s.u or not s.t:
+                continue
+            child = posixpath.join(dfull, posixpath.basename(s.t.rstrip("/")))
+            self.check_settings_target(child, "write")
+            self.check_settings_dir_remove(child, "write")
+
+    def check_write_arg(self, a, kind, scope, settings=True):
         if a.t.startswith("/dev/") or a.t in ("-", ""):
             return
         if a.u:
@@ -1645,6 +1895,8 @@ class Engine(object):
                 self.add(f[0], f[1], f[2])
             for f in self.paths.content_findings(full, self.raw):
                 self.add(f[0], f[1], f[2])
+            if settings:
+                self.check_settings_target(full, kind)
             self.chain.written.add(full)
 
     def state_repo(self, scope):
@@ -1680,6 +1932,8 @@ class Engine(object):
     def check_remove_target(self, full, name, recursive, scope):
         for f in self.paths.write_findings(full, "remove", self.state_repo(scope)):
             self.add(f[0], f[1], f[2])
+        self.check_settings_target(full, "remove")
+        self.check_settings_dir_remove(full)
         isdir = os.path.isdir(full)
         if isdir and (recursive or name in ("rmdir", "trash", "trash-put", "shred", "srm", "rimraf")):
             held = self.paths.contains_git(full)
@@ -1729,6 +1983,9 @@ class Engine(object):
                 rest2.append(toks[i])
                 i += 1
             args = self.path_args(rest2, arg_opts=("-e", "-f", "-S", "-B", "--suffix", "-o", "-g", "-m", "--chmod", "-p"))
+            if n == "cp" and any(t.t == "--link" or (t.t.startswith("-") and not t.t.startswith("--") and "l" in t.t[1:])
+                                 for t in rest2):
+                self.hard_link_sources(args[:-1] if target_dir is None else args, scope)     # cp -l makes hard links
             if n in ("mv",):
                 for s in (args[:-1] if args and target_dir is None else args):
                     if s.u:
@@ -1740,6 +1997,7 @@ class Engine(object):
             dest = target_dir if target_dir is not None else (args[-1] if len(args) >= 2 else None)
             if dest is not None:
                 self.check_write_arg(dest, "write", scope)
+                self.settings_into_dir(args if target_dir is not None else args[:-1], dest, scope)
             return
         if n == "ln":
             symbolic = any((a.t.startswith("-") and not a.t.startswith("--") and "s" in a.t[1:]) or a.t == "--symbolic" for a in toks)
@@ -1747,17 +2005,24 @@ class Engine(object):
             if len(args) >= 2:
                 link = args[-1]
                 self.check_write_arg(link, "write", scope)
+                self.settings_into_dir(args[:-1], link, scope)
                 if not symbolic:
-                    for s in args[:-1]:
-                        if s.u:
-                            continue
-                        full = self.paths.norm(s.t, scope.cwd)
-                        if self.paths.in_git_dir(full) is not None:
-                            self.deny("37", "a hard link from a git dir file")
+                    self.hard_link_sources(args[:-1], scope)
             return
-        if n == "tee":
+        if n == "link":
+            args = self.path_args(toks)
+            if len(args) == 2:
+                self.check_write_arg(args[1], "write", scope)
+                self.hard_link_sources(args[:1], scope)
+            return
+        if n in ("tee", "sponge", "ed", "ex", "vi", "vim", "nvim", "nano", "emacs", "pico", "micro"):
             for a in self.path_args(toks):
                 self.check_write_arg(a, "write", scope)
+            return
+        if n == "yq":
+            if any(a.t == "--inplace" or (a.t.startswith("-") and not a.t.startswith("--") and "i" in a.t[1:]) for a in toks):
+                for a in self.path_args(toks)[1:]:
+                    self.check_write_arg(a, "write", scope)
             return
         if n == "dd":
             for a in toks:
@@ -1798,11 +2063,11 @@ class Engine(object):
         if n in ("chmod", "chown", "chgrp"):
             args = self.path_args(toks, arg_opts=("--reference",))
             for a in args[1:]:
-                self.check_write_arg(a, "write", scope)
+                self.check_write_arg(a, "write", scope, settings=False)      # permissions, not content
             return
         if n in ("touch", "truncate"):
             for a in self.path_args(toks, arg_opts=("-t", "-d", "-r", "-s", "--date", "--reference", "--size")):
-                self.check_write_arg(a, "write", scope)
+                self.check_write_arg(a, "write", scope, settings=(n == "truncate"))
             return
         if n == "patch":
             args = self.path_args(toks, arg_opts=("-p", "-d", "-i", "-o", "-D", "-V", "-B", "-F", "-r", "-z"))
@@ -1839,6 +2104,45 @@ class Engine(object):
                     dest = A(scope.cwd or ".", scope.cwd is None)
                 self.check_write_arg(dest, "write", scope)
             return
+
+    # ------------------------------------------------------------ settings files (rows 39a, 39d)
+    def check_settings_edit(self, tool, ti, full, kind, base):
+        """Row 39a: Edit, MultiEdit, Write or NotebookEdit on a Claude settings file. Compute the file the
+        tool leaves behind and compare its `sandbox` and `permissions` with the one on disk."""
+        import vc_settings
+        exists = os.path.isfile(full)
+        old_text = vc_settings.read_text(full) if exists else None
+        holds_sandbox = exists and vc_settings.has_sandbox_key(full)    # True when the file cannot be read
+        if exists and old_text is None:
+            # too large or unreadable: the guard cannot compare, so it cannot rule out dropping the sandbox
+            self.deny("39a", "a settings file too large or unreadable for the guard to compare")
+            return
+        if tool == "NotebookEdit":
+            if holds_sandbox:
+                self.deny("39a", "a notebook edit of a settings file that holds the sandbox")
+            else:
+                self.ask("39a", "a notebook edit of a settings file")
+            return
+        new_text = vc_settings.apply_edit(tool, ti, old_text)
+        if new_text is None:
+            # the guard cannot compute the result (Claude Code's Edit tool may still match the text)
+            if holds_sandbox:
+                self.deny("39a", "a settings file edit the guard cannot apply to a file that holds the sandbox")
+            return
+        new_obj = vc_settings.parse_lenient(new_text)
+        if new_obj is None:
+            # Claude Code skips a settings file it cannot parse, and the sandbox in it with the file
+            if holds_sandbox:
+                self.deny("39a", "a settings file edit whose result is not valid JSON drops the sandbox")
+            else:
+                self.ask("39a", "a settings file edit whose result is not valid JSON")
+            return
+        old_obj = vc_settings.parse_lenient(old_text) if old_text else {}
+        rows = {"guard": "39", "exec": "39e"}
+        for level, what, k in vc_settings.assess(old_obj or {}, new_obj, self.settings_ctx(kind, base)):
+            self.add(level, rows.get(k, "39a"), what)
+        if vc_settings.parse(new_text) is None:
+            self.ask("39a", "a settings file edit whose result is not valid JSON")
 
     # ------------------------------------------------------------ result
     def result(self):
@@ -1887,6 +2191,14 @@ def decide_command(command, cwd, state=None, tool="Bash", settings=None):
     return eng.result()
 
 
+def _secretscan_name(path):
+    try:
+        from _vendor import secretscan
+        return secretscan.risky_filename(path)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def decide_file(tool_name, tool_input, cwd, state=None, settings=None):
     st = dict(_default_settings())
     st.update(settings or {})
@@ -1905,4 +2217,10 @@ def decide_file(tool_name, tool_input, cwd, state=None, settings=None):
             eng.add(f[0], f[1], f[2])
         for f in eng.paths.content_findings(full, "\n".join(text_parts)):
             eng.add(f[0], f[1], f[2])
+        sk = eng.paths.settings_kind_of(full)
+        if sk is not None:
+            eng.check_settings_edit(tool_name, tool_input, full, sk[0], sk[1])
+        rid = _secretscan_name(full)
+        if rid:
+            eng.ask("39d", "a secret file (%s) is being written" % rid)
     return eng.result()
