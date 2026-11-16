@@ -1013,19 +1013,89 @@ class Engine(object):
             elif re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", a.t):
                 pass
 
+    @staticmethod
+    def _escapes(text, echo):
+        """Backslash escapes of `echo -e` / printf `%b` (echo: `\\0nnn` octal, printf: `\\nnn`).
+        Returns (text, stop) where stop means `\\c` ended the output, or None when unreadable."""
+        stop = False
+        cut = re.search(r"\\c", text)
+        if cut:
+            text, stop = text[:cut.start()], True
+        if echo:
+            text = re.sub(r"\\0([0-7]{0,3})", lambda m: "\\x%02x" % (int(m.group(1) or "0", 8) & 0xFF), text)
+        out = vc_lex.decode_ansi_c(text.replace("\\x00", "\\x01"))
+        if out is None:
+            return None
+        return out, stop
+
     def literal_output(self, name, rest):
+        """The text `echo` / `printf` writes, when it is fully known; else opaque."""
         args = [a for a in rest]
         if any(a.u for a in args):
             return ("opaque", None)
         if name == "echo":
             i = 0
+            esc = False
+            newline = True
             while i < len(args) and re.match(r"^-[neE]+$", args[i].t):
+                for c in args[i].t[1:]:
+                    if c == "e":
+                        esc = True
+                    elif c == "E":
+                        esc = False
+                    else:
+                        newline = False
                 i += 1
-            return ("literal", " ".join(a.t for a in args[i:]) + "\n")
-        if not args:
+            text = " ".join(a.t for a in args[i:])
+            if esc and "\\" in text:
+                dec = self._escapes(text, True)
+                if dec is None:
+                    return ("opaque", None)
+                text, stop = dec
+                if stop:
+                    return ("literal", text)
+            return ("literal", text + ("\n" if newline else ""))
+        if not args or args[0].t.startswith("-"):
+            return ("opaque", None)       # printf -v var, printf -- fmt: not modelled
+        fmt = self._escapes(args[0].t.replace("%%", "\x00"), False)
+        if fmt is None:
             return ("opaque", None)
-        fmt = re.sub(r"%[sbd]", "", args[0].t).replace("\\n", "\n")
-        return ("literal", (fmt + " ".join(a.t for a in args[1:])).strip() + "\n")
+        fmt = fmt[0]
+        vals = [a.t for a in args[1:]]
+        convs = re.findall(r"%[^a-zA-Z%]*[a-zA-Z]?", fmt)
+        if any(not re.match(r"^%[sbdiqc]$", c) for c in convs):
+            return ("opaque", None)       # widths, flags and other conversions: not modelled
+        out = []
+        k = 0
+        for _round in range(64):
+            pieces = re.split(r"(%[sbdiqc])", fmt)
+            for piece in pieces:
+                if not re.match(r"^%[sbdiqc]$", piece):
+                    out.append(piece.replace("\x00", "%"))
+                    continue
+                v = vals[k] if k < len(vals) else ""
+                k += 1
+                if piece in ("%d", "%i"):
+                    v = v or "0"
+                    if not re.match(r"^[+-]?\d+$", v):
+                        return ("opaque", None)
+                    v = str(int(v))
+                elif piece == "%c":
+                    v = v[:1]
+                elif piece == "%b":
+                    dec = self._escapes(v, True)
+                    if dec is None:
+                        return ("opaque", None)
+                    v = dec[0]
+                    if dec[1]:
+                        out.append(v)
+                        return ("literal", "".join(out))
+                out.append(v)
+            if not convs or k >= len(vals):
+                break
+        else:
+            return ("opaque", None)
+        return ("literal", "".join(out))
 
     # ------------------------------------------------------------ nested shells
     def walk_text(self, text, scope, depth, row="32", hint=None):

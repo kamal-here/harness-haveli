@@ -147,5 +147,27 @@ class ShellAliases(Base):
         self.assertEqual(D("alias ll='ls -l'\nll").verdict, "none")
 
 
+class LiteralProducers(Base):
+    """`printf` and `echo -e` output piped into a shell (row 1 through PR-L5)."""
+
+    def test_REV_10_printf_format_substitution(self):
+        self.chk("printf 'git push origin HEAD:%s\\n' main | sh", "deny", "1")
+
+    def test_REV_10_printf_reuses_format(self):
+        self.chk("printf '%s ' git push origin HEAD:main | sh", "deny", "1")
+
+    def test_REV_10_printf_unknown_conversion_asks(self):
+        self.chk("printf 'git push origin HEAD:%5s' main | sh", "ask", "43")
+
+    def test_REV_10_echo_e_hex_escape(self):
+        self.chk("echo -e 'git push origin HEAD:ma\\x69n' | sh", "deny", "1")
+
+    def test_REV_10_echo_e_octal_escape(self):
+        self.chk("echo -e 'git push origin HEAD:ma\\0151n' | bash", "deny", "1")
+
+    def test_REV_10_printf_hex_escape_in_format(self):
+        self.chk("printf 'git push origin HEAD:ma\\x69n' | sh", "deny", "1")
+
+
 if __name__ == "__main__":
     unittest.main()
