@@ -29,3 +29,12 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `utility:test-writer`: Writing tests at agreed seams, red first, without touching production code
 
 ## version-control
+- `/version-control:branch`: Create a feature branch named <type>/<user>/<plugin-or-area>/<slug> from an up-to-date main
+- `/version-control:clean-gone`: List local branches whose upstream is gone
+- `/version-control:commit`: Writes a Conventional Commit with a why-body, no trailers
+- `/version-control:merge-conflict`: Resolves each file on a feature branch and continues
+- `/version-control:pr`: Writes What changed, Evidence, Merge Danger
+- `/version-control:release`: Prepare a release: pick the next version from Conventional Commits
+- `/version-control:repo-bootstrap`: Start a new local git repo
+- `/version-control:vc-setup`: Set up the sandbox that stops Claude writing to main
+- `/version-control:worktree`: Add, list or remove a git worktree under .claude/worktrees/ for parallel work...
