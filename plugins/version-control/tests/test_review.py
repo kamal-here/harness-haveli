@@ -205,5 +205,27 @@ class KillSwitch(Base):
         self.assertEqual(D("ls %s/DISABLED" % self.data, settings=self.s).verdict, "none")
 
 
+class UpdateRefHead(Base):
+    """Row 10: `update-ref HEAD` dereferences HEAD and moves the branch it points to."""
+
+    def test_REV_12_update_ref_head_on_main(self):
+        self.chk("git update-ref HEAD 1234abcd", "deny", "10", **MAIN)
+
+    def test_REV_12_update_ref_head_with_message(self):
+        self.chk("git update-ref -m msg HEAD 1234abcd", "deny", "10", **MAIN)
+
+    def test_REV_12_update_ref_delete_head_on_main(self):
+        self.chk("git update-ref -d HEAD", "deny", "10", **MAIN)
+
+    def test_REV_12_update_ref_no_deref_head_is_not_main(self):
+        self.assertNotEqual(D("git update-ref --no-deref HEAD 1234abcd", **MAIN).row, "10")
+
+    def test_REV_12_update_ref_head_on_feature_none(self):
+        self.assertEqual(D("git update-ref HEAD 1234abcd").verdict, "none")
+
+    def test_REV_12_update_ref_head_detached_none(self):
+        self.assertEqual(D("git update-ref HEAD 1234abcd", head=None).verdict, "none")
+
+
 if __name__ == "__main__":
     unittest.main()

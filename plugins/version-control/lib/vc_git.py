@@ -1022,6 +1022,16 @@ def h_update_ref(C):
     if eng.is_prot(ref.t, C.repo):
         eng.deny("10", "update-ref on the protected ref %s" % ref.t)
         return
+    if ref.t == "HEAD" and not o.has("no-deref"):
+        # update-ref dereferences HEAD: it moves (or with -d deletes) the branch HEAD is on
+        heads = _cur_heads(C)
+        if _is_unknown_head(heads):
+            eng.ask("10", "HEAD could not be read, so update-ref HEAD cannot be checked")
+            return
+        for h in sorted(heads):
+            if not h.startswith(("<", "(")) and eng.is_prot(h, C.repo):
+                eng.deny("10", "update-ref HEAD moves the protected branch %s" % h)
+                return
     if o.has("delete"):
         eng.ask("14", "update-ref -d deletes a ref")
 
