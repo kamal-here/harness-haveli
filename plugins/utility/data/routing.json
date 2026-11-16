@@ -135,6 +135,11 @@
       ],
       "read_only": false,
       "fix_mode": true,
+      "escalate": {
+        "model": "opus",
+        "effort": "high",
+        "when": "A one-way door, a critical (gray-box-exempt) module, or a retro showing a Sonnet review miss."
+      },
       "use_for": "Fresh-context review of finished work: tests first, validated findings, never its author. Commits fixes on the slice branch only.",
       "never_for": "Reviewing work it authored."
     },

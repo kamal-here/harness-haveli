@@ -571,6 +571,10 @@ def _check_routing_file(c):
             c.err("SV701", p, "tier '%s' lacks %s" % (name, ", ".join(miss)))
         elif t["model"] not in ("haiku", "sonnet", "opus") or t["effort"] not in EFFORTS:
             c.err("SV701", p, "tier '%s' has a bad model or effort" % name)
+        esc = t.get("escalate") if isinstance(t, dict) else None
+        if esc is not None and not (isinstance(esc, dict) and esc.get("model") in ("haiku", "sonnet", "opus")
+                                    and esc.get("effort") in EFFORTS and isinstance(esc.get("when"), str)):
+            c.err("SV701", p, "tier '%s' has a bad escalate block" % name)
     if not isinstance(data.get("reviewer_opus_triggers"), list):
         c.err("SV701", p, "routing.json needs a reviewer_opus_triggers list")
 
