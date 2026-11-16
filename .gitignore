@@ -18,3 +18,5 @@ __pycache__/
 .DS_Store
 # Claude Code machine-local settings (local-scope plugin installs)
 .claude/settings.local.json
+# Linked worktrees (background jobs and AFK runs)
+.claude/worktrees/

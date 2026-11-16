@@ -1,4 +1,4 @@
-# vendored-from: shared/workdir.py sha256=ebb909fc4d6b57e4c6a43511a7f31380ef27153ce1a199cde52f079ab5a4faac
+# vendored-from: shared/workdir.py sha256=79a530b6e4c84be3077f74747b949b768331719ccf9aa1190a28017b8b4d64eb
 """WORKDIR conventions for working files (stdlib only, Python 3.9).
 
 Purpose: locate the project root and the active work folder, and create,
@@ -47,11 +47,36 @@ _SUBDIRS = ("WORK-PLAN", "handoffs", "research", "reports", "inputs")
 _SID_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
+def _main_root(dotgit):
+    """For a linked worktree (.git is a file whose gitdir has a commondir), the main checkout root; else None."""
+    try:
+        gd = _read(dotgit)
+        if not gd or not gd.startswith("gitdir:"):
+            return None
+        gd = gd[len("gitdir:"):].strip()
+        if not os.path.isabs(gd):
+            gd = os.path.join(os.path.dirname(dotgit), gd)
+        cd = _read(os.path.join(gd, "commondir"))
+        if not cd:
+            return None
+        common = os.path.realpath(os.path.join(gd, cd))
+        if os.path.basename(common) == ".git":
+            return os.path.dirname(common)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def find_root(cwd=None):
     start = os.path.abspath(cwd or os.getcwd())
     cur = start
     while True:
-        if os.path.isdir(os.path.join(cur, "WORKDIR")) or os.path.exists(os.path.join(cur, ".git")):
+        dotgit = os.path.join(cur, ".git")
+        if os.path.isfile(dotgit):
+            main = _main_root(dotgit)
+            if main:
+                return main
+        if os.path.isdir(os.path.join(cur, "WORKDIR")) or os.path.exists(dotgit):
             return cur
         parent = os.path.dirname(cur)
         if parent == cur:

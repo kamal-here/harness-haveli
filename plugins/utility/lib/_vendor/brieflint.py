@@ -1,4 +1,4 @@
-# vendored-from: shared/brieflint.py sha256=8493890326b861aca0a8dff1b1b275a8408892bd12d607697c8cc976a96dd48b
+# vendored-from: shared/brieflint.py sha256=dba70eda032e060e850cef84720314bea84661f90e6923ada2fc50f6e264e3e6
 """Brief-contract linter, rules L1-L12 (stdlib only, Python 3.9).
 
 Purpose: check that a brief (agent prompt, plan, slice, handoff, goal) follows
@@ -189,6 +189,9 @@ def _parse_model(raw, tiers):
         if tier not in tiers:
             return "MODEL tier %r is not in the routing table (%s)" % (tier, ", ".join(sorted(tiers)))
         t = tiers[tier]
+        esc = t.get("escalate") if isinstance(t.get("escalate"), dict) else {}
+        if esc.get("model") == model and esc.get("effort") == effort:
+            return None   # the tier's declared escalation (reviewer / opus-high)
         if t.get("model") != model or t.get("effort") != effort:
             return "MODEL %s/%s does not match tier %r (%s/%s)" % (model, effort, tier, t.get("model"), t.get("effort"))
         return None

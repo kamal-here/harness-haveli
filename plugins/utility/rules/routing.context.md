@@ -4,4 +4,4 @@ name: routing
 kind: context
 enabled: true
 ---
-Delegate with /utility:delegate; pick by work: scout, mechanic, test-writer, builder, specialist, money-path-builder, debugger, planner, reviewer, security-auditor. Send search to scout, not Explore. Review build work with reviewer.
+Delegate with /utility:delegate; pick by work: scout, mechanic, test-writer, builder, specialist, money-path-builder, debugger, planner, reviewer, security-auditor. Send search to scout, not Explore. Reviewer, Opus if one-way.

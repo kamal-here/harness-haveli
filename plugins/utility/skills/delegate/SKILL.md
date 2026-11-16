@@ -26,7 +26,7 @@ Current work folder (the file may be missing):
 4. Treat the report as unverified. Run each DONE-WHEN command yourself and compare.
    Done when: every item passes or you have a named gap.
 5. After a build tier (`mechanic`, `test-writer`, `builder`, `specialist`, `money-path-builder`, `debugger`), launch `utility:reviewer` in a fresh context with a brief that points at the changed files and the DONE-WHEN list.
-   Add `model: opus` to that launch when one of `reviewer_opus_triggers` applies.
+   Add `model: opus` to that launch, and write `reviewer / opus-high` under MODEL, when the reviewer tier's `escalate.when` applies: a one-way door, a critical module, or a Sonnet review miss.
    Choose the mode now, because a write scope cannot be widened later. Read-only is the default. Allow fixes only when the reviewer brief's BOUNDARIES name the slice paths it may edit; it then commits to the slice branch and never merges.
    Done when: the reviewer reports a status and you applied or rejected each finding.
 6. Report the evidence for each step and end with one status line: `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`.

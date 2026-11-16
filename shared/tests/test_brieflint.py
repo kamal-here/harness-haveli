@@ -107,6 +107,16 @@ class ErrorCodeFixtures(unittest.TestCase):
             with self.subTest(bad=m):
                 self.assertIn("L8", codes(bl.lint(GOOD + "\n## MODEL\n" + m + "\n", "plan", TIERS), "error"))
 
+    def test_l8_reviewer_escalation(self):
+        tiers = dict(TIERS, reviewer={"model": "sonnet", "effort": "high",
+                                      "escalate": {"model": "opus", "effort": "high", "when": "x"}})
+        tiers["builder"] = dict(TIERS["builder"])
+        for m, bad in (("reviewer / opus-high", False), ("reviewer / sonnet-high", False),
+                       ("reviewer / opus-max", True), ("builder / opus-high", True)):
+            with self.subTest(m=m):
+                got = codes(bl.lint(GOOD + "\n## MODEL\n" + m + "\n", "plan", tiers), "error")
+                self.assertEqual("L8" in got, bad)
+
     def test_l10_slice_needs_type(self):
         self.assertIn("L10", codes(bl.lint(GOOD, "slice"), "error"))
 
