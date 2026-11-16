@@ -3,7 +3,7 @@ name: merge-conflict
 description: Use when a merge, rebase or pull stops on conflicts. Resolves each file on a feature branch and continues.
 model: sonnet
 effort: medium
-allowed-tools: Read Edit Grep Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git branch *) Bash(git show *) Bash(git add *) Bash(git commit *) Bash(git merge *) Bash(git rebase *) Bash(git checkout *)
+allowed-tools: Read Edit Grep Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git branch --show-current) Bash(git show *) Bash(git add *) Bash(git commit --no-edit) Bash(git merge --abort) Bash(git rebase --abort) Bash(git rebase --continue)
 metadata:
   created_by: skill-manager
   created: 2026-11-16
