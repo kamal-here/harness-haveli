@@ -50,7 +50,7 @@ HINTS = {
 
 SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "ash", "csh", "tcsh", "mksh", "rbash")
 INTERPRETERS = ("python", "python2", "python3", "pypy", "pypy3", "node", "nodejs", "deno", "bun", "perl", "ruby",
-                "php", "osascript", "awk", "gawk", "mawk", "nawk", "pwsh", "powershell", "lua", "tclsh", "Rscript")
+                "php", "osascript", "awk", "gawk", "mawk", "nawk", "pwsh", "powershell", "lua", "tclsh", "rscript")
 RUNNERS = ("make", "gmake", "npm", "pnpm", "yarn", "npx", "just", "task", "cargo", "go", "gradle", "mvn", "rake",
            "bundle", "pip", "pip3", "xargs", "find", "parallel", "claude", "gh", "git", "hub", "source", ".")
 REMOVERS = ("rm", "rmdir", "unlink", "trash", "trash-put", "shred", "srm", "rimraf")
@@ -559,11 +559,12 @@ class Engine(object):
     def cmd_name(w):
         """Executable basename, or None when it is unresolved."""
         t = w.t
-        base = t.rsplit("/", 1)[-1] if "/" in t else t
+        base = re.split(r"[/\\]", t)[-1]
         if "\x00" in base or base == "" or (w.g and re.search(r"[*?\[]", base)):
             return None
-        low = base
-        if low.lower().endswith(".exe"):
+        # macOS and Windows file systems ignore case (`GIT` runs git); a Windows path uses `\`
+        low = base.lower()
+        if low.endswith(".exe"):
             low = low[:-4]
         return low
 
@@ -654,7 +655,7 @@ class Engine(object):
         if lname in REMOVERS:
             self.do_remove(lname, rest, scope)
             return ("opaque", None)
-        if "/" in words[0].t and not words[0].u:
+        if ("/" in words[0].t or "\\" in words[0].t) and not words[0].u:
             text = self.literal_file(words[0], scope)
             if text is not None:
                 self.walk_text(text, scope.copy(), depth, "43")
@@ -943,7 +944,7 @@ class Engine(object):
                       "nodejs": ("-e", "--eval", "-p", "--print"), "deno": ("eval",), "bun": ("-e", "--eval"),
                       "perl": ("-e", "-E"), "ruby": ("-e",), "php": ("-r",), "osascript": ("-e",),
                       "pwsh": ("-c", "-command", "-encodedcommand"), "powershell": ("-c", "-command", "-encodedcommand"),
-                      "lua": ("-e",), "tclsh": (), "Rscript": ("-e",)}.get(base, ())
+                      "lua": ("-e",), "tclsh": (), "rscript": ("-e",)}.get(base, ())
         if base in ("awk", "gawk", "mawk", "nawk"):
             j = 0
             while j < len(rest):
