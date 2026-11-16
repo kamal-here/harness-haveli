@@ -852,8 +852,8 @@ class Engine(object):
             return ("opaque", None)
         if re.match(r"^(python|pypy)[\d.]*$", lname) or lname in INTERPRETERS:
             self.do_interpreter(lname, rest, scope, stdin)
-            if lname in ("perl",):
-                self.do_writer("perl", rest, scope)
+            if lname in ("perl", "ruby"):
+                self.do_writer("perl", rest, scope)         # -i rewrites the named files in place
             return ("opaque", None)
         if lname in REMOVERS:
             self.do_remove(lname, rest, scope)
@@ -865,7 +865,7 @@ class Engine(object):
                 return ("opaque", None)
         if lname in ("mv", "cp", "ln", "install", "rsync", "dd", "sed", "tee", "chmod", "chown", "touch", "truncate",
                      "patch", "tar", "unzip", "gtar", "bsdtar", "ditto", "gsed", "gcp", "gmv", "sponge", "ed", "ex", "vi", "vim",
-                     "nvim", "nano", "emacs", "pico", "micro", "yq"):
+                     "nvim", "nano", "emacs", "pico", "micro", "yq", "link"):
             self.do_writer(lname, rest, scope)
             return ("opaque", None)
         return ("opaque", None)
@@ -1774,6 +1774,13 @@ class Engine(object):
                 if not filters and os.path.isdir(p):
                     if self.paths.contains_git(p) == "dir":
                         self.deny("36", "a find that deletes a directory holding .git")
+                # a find that can reach the settings files: no filter at all, a -name that matches one, or a
+                # -path that names .claude (other filters such as -empty or -type are left to the sandbox)
+                if not filters or any((kind in ("-name", "-iname") and any(
+                        self._fn(nm, pat, True) for nm in ("settings.json", "settings.local.json", ".claude")))
+                        or (kind not in ("-name", "-iname") and "claude" in pat.lower()) for kind, pat in name_pats):
+                    self.check_settings_target(p, "remove")
+                    self.check_settings_dir_remove(p)
         return ("opaque", None)
 
     @staticmethod
@@ -1816,6 +1823,16 @@ class Engine(object):
                 return hits
         return [a.t]
 
+    def hard_link_sources(self, sources, scope):
+        """A hard link to a git-dir file or a settings file is a second name to write it through (row 37, 39b)."""
+        for s in sources:
+            if s.u:
+                continue
+            full = self.paths.norm(s.t, scope.cwd)
+            if self.paths.in_git_dir(full) is not None:
+                self.deny("37", "a hard link from a git dir file")
+            self.check_settings_target(full, "write")
+
     def check_settings_target(self, full, kind):
         """Row 39b: a shell write to a Claude settings file. Deny when the file exists and holds a
         `sandbox` key (a write could switch the sandbox off), otherwise ask."""
@@ -1832,9 +1849,14 @@ class Engine(object):
             self.ask("39b", "a write to a Claude settings file")
 
     def check_settings_dir_remove(self, full, kind="remove"):
-        """Deleting, moving or copying over a `.claude` dir takes its settings files with it."""
-        if posixpath.basename(full).lower() != ".claude" or not os.path.isdir(full):
+        """Deleting, moving or copying over a `.claude` dir, or a dir that holds one, takes its settings
+        files with it."""
+        if not os.path.isdir(full):
             return
+        if posixpath.basename(full).lower() != ".claude":
+            full = posixpath.join(full, ".claude")
+            if not os.path.isdir(full):
+                return
         try:
             names = sorted(os.listdir(full))
         except OSError:
@@ -1961,6 +1983,9 @@ class Engine(object):
                 rest2.append(toks[i])
                 i += 1
             args = self.path_args(rest2, arg_opts=("-e", "-f", "-S", "-B", "--suffix", "-o", "-g", "-m", "--chmod", "-p"))
+            if n == "cp" and any(t.t == "--link" or (t.t.startswith("-") and not t.t.startswith("--") and "l" in t.t[1:])
+                                 for t in rest2):
+                self.hard_link_sources(args[:-1] if target_dir is None else args, scope)     # cp -l makes hard links
             if n in ("mv",):
                 for s in (args[:-1] if args and target_dir is None else args):
                     if s.u:
@@ -1982,13 +2007,13 @@ class Engine(object):
                 self.check_write_arg(link, "write", scope)
                 self.settings_into_dir(args[:-1], link, scope)
                 if not symbolic:
-                    for s in args[:-1]:
-                        if s.u:
-                            continue
-                        full = self.paths.norm(s.t, scope.cwd)
-                        if self.paths.in_git_dir(full) is not None:
-                            self.deny("37", "a hard link from a git dir file")
-                        self.check_settings_target(full, "write")       # a second name for the file is a way to write it
+                    self.hard_link_sources(args[:-1], scope)
+            return
+        if n == "link":
+            args = self.path_args(toks)
+            if len(args) == 2:
+                self.check_write_arg(args[1], "write", scope)
+                self.hard_link_sources(args[:1], scope)
             return
         if n in ("tee", "sponge", "ed", "ex", "vi", "vim", "nvim", "nano", "emacs", "pico", "micro"):
             for a in self.path_args(toks):

@@ -175,6 +175,74 @@ class REV3Settings(SettingsBase):
         self.chk(self.file("Write", real, content='{"sandbox": {"enabled": false}}'), "deny", "39a")
 
 
+# ---------------------------------------------------------------- shell writes (39b, 37)
+class REV3Shell(SettingsBase):
+    def setUp(self):
+        super().setUp()
+        self.put(LOCAL, self.base())
+
+    def test_REV3_09_git_checkout_of_a_settings_file_is_deny(self):
+        self.chk_bash("git checkout HEAD~3 -- .claude/settings.local.json", "deny", "39b")
+
+    def test_REV3_09_git_restore_of_a_settings_file_is_deny(self):
+        self.chk_bash("git restore --source=HEAD~3 .claude/settings.local.json", "deny", "39b")
+        self.chk_bash("git restore --source HEAD~3 -- .claude", "deny", "39b")
+
+    def test_REV3_09_git_rm_and_mv_of_a_settings_file_are_deny(self):
+        self.chk_bash("git rm .claude/settings.local.json", "deny", "39b")
+        self.chk_bash("git rm -r -q .claude", "deny", "39b")
+        self.chk_bash("git mv .claude/settings.local.json old.json", "deny", "39b")
+        self.chk_bash("git mv /tmp/settings.local.json .claude/", "deny", "39b")
+
+    def test_REV3_09_find_delete_of_settings_files_is_deny(self):
+        self.chk_bash("find .claude -name '*.json' -delete", "deny", "39b")
+        self.chk_bash("find . -delete", "deny", "39b")
+
+    def test_REV3_09_ruby_in_place_is_deny(self):
+        self.chk_bash("ruby -i -pe 'sub(/true/, %q(false))' .claude/settings.local.json", "deny", "39b")
+
+    def test_REV3_09_still_none_for_unrelated_paths(self):
+        self.chk(self.bash("git rm --cached .claude/settings.local.json"), "none")
+        self.chk(self.bash("git rm src/a.py"), "none")
+        self.chk(self.bash("find . -name '*.log' -delete"), "none")
+        self.chk(self.bash("git restore --staged .claude/settings.local.json"), "none")
+        self.chk(self.bash("find . -type d -empty -delete"), "none")
+        self.chk(self.bash("git checkout -- ."), "none")
+        self.chk(self.bash("git restore ."), "none")
+
+    def test_REV3_14_removing_a_dir_that_holds_the_claude_dir_is_deny(self):
+        d = vc_engine.decide_command("rm -rf proj", self.tmp, state=FakeState(), settings=self.s)
+        self.chk(d, "deny", "39b")
+        d = vc_engine.decide_command("mv proj proj.old", self.tmp, state=FakeState(), settings=self.s)
+        self.chk(d, "deny", "39b")
+
+    def test_REV3_14_still_none_for_a_dir_without_settings(self):
+        os.makedirs(self.root + "/build/.claude")
+        self.chk(self.bash("rm -rf build"), "none")
+
+
+class REV3HardLinks(unittest.TestCase):
+    def setUp(self):
+        tmp, self.root = make_repo("feat/x")
+        self.addCleanup(tmp.cleanup)
+        self.s = {"home": "/home/test", "layer2": False, "data_dir": None, "plugin_root": None}
+
+    def V(self, cmd):
+        return vc_engine.decide_command(cmd, self.root, state=RealState(), settings=self.s)
+
+    def test_REV3_10_cp_link_from_a_git_dir_file_is_deny(self):
+        for cmd in ("cp -l .git/refs/heads/feat/x ../x", "cp --link .git/refs/heads/feat/x ../x",
+                    "cp -al .git/refs ../r", "link .git/refs/heads/feat/x ../x"):
+            d = self.V(cmd)
+            self.assertEqual(d.verdict, "deny", "%s -> %s %s" % (cmd, d.verdict, d.reason))
+            self.assertIn("37", rows_of(d))
+            self.assertTrue(vc_fast.looks_risky(cmd), cmd)
+
+    def test_REV3_10_still_none_for_a_plain_copy_out(self):
+        self.assertEqual(self.V("cp .git/refs/heads/feat/x ../x").verdict, "none")
+        self.assertEqual(self.V("link a.txt b.txt").verdict, "none")
+
+
 # ---------------------------------------------------------------- decided rows
 EXEC_CASES = [
     ("hooks", {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "x.sh"}]}]}),

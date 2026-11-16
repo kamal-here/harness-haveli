@@ -811,6 +811,7 @@ def _paths_rule(C, paths):
     specs = [a.t for a in paths]
     if not specs:
         return
+    _settings_paths(C, paths, "write")
     whole = any(_whole_tree(C, s) for s in specs)
     ch = eng.state.changes(C.repo, specs, untracked=False)
     if ch is None:
@@ -822,6 +823,53 @@ def _paths_rule(C, paths):
         eng.deny("20", "this would discard tracked changes across the whole tree")
     else:
         eng.ask("20", "this would discard tracked changes in the named paths")
+
+
+def _settings_paths(C, paths, kind):
+    """Row 39b: git writing, removing or moving a Claude settings file named on the command line."""
+    eng = C.eng
+    base = C.repo.dir if C.repo is not None and C.repo.dir else C.scope.cwd      # `git -C dir` paths are relative to dir
+    for a in paths:
+        if a.u or not a.t or a.t.startswith(":") or (not base and not a.t.startswith("/")):
+            continue
+        full = eng.paths.norm(a.t, base)
+        eng.check_settings_target(full, kind)
+        if posixpath.basename(full).lower() == ".claude":         # `.` and other whole-tree specs are left out
+            eng.check_settings_dir_remove(full, kind)
+
+
+def _plain_args(C, value_opts=()):
+    """Positional words of a verb without an option table (`--` ends options)."""
+    out, i, dd = [], 0, False
+    while i < len(C.args):
+        a = C.args[i]
+        if not dd and a.t == "--":
+            dd = True
+        elif not dd and a.t.startswith("-") and a.t != "-":
+            if a.t in value_opts:
+                i += 1
+        else:
+            out.append(a)
+        i += 1
+    return out
+
+
+def h_rm(C):
+    """`git rm` deletes the named files from the work tree unless --cached."""
+    if any(a.t == "--cached" for a in C.args):
+        return
+    _settings_paths(C, _plain_args(C), "remove")
+
+
+def h_mv(C):
+    """`git mv <src>... <dst>`: the sources go away and the destination is written."""
+    args = _plain_args(C)
+    if len(args) < 2:
+        return
+    _settings_paths(C, args[:-1], "remove")
+    _settings_paths(C, args[-1:], "write")
+    if not args[-1].u and C.scope.cwd:
+        C.eng.settings_into_dir(args[:-1], args[-1], C.scope)
 
 
 def h_checkout(C):
@@ -1375,5 +1423,5 @@ HANDLERS = {
     "filter-branch": h_filter, "filter-repo": h_filter, "reflog": h_reflog, "gc": h_gc, "prune": h_prune,
     "repack": h_repack, "replace": h_unsafe_ask, "fast-import": h_unsafe_ask,
     "add": h_add, "config": h_config, "remote": h_remote, "submodule": h_submodule, "bisect": h_bisect,
-    "difftool": h_difftool, "init": h_init, "clone": h_clone,
+    "difftool": h_difftool, "init": h_init, "clone": h_clone, "rm": h_rm, "mv": h_mv,
 }
