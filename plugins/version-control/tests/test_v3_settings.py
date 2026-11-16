@@ -12,10 +12,12 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from _helpers import rows_of
 import vc_engine
 import vc_fast
+import vc_settings
 from vc_state import FakeState
 
 LOCAL = ".claude/settings.local.json"
@@ -181,8 +183,8 @@ class R39a(SettingsBase):
         self.chk(self.write(d), "none")
 
     def test_R39a_settings_without_a_sandbox_key_are_none(self):
-        self.put(SHARED, {"permissions": {"allow": ["Read"]}, "env": {"A": "1"}})
-        self.chk(self.write({"permissions": {"allow": ["Read", "Grep"]}, "env": {"A": "2"}}, SHARED), "none")
+        self.put(SHARED, {"permissions": {"allow": ["Read"]}, "model": "sonnet"})
+        self.chk(self.write({"permissions": {"allow": ["Read", "Grep"]}, "model": "opus"}, SHARED), "none")
 
     def test_R39a_new_settings_file_without_sandbox_is_none(self):
         self.chk(self.write({"model": "sonnet"}, ".claude/settings.json"), "none")
@@ -200,13 +202,14 @@ class R39a(SettingsBase):
     def test_R39a_new_file_with_unsandboxed_commands_is_deny(self):
         self.chk(self.write({"sandbox": {"allowUnsandboxedCommands": True}}, LOCAL), "deny", "39a")
 
-    def test_R39a_invalid_json_result_asks(self):
+    def test_R39a_invalid_json_result_is_deny_when_the_file_holds_the_sandbox(self):
+        # integrator decision 2026-11-16: Claude Code skips a settings file it cannot parse
         self.put(LOCAL, self.base())
-        self.chk(self.write('{"sandbox": {"enabled": '), "ask", "39a")
+        self.chk(self.write('{"sandbox": {"enabled": '), "deny", "39a")
 
-    def test_R39a_non_object_result_asks(self):
+    def test_R39a_non_object_result_is_deny_when_the_file_holds_the_sandbox(self):
         self.put(LOCAL, self.base())
-        self.chk(self.write("[1, 2]"), "ask", "39a")
+        self.chk(self.write("[1, 2]"), "deny", "39a")
 
     def test_R39a_edit_that_turns_the_sandbox_off_is_deny(self):
         self.put(LOCAL, self.base())
@@ -234,9 +237,9 @@ class R39a(SettingsBase):
         self.put(LOCAL, self.base())
         self.chk(self.file("Edit", LOCAL, old_string='"Read"', new_string='"Read", "Grep"'), "none")
 
-    def test_R39a_edit_that_breaks_the_json_asks(self):
+    def test_R39a_edit_that_breaks_the_json_of_a_sandbox_file_is_deny(self):
         self.put(LOCAL, self.base())
-        self.chk(self.file("Edit", LOCAL, old_string='"enabled": true,', new_string='"enabled": '), "ask", "39a")
+        self.chk(self.file("Edit", LOCAL, old_string='"enabled": true,', new_string='"enabled": '), "deny", "39a")
 
     def test_R39a_multiedit_is_applied_in_order(self):
         self.put(LOCAL, self.base())
@@ -333,7 +336,7 @@ class R39a(SettingsBase):
         d["permissions"]["allow"] = ["Read", "Bash(git:*)"]
         self.put(LOCAL, d)
         d2 = copy.deepcopy(d)
-        d2["env"] = {"A": "1"}
+        d2["model"] = "opus"
         self.chk(self.write(d2), "none")
 
     def test_R39a_default_mode_bypass_or_accept_edits_asks(self):
@@ -394,21 +397,23 @@ class R39a(SettingsBase):
         d["sandbox"]["enabled"] = False
         self.chk(self.write(d), "deny", "39a")
 
-    def test_R39a_settings_file_too_large_to_compare_always_asks(self):
+    def test_R39a_settings_file_too_large_to_compare_is_deny(self):
         big = self.base()
-        big["padding"] = "x" * (1024 * 1024 + 10)
+        big["padding"] = "x" * 100
         self.put(LOCAL, big)
-        # a Write that drops the sandbox cannot be compared with the file it replaces
-        self.chk(self.write({"model": "sonnet"}), "ask", "39a")
-        self.chk(self.file("Edit", LOCAL, old_string="x", new_string="y"), "ask", "39a")
+        # a Write that drops the sandbox cannot be compared with the file it replaces (REV3-06)
+        with mock.patch.object(vc_settings, "MAX_BYTES", 64):
+            self.chk(self.write({"model": "sonnet"}), "deny", "39a")
+            self.chk(self.file("Edit", LOCAL, old_string="x", new_string="y"), "deny", "39a")
 
     def test_R39a_edit_that_does_not_apply_to_the_file_is_none_without_a_sandbox(self):
         self.put(SHARED, {"model": "sonnet"})
         self.chk(self.file("Edit", SHARED, old_string="not in the file", new_string="x"), "none")
 
-    def test_R39a_edit_that_does_not_apply_to_a_file_with_a_sandbox_asks(self):
+    def test_R39a_edit_that_does_not_apply_to_a_file_with_a_sandbox_is_deny(self):
+        # Claude Code's Edit tool may still match it (curly quotes), so the guard cannot rule it out (REV3-05)
         self.put(LOCAL, self.base())
-        self.chk(self.file("Edit", LOCAL, old_string="not in the file", new_string="x"), "ask", "39a")
+        self.chk(self.file("Edit", LOCAL, old_string="not in the file", new_string="x"), "deny", "39a")
 
     def test_R39a_crlf_file_is_edited_with_lf_strings(self):
         text = json.dumps(self.base(), indent=2).replace("\n", "\r\n")

@@ -15,7 +15,8 @@ Settings keys: data_dir, plugin_root, home, layer2 (bool), xdg, sandbox_off (boo
 carried dangerouslyDisableSandbox, row 39c), gitleaks_timeout (seconds, tests).
 Rows added by V3: 39a (a settings edit that changes the sandbox, permissions or excludedCommands), 39b (a
 shell write to a settings file, `claude --settings`), 39c (a command that asks to leave the sandbox), 39d (a file
-tool on a secret file); lib/vc_settings.py holds the settings analysis.
+tool on a secret file), 39e (a settings edit that adds or changes a key run outside the sandbox: hooks,
+statusLine, MCP servers, env ...); lib/vc_settings.py holds the settings analysis.
 
 adapted-from: none (original implementation)
 """
@@ -179,6 +180,7 @@ class Engine(object):
         self.paths = vc_paths.PathRules(home=self.home, data_dir=self.settings.get("data_dir"),
                                         plugin_root=self.settings.get("plugin_root"), state=state,
                                         hooks_dir_fn=self._hooks_dir, xdg=self.settings.get("xdg"))
+        self.paths.project_dir = cwd        # where project settings files are looked up (symlink targets)
         self._prot_cache = {}
         self.depth_exceeded = False
         self.pending_clear = False
@@ -1582,9 +1584,9 @@ class Engine(object):
         if obj is None:
             return
         for level, what, kind in vc_settings.assess({}, obj, self.settings_ctx("overlay", None)):
-            if kind == "generic":
+            if kind in ("generic", "exec"):
                 continue
-            self.add(level, "39b", what + " in --settings")
+            self.add(level, "39" if kind == "guard" else "39b", what + " in --settings")
 
     def do_claude(self, rest, scope=None):
         toks = [a.t for a in rest]
@@ -2085,28 +2087,35 @@ class Engine(object):
         import vc_settings
         exists = os.path.isfile(full)
         old_text = vc_settings.read_text(full) if exists else None
+        holds_sandbox = exists and vc_settings.has_sandbox_key(full)    # True when the file cannot be read
         if exists and old_text is None:
-            # too large or unreadable: the guard cannot compare, so a write to it always asks
-            self.ask("39a", "a settings file the guard cannot read")
+            # too large or unreadable: the guard cannot compare, so it cannot rule out dropping the sandbox
+            self.deny("39a", "a settings file too large or unreadable for the guard to compare")
+            return
         if tool == "NotebookEdit":
-            if exists and vc_settings.has_sandbox_key(full):
+            if holds_sandbox:
                 self.deny("39a", "a notebook edit of a settings file that holds the sandbox")
             else:
                 self.ask("39a", "a notebook edit of a settings file")
             return
         new_text = vc_settings.apply_edit(tool, ti, old_text)
         if new_text is None:
-            # the edit does not apply to what is on disk (the tool refuses it), or its input is unreadable
-            if exists and (old_text is None or "sandbox" in old_text.lower()):
-                self.ask("39a", "a settings file edit the guard cannot apply to the file")
+            # the guard cannot compute the result (Claude Code's Edit tool may still match the text)
+            if holds_sandbox:
+                self.deny("39a", "a settings file edit the guard cannot apply to a file that holds the sandbox")
             return
         new_obj = vc_settings.parse_lenient(new_text)
         if new_obj is None:
-            self.ask("39a", "a settings file edit whose result is not valid JSON")
+            # Claude Code skips a settings file it cannot parse, and the sandbox in it with the file
+            if holds_sandbox:
+                self.deny("39a", "a settings file edit whose result is not valid JSON drops the sandbox")
+            else:
+                self.ask("39a", "a settings file edit whose result is not valid JSON")
             return
         old_obj = vc_settings.parse_lenient(old_text) if old_text else {}
-        for level, what, _kind in vc_settings.assess(old_obj or {}, new_obj, self.settings_ctx(kind, base)):
-            self.add(level, "39a", what)
+        rows = {"guard": "39", "exec": "39e"}
+        for level, what, k in vc_settings.assess(old_obj or {}, new_obj, self.settings_ctx(kind, base)):
+            self.add(level, rows.get(k, "39a"), what)
         if vc_settings.parse(new_text) is None:
             self.ask("39a", "a settings file edit whose result is not valid JSON")
 

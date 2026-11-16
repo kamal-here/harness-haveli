@@ -35,6 +35,7 @@ _STARTUP_NAMES = (".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".p
 _STARTUP_ETC = ("/etc/profile", "/etc/bashrc", "/etc/bash.bashrc", "/etc/zshenv", "/etc/zshrc", "/etc/zprofile", "/etc/zlogin")
 _PS_PROFILE = re.compile(r"(?:^|/)(?:microsoft\.[a-z]+_)?profile\.ps1$", re.I)
 _DISABLE_RE = re.compile(r"""["']?disableAllHooks["']?\s*[:=]\s*(true|1|"true")""", re.I)
+_UNESCAPE = re.compile(r"\\+u([0-9a-fA-F]{4})")     # JSON \uXXXX escapes, also as a shell writes them
 _PLUGIN_OFF_RE = re.compile(r"""["']version-control@[^"']*["']\s*:\s*false""", re.I)
 
 
@@ -85,6 +86,8 @@ class PathRules(object):
         self.xdg = xdg if xdg is not None else os.environ.get("XDG_CONFIG_HOME")
         self._in_git_cache = {}
         self.lexical = {}       # resolved path -> the paths (symlinks not followed) it was reached by
+        self.project_dir = None     # the session cwd: its .claude and its parents' are project settings
+        self._targets = None
 
     # -- normalisation
     def norm(self, path, cwd):
@@ -259,12 +262,47 @@ class PathRules(object):
 
     def settings_kind_of(self, full):
         """settings_kind for a resolved path, also trying the paths it was reached by: a settings file that
-        is a symlink to a dotfiles repo is still `.claude/settings.json` to Claude Code."""
+        is a symlink to a dotfiles repo is still `.claude/settings.json` to Claude Code. A path that a known
+        settings file (or its `.claude` dir) links to is that settings file too."""
         for cand in [full] + sorted(self.lexical.get(full, ())):
             sk = self.settings_kind(cand)
             if sk is not None:
                 return sk
+        targets = self._settings_targets()
+        if targets:
+            return targets.get(_cf(full, self.casefold))
         return None
+
+    def _settings_targets(self):
+        """{realpath of a symlinked settings file: (kind, base)} for the user files and the project files of
+        the session dir and its parents."""
+        if self._targets is not None:
+            return self._targets
+        cands = [posixpath.join(self.home, ".claude", n) for n in ("settings.json", "settings.local.json")]
+        cfg = os.environ.get("CLAUDE_CONFIG_DIR")
+        if cfg:
+            cands.append(posixpath.join(posixpath.normpath(cfg), "settings.json"))
+        d = os.path.abspath(self.project_dir) if self.project_dir else None
+        for _ in range(32):
+            if not d:
+                break
+            cands += [posixpath.join(d, ".claude", n) for n in ("settings.json", "settings.local.json")]
+            up = posixpath.dirname(d)
+            if up == d:
+                break
+            d = up
+        out = {}
+        for c in cands:
+            try:
+                real = os.path.realpath(c)
+            except (OSError, ValueError):
+                continue
+            if real != c and os.path.lexists(c):
+                sk = self.settings_kind(c)
+                if sk is not None:
+                    out.setdefault(_cf(real, self.casefold), sk)
+        self._targets = out
+        return out
 
     def startup_file(self, path):
         """Shell start-up files (bash, zsh, sh, fish, PowerShell profiles), $CLAUDE_ENV_FILE and
@@ -336,7 +374,9 @@ class PathRules(object):
         if not text:
             return out
         low = _cf(path, self.casefold)
-        if SETTINGS_RE.search(low) or low.endswith("settings.json") or low.endswith("settings.local.json"):
-            if _DISABLE_RE.search(text) or _PLUGIN_OFF_RE.search(text):
+        if SETTINGS_RE.search(low) or low.endswith("settings.json") or low.endswith("settings.local.json") \
+                or self.settings_kind_of(path) is not None:
+            plain = _UNESCAPE.sub(lambda m: chr(int(m.group(1), 16)), text) if "u" in text else text
+            if _DISABLE_RE.search(plain) or _PLUGIN_OFF_RE.search(plain):
                 out.append(("deny", "39", "a settings change that switches the guard off"))
         return out
