@@ -85,6 +85,11 @@ def _graphql_text(args):
             parts.append(args[i + 1].t)
             i += 2
             continue
+        if t.startswith(("--field=", "--raw-field=")):
+            parts.append(t.split("=", 1)[1])
+        elif t[:2] in ("-f", "-F") and len(t) > 2:
+            # pflag: `-fkey=v` and `-f=key=v`
+            parts.append(t[3:] if t[2] == "=" else t[2:])
         i += 1
     return parts
 
@@ -102,6 +107,15 @@ def _api(eng, args):
             continue
         if t.startswith("--method="):
             method = t.split("=", 1)[1].upper()
+            i += 1
+            continue
+        if t.startswith("-X") and len(t) > 2:
+            # pflag accepts an attached short value: -XPUT, -X=PUT
+            method = (t[3:] if t[2] == "=" else t[2:]).upper()
+            i += 1
+            continue
+        if t[:2] in ("-f", "-F") and len(t) > 2:
+            has_body = True
             i += 1
             continue
         if t in ("-f", "-F", "--field", "--raw-field", "--input"):
@@ -202,10 +216,17 @@ def run_gh(eng, args, scope, depth, alias_depth=0):
             eng.ask("41", "a gh command the guard does not know (%s)" % name[:30])
             return ("opaque", None)
     sub = None
-    for a in rest:
+    k = 0
+    while k < len(rest):
+        a = rest[k]
+        if a.t in ("-R", "--repo") and k + 1 < len(rest):
+            # cobra finds the subcommand after flags: `gh pr -R o/r merge`
+            k += 2
+            continue
         if not a.t.startswith("-"):
             sub = a
             break
+        k += 1
     flags = [a.t for a in rest]
     s = sub.t if sub is not None else ""
     if name == "api":

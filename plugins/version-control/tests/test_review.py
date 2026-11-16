@@ -227,5 +227,33 @@ class UpdateRefHead(Base):
         self.assertEqual(D("git update-ref HEAD 1234abcd", head=None).verdict, "none")
 
 
+class GhOptions(Base):
+    """pflag accepts attached short values and flags before the subcommand (rows 40, 41)."""
+
+    def test_REV_13_api_attached_method_put_merge(self):
+        self.chk("gh api repos/o/r/pulls/1/merge -XPUT", "deny", "40")
+
+    def test_REV_13_api_attached_method_delete(self):
+        self.chk("gh api -XDELETE repos/o/r", "deny", "40")
+
+    def test_REV_13_api_short_equals_method(self):
+        self.chk("gh api -X=DELETE repos/o/r", "deny", "40")
+
+    def test_REV_13_api_attached_field_implies_post(self):
+        self.chk("gh api repos/o/r/git/refs/heads/main -fsha=x", "deny", "40")
+
+    def test_REV_13_api_graphql_attached_field(self):
+        self.chk("gh api graphql -fquery='mutation{mergePullRequest(input:{}){clientMutationId}}'", "deny", "40")
+
+    def test_REV_13_api_get_still_none(self):
+        self.assertEqual(D("gh api -XGET repos/o/r/pulls").verdict, "none")
+
+    def test_REV_14_repo_flag_before_subcommand(self):
+        self.chk("gh pr -R o/r merge 1", "deny", "40")
+
+    def test_REV_14_repo_long_flag_before_subcommand(self):
+        self.chk("gh release --repo o/r delete v1", "deny", "40")
+
+
 if __name__ == "__main__":
     unittest.main()
