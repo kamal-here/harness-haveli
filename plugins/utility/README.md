@@ -64,6 +64,13 @@ function claude { & "$env:USERPROFILE\bin\claude-session.ps1" @args }
 
 **Without the wrapper.** Nothing restarts on its own. `/utility:fresh` writes the handoff and tells you to type `/clear`; the new context then opens with "Handoff waiting: read <path> first". `/utility:refresh` records a checkpoint and tells you to type `/restart`. In a background session no wrapper is needed: `/utility:refresh` runs `claude respawn`, and `/utility:fresh` starts a new background session and stops the old one only when the new one started.
 
+**Exact arguments.** The launcher records the exact arguments it started claude with (in `~/.local/state/claude-utility/relaunch/<pid>.orig`, removed when the launcher exits), so `/utility:refresh` relaunches with them unchanged, including quoted values with spaces. Without that file the executor falls back to `/proc` and then `ps`, which loses quoting on macOS.
+
+**Notes.**
+- On the first `--resume` a one-time "Teach auto mode about your environment?" dialog can appear. Esc dismisses it without changing settings.
+- The Windows (`.ps1`) launcher is untested.
+- The launcher is optional. Without it `/utility:refresh` tells you to type `/restart`.
+
 **When it asks first.** The restart pauses when background tasks or crons are running, or the git tree has uncommitted changes. Confirm with `--force` (`/utility:fresh --force`) or wait.
 
 **Windows.** The PowerShell launcher is written to the same design but untested (spike S17). Report problems before relying on it.
