@@ -246,7 +246,8 @@ class RealState(StateBase):
         return None if rc != 0 else [p for p in out.split("\0") if p]
 
     def staged_diff(self, repo):
-        rc, out = self._git(repo, ["diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--no-renames"])
+        # --no-textconv: a textconv driver from the repo config would run here, outside the sandbox
+        rc, out = self._git(repo, ["diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"])
         return out if rc == 0 else None
 
     def toplevel(self, repo):

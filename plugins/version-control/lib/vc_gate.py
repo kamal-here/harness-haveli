@@ -19,6 +19,8 @@ other exit falls back to the regex scan and the reason says so. Its time comes o
 6 s budget (settings key `gitleaks_timeout` caps it; GITLEAKS_RESERVE seconds stay for the
 fallback). The regex scan always runs as well, because a repo's own `.gitleaks.toml` or
 `.gitleaksignore` can allow-list findings: a clean gitleaks run never hides a regex finding.
+The hook runs outside the sandbox, so a `gitleaks` found inside the repo or the session dir (a PATH
+entry such as `<repo>/.venv/bin` that a sandboxed command can write) is never run: the regex scan is used.
 
 adapted-from: none (original implementation)
 """
@@ -91,6 +93,12 @@ def _run_gitleaks(eng, top):
     exe = _which("gitleaks")
     if exe is None:
         return "off", None
+    real = os.path.realpath(exe)
+    for d in (top, eng.root_cwd):
+        if d:
+            d = os.path.realpath(d).rstrip("/")
+            if real == d or real.startswith(d + "/"):
+                return "fallback", "a gitleaks inside the project was not run"
     import subprocess
     import time
     st = eng.state

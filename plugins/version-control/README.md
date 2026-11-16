@@ -56,4 +56,4 @@ claude plugin install version-control@value-harness
 You, not Claude: create the file `DISABLED` in the plugin's data folder (`~/.claude/plugins/data/version-control-value-harness/`). The guard then says "version-control guard is off" once per session. Claude cannot create that file, edit the guard settings or the plugin while it runs in place (those ask or deny). Commands you type yourself with `!` do not pass through the guard.
 
 ## Requirements
-Python 3.9 or newer (`python3`, `py -3` or `python`) and git. No other dependencies. `gitleaks` is optional: when it is on PATH the commit gate runs `gitleaks git --staged --redact --no-banner --exit-code 3`; a timeout or error falls back to the built-in scan and the reason says so.
+Python 3.9 or newer (`python3`, `py -3` or `python`) and git. No other dependencies. `gitleaks` is optional: when it is on PATH the commit gate runs `gitleaks git --staged --redact --no-banner --exit-code 3`; a timeout or error falls back to the built-in scan and the reason says so. A `gitleaks` found inside the repo or the session dir is never run, because the hook runs outside the sandbox.

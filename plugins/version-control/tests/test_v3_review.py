@@ -243,6 +243,67 @@ class REV3HardLinks(unittest.TestCase):
         self.assertEqual(self.V("link a.txt b.txt").verdict, "none")
 
 
+# ---------------------------------------------------------------- commit gate (hook runs outside the sandbox)
+FAKE_GL = """#!/bin/sh
+touch "%s"
+printf '[]\\n'
+exit 0
+"""
+
+
+class REV3Gate(unittest.TestCase):
+    def setUp(self):
+        tmp, self.root = make_repo("feat/x")
+        self.addCleanup(tmp.cleanup)
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        self.out = os.path.realpath(d)
+        self.marker = os.path.join(self.out, "RAN")
+
+    def gate(self, cmd="git commit -m x"):
+        return vc_engine.decide_command(cmd, self.root, state=RealState(),
+                                        settings={"home": "/home/test", "layer2": False})
+
+    def test_REV3_12_gitleaks_inside_the_repo_is_not_run(self):
+        bindir = os.path.join(self.root, ".venv", "bin")
+        os.makedirs(bindir)
+        exe = os.path.join(bindir, "gitleaks")
+        with open(exe, "w") as fh:
+            fh.write(FAKE_GL % self.marker)
+        os.chmod(exe, os.stat(exe).st_mode | stat.S_IXUSR)
+        with open(os.path.join(self.root, "a.py"), "w") as fh:
+            fh.write("x = 1\n")
+        git(self.root, "add", "a.py")
+        with mock.patch.dict(os.environ, {"PATH": bindir + ":/usr/bin:/bin"}):
+            d = self.gate()
+        self.assertFalse(os.path.exists(self.marker), "the guard ran a gitleaks from inside the repo")
+        self.assertEqual(d.verdict, "none", d.reason)
+
+    def test_REV3_12_still_runs_a_gitleaks_outside_the_project(self):
+        exe = os.path.join(self.out, "gitleaks")
+        with open(exe, "w") as fh:
+            fh.write(FAKE_GL % self.marker)
+        os.chmod(exe, os.stat(exe).st_mode | stat.S_IXUSR)
+        with open(os.path.join(self.root, "a.py"), "w") as fh:
+            fh.write("x = 1\n")
+        git(self.root, "add", "a.py")
+        with mock.patch.dict(os.environ, {"PATH": self.out + ":/usr/bin:/bin"}):
+            self.gate()
+        self.assertTrue(os.path.exists(self.marker))
+
+    def test_REV3_13_staged_diff_does_not_run_a_textconv_driver(self):
+        with open(os.path.join(self.root, ".gitattributes"), "w") as fh:
+            fh.write("*.txt diff=conv\n")
+        git(self.root, "config", "diff.conv.textconv", "sh -c 'touch \"%s\"; cat \"$0\"'" % self.marker)
+        with open(os.path.join(self.root, "a.txt"), "w") as fh:
+            fh.write("a\n")
+        git(self.root, "add", ".gitattributes", "a.txt")
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+            d = self.gate()
+        self.assertFalse(os.path.exists(self.marker), "the guard ran a textconv driver outside the sandbox")
+        self.assertEqual(d.verdict, "none", d.reason)
+
+
 # ---------------------------------------------------------------- decided rows
 EXEC_CASES = [
     ("hooks", {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "x.sh"}]}]}),
