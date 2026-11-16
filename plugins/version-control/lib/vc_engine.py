@@ -698,6 +698,11 @@ class Engine(object):
         lname = name
         if env_clear and (self.is_runner_name(lname) or "/" in words[0].t):
             self.deny("35", "do not clear CLAUDECODE before running tools")
+        if self.ps:
+            r = self.dispatch_ps(lname, rest, scope, depth)
+            if r is not None:
+                return r
+            rest = self.ps_blocks(lname, rest, scope, depth)
         if lname in ("git", "hub"):
             return vc_git.run_git(self, rest, scope, penv, depth, trailing)
         if lname.startswith("git-") and len(lname) > 4:
@@ -798,6 +803,141 @@ class Engine(object):
             self.do_writer(lname, rest, scope)
             return ("opaque", None)
         return ("opaque", None)
+
+    # ------------------------------------------------------------ PowerShell
+    _PS_REMOVE = ("remove-item", "ri", "del", "erase", "rd")
+    _PS_MOVE = ("move-item", "mi", "move")
+    _PS_COPY = ("copy-item", "cpi", "copy")
+    _PS_WRITE = ("set-content", "sc", "add-content", "ac", "out-file", "new-item", "ni", "clear-content", "clc",
+                 "tee-object")
+    _PS_START = ("start-process", "saps", "start")
+    # value-taking parameters per cmdlet group (everything else is read as a switch)
+    _PS_V_REMOVE = ("filter", "include", "exclude", "credential", "stream")
+    _PS_V_MOVE = ("destination", "filter", "include", "exclude", "credential", "tosession", "fromsession")
+    _PS_V_WRITE = ("value", "encoding", "itemtype", "type", "filter", "include", "exclude", "stream", "width",
+                   "inputobject", "credential", "target", "name")
+    _PS_V_START = ("workingdirectory", "verb", "windowstyle", "redirectstandardoutput", "redirectstandarderror",
+                   "redirectstandardinput", "credential", "environment")
+
+    @staticmethod
+    def _ps_param(t, names):
+        """The parameter in `names` that `-t` abbreviates (PowerShell accepts unique prefixes)."""
+        key = t[1:].split(":", 1)[0].lower()
+        if not key:
+            return None
+        if key in names:
+            return key
+        hits = [n for n in names if n.startswith(key)]
+        return hits[0] if hits else None
+
+    def _ps_args(self, rest, path_names, value_names):
+        """Split PowerShell arguments into ({param: [values]}, positionals)."""
+        named = {}
+        pos = []
+        i = 0
+        names = tuple(path_names) + tuple(value_names)
+        while i < len(rest):
+            t = rest[i].t
+            if t.startswith("-") and len(t) > 1 and not t[1].isdigit():
+                p = self._ps_param(t, names)
+                if p is not None:
+                    if ":" in t:
+                        named.setdefault(p, []).append(A(t.split(":", 1)[1], rest[i].u, rest[i].g))
+                        i += 1
+                    elif i + 1 < len(rest):
+                        named.setdefault(p, []).append(rest[i + 1])
+                        i += 2
+                    else:
+                        i += 1
+                    continue
+                i += 1          # a switch such as -Recurse, -Force, -Wait
+                continue
+            pos.append(rest[i])
+            i += 1
+        return named, pos
+
+    def dispatch_ps(self, name, rest, scope, depth):
+        """Item cmdlets and Start-Process (rows 1, 36, 37, 39 on the PowerShell tool)."""
+        if name in self._PS_REMOVE:
+            named, pos = self._ps_args(rest, ("path", "literalpath", "pspath", "lp"), self._PS_V_REMOVE)
+            targets = [v for k in ("path", "literalpath", "pspath", "lp") for v in named.get(k, [])] + pos
+            for a in targets:
+                if a.u:
+                    self.ask("43", "a delete target only known at run time")
+                    continue
+                for p in self.expand(a, scope):
+                    self.check_remove_target(self.paths.norm(p, scope.cwd), "rmdir", True, scope)
+            return ("opaque", None)
+        if name in self._PS_MOVE or name in self._PS_COPY:
+            named, pos = self._ps_args(rest, ("path", "literalpath", "pspath", "lp"), self._PS_V_MOVE)
+            srcs = [v for k in ("path", "literalpath", "pspath", "lp") for v in named.get(k, [])]
+            dests = named.get("destination", [])
+            if not dests and pos:
+                dests = [pos[-1]]
+                pos = pos[:-1]
+            srcs += pos
+            if name in self._PS_MOVE:
+                for a in srcs:
+                    if a.u:
+                        self.ask("43", "a move source only known at run time")
+                        continue
+                    for p in self.expand(a, scope):
+                        self.check_remove_target(self.paths.norm(p, scope.cwd), "mv", True, scope)
+            for d in dests:
+                self.check_write_arg(d, "write", scope)
+            return ("opaque", None)
+        if name in self._PS_WRITE:
+            pn = ("path", "literalpath", "pspath", "lp", "filepath")
+            named, pos = self._ps_args(rest, pn, self._PS_V_WRITE)
+            targets = [v for k in pn for v in named.get(k, [])]
+            if not targets and pos:
+                targets = [pos[0]]
+            if name in ("new-item", "ni") and named.get("name"):
+                base = targets or [A(".", False, False)]
+                targets = [A(b.t.rstrip("/\\") + "/" + n.t, b.u or n.u, False) for b in base for n in named["name"]]
+            for a in targets:
+                self.check_write_arg(a, "write", scope)
+            return ("opaque", None)
+        if name in self._PS_START:
+            named, pos = self._ps_args(rest, ("filepath", "argumentlist", "args"), self._PS_V_START)
+            files = named.get("filepath") or pos[:1]
+            if not named.get("filepath"):
+                pos = pos[1:]
+            arglist = named.get("argumentlist", []) + named.get("args", []) + pos[:1]
+            if not files:
+                return ("opaque", None)
+            words = [files[0]]
+            for a in arglist:
+                for piece in a.t.split(","):
+                    words.extend(A(x, a.u, False) for x in piece.split())
+            self.run_command(words, scope.copy(), {}, depth + 1, None)
+            return ("opaque", None)
+        return None
+
+    def ps_blocks(self, name, rest, scope, depth):
+        """A script block argument (`% { ... }`, `. { ... }`, `try { ... }`) runs as code: walk the
+        words inside it and return the arguments before it."""
+        if name in ("git", "hub", "gh"):
+            return rest
+        for j, a in enumerate(rest):
+            if not a.t.startswith("{"):
+                continue
+            inner = list(rest[j + 1:])
+            if a.t[1:]:
+                inner.insert(0, A(a.t[1:], a.u, a.g))
+            body = []
+            for b in inner:
+                if b.t == "}":
+                    break
+                if b.t.endswith("}"):
+                    if b.t[:-1]:
+                        body.append(A(b.t[:-1], b.u, b.g))
+                    break
+                body.append(b)
+            if body:
+                self.run_command(body, scope.copy(), {}, depth + 1, None)
+            return list(rest[:j])
+        return rest
 
     # ------------------------------------------------------------ wrappers
     _W_ARGS = {
@@ -1142,6 +1282,10 @@ class Engine(object):
         return True
 
     def do_eval(self, rest, scope, depth):
+        if self.ps:
+            # Invoke-Expression [-Command] <string>: drop the parameter name
+            rest = [a for a in rest if not (a.t.startswith("-") and len(a.t) > 1
+                                            and "-command".startswith(a.t.lower().rstrip(":")))]
         if not rest:
             return ("opaque", None)
         if any(a.u for a in rest):

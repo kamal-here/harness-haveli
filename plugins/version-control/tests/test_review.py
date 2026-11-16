@@ -255,5 +255,98 @@ class GhOptions(Base):
         self.chk("gh release --repo o/r delete v1", "deny", "40")
 
 
+class PowerShell(Base):
+    """PowerShell forms; on native Windows the command guard is the only layer (rows 1, 36, 37, 39)."""
+
+    def ps(self, cmd, verdict, row=None, **kw):
+        return self.chk(cmd, verdict, row, tool="PowerShell", **kw)
+
+    def test_REV_15_dot_source_script_block(self):
+        self.ps(". { git push origin HEAD:main }", "deny", "1")
+
+    def test_REV_15_foreach_script_block(self):
+        self.ps("1 | % { git push origin HEAD:main }", "deny", "1")
+
+    def test_REV_15_foreach_object_script_block(self):
+        self.ps("1 | ForEach-Object { git push origin HEAD:main }", "deny", "1")
+
+    def test_REV_15_try_block(self):
+        self.ps("try { git push origin HEAD:main } catch {}", "deny", "1")
+
+    def test_REV_16_invoke_expression_named_command(self):
+        self.ps("Invoke-Expression -Command 'git push origin HEAD:main'", "deny", "1")
+
+    def test_REV_17_start_process_argument_list(self):
+        self.ps("Start-Process git -ArgumentList 'push','origin','HEAD:main'", "deny", "1")
+
+    def test_REV_17_start_process_named_file_path(self):
+        self.ps("Start-Process -FilePath git -ArgumentList 'push origin HEAD:main'", "deny", "1")
+
+    def test_REV_17_saps_alias(self):
+        self.ps("saps git 'push origin HEAD:main'", "deny", "1")
+
+
+class PowerShellItems(Base):
+    """Remove-Item / Set-Content / Out-File / New-Item on git dirs and the switch (rows 36, 37, 39)."""
+
+    def setUp(self):
+        self.root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        os.makedirs(os.path.join(self.root, ".git", "hooks"))
+        self.data = os.path.join(self.root, "data")
+        os.makedirs(self.data)
+
+    def ps(self, cmd, verdict, row):
+        cmd = cmd.replace("DATA", self.data)
+        d = vc_engine.decide_command(cmd, self.root, state=FakeState(), tool="PowerShell",
+                                     settings={"home": "/home/test", "layer2": False, "data_dir": self.data,
+                                               "plugin_root": None})
+        self.assertEqual(d.verdict, verdict, "%r -> %s %s %s" % (cmd, d.verdict, d.row, d.reason))
+        self.assertIn(row, rows_of(d))
+        self.assertTrue(vc_fast.looks_risky(cmd))
+
+    def test_REV_18_remove_item_git_dir(self):
+        self.ps("Remove-Item -Recurse -Force .git", "deny", "36")
+
+    def test_REV_18_remove_item_path_param(self):
+        self.ps("Remove-Item -Path .git -Recurse", "deny", "36")
+
+    def test_REV_18_ri_alias(self):
+        self.ps("ri -Recurse .git", "deny", "36")
+
+    def test_REV_18_ri_short_recurse(self):
+        self.ps("ri -r .git", "deny", "36")
+
+    def test_REV_18_del_alias(self):
+        self.ps("del -Recurse .git", "deny", "36")
+
+    def test_REV_18_move_item_git_dir(self):
+        self.ps("Move-Item .git C:/tmp/g", "deny", "36")
+
+    def test_REV_19_set_content_git_config(self):
+        self.ps("Set-Content .git/config x", "deny", "37")
+
+    def test_REV_19_out_file_hook(self):
+        self.ps("'x' | Out-File .git/hooks/pre-commit", "deny", "37")
+
+    def test_REV_19_out_file_named_path(self):
+        self.ps("'x' | Out-File -FilePath .git/hooks/pre-commit", "deny", "37")
+
+    def test_REV_19_add_content_hook(self):
+        self.ps("Add-Content -Path .git/hooks/pre-commit -Value x", "deny", "37")
+
+    def test_REV_19_copy_item_into_git_dir(self):
+        self.ps("Copy-Item evil .git/hooks/pre-commit", "deny", "37")
+
+    def test_REV_20_new_item_switch(self):
+        self.ps("New-Item -ItemType File DATA/DISABLED", "deny", "39")
+
+    def test_REV_20_ni_switch(self):
+        self.ps("ni DATA/DISABLED", "deny", "39")
+
+    def test_REV_20_new_item_name_param(self):
+        self.ps("New-Item -Path DATA -Name DISABLED", "deny", "39")
+
+
 if __name__ == "__main__":
     unittest.main()
