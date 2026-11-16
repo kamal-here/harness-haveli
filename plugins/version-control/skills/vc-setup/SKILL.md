@@ -1,0 +1,31 @@
+---
+name: vc-setup
+description: Set up the sandbox that stops Claude writing to main, then optionally set vc.branchUser and vc.protected.
+disable-model-invocation: true
+model: haiku
+effort: low
+allowed-tools: Read Bash(vc-sandbox *) Bash(git config *) Bash(git rev-parse *)
+metadata:
+  created_by: skill-manager
+  created: 2026-11-16
+---
+# vc-setup
+
+The command guard blocks git commands. The sandbox adds an OS layer: the shell cannot write the ref files of `main` or `master`, from any worktree.
+
+## Steps
+1. Find the platform. On macOS, Linux and WSL2 go to step 2. On native Windows say: there is no sandbox, so the command guard is the only layer. Then go to step 7.
+2. Run `vc-sandbox show`.
+   Done when: it prints JSON with `sandbox.enabled`, `allowUnsandboxedCommands: false`, `failIfUnavailable: true` and three absolute `denyWrite` paths (`refs/heads/main`, `refs/heads/master`, `packed-refs` under the git common dir).
+3. Show that exact JSON to the user.
+4. Ask a multiple-choice question, recommended option first: write it to `.claude/settings.local.json` (machine-local, recommended), to `.claude/settings.json` (shared), or do not write.
+5. After the answer, run `vc-sandbox apply <file>`. It merges into existing JSON and keeps other keys.
+   Done when: it prints `vc-sandbox: merged into <file>`.
+6. State these costs:
+   - Claude cannot run `git gc` or `git pack-refs`.
+   - A tool that writes outside the project may need `allowWrite`.
+   - After the move to GitHub, allow `github.com`. The guard and GitHub rulesets then stop pushes to `main`.
+   Tell the user to restart Claude Code or run `/sandbox` to confirm.
+7. Ask whether to set `vc.branchUser` and `vc.protected`. If yes, run `git config vc.branchUser <name>` and `git config --add vc.protected <branch>`.
+   Done when: `git config --get-all vc.protected` shows the value. The guard asks before each write; tell the user to approve.
+8. Report what was written. End with `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`.
