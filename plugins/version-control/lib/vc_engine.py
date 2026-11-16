@@ -654,7 +654,7 @@ class Engine(object):
 
     def check_switch_args(self, name, rest, scope):
         """Row 39: any command that names the guard switch as an argument, other than a read, may
-        create it (`mkdir`, `git init`, `curl -o`, `--output=`, `New-Item`): deny."""
+        create it (`mkdir`, `git init`, a download `-o`, `--output=`, `New-Item`): deny."""
         if name in self._READS:
             return
         for a in rest:
