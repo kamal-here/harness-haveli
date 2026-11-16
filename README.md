@@ -1,0 +1,50 @@
+# value-harness
+
+A personal Claude Code plugin marketplace. Each plugin is judged by what it saves or earns: money, time, or impact.
+
+## Plugins
+| Plugin | Status | What it does |
+|---|---|---|
+| `utility` | building | `skill-manager` authors every skill, agent, hook and rule. Routing tiers run each subagent on the right model and effort. Context survival keeps a sourced STATE file per work folder. `/fresh` starts a new session with a handoff; `/refresh` restarts and resumes the same one. |
+| `version-control` | building | Git guard (protected branches, destructive commands, secret scan), Conventional Commits, branches, local PR text with Merge Danger. |
+| `workflow` | planned | grill → to-work-plan → run → afk → qa → retro, on local WORK-PLAN files. |
+| `coding` | planned | TDD, diagnose, standards review, architecture, quality hooks for Python, TS/JS, C/C++, SystemVerilog. |
+| `value-ledger` | planned | Per-session and per-subagent usage, model mix, and outcome ROI. |
+| `design` | planned | UI build with taste, three-variant prototypes, diagrams, design critic. |
+| `docs-writing` | planned | Output ladder (text → diagram → HTML → video), STE-style rewrite, doc lint. |
+| `research` | planned | Tiered research agents with verified citations. |
+| `self-learning` | planned | Agents with their own persona, goal and draft-first learning loop. |
+
+## Install (local development)
+```sh
+claude plugin marketplace add ~/Documents/Project-claude-plugin-activity
+claude plugin install utility@value-harness
+```
+A local-folder marketplace loads in place. After an edit, run `/reload-plugins` or start a new session.
+
+## Conventions
+- **Brief contract.** Every plan, slice, handoff, agent goal and subagent prompt has `## OBJECTIVE`, `## CONTEXT` and `## DONE-WHEN`. `brief-lint` checks it.
+- **WORKDIR.** Working files live in `WORKDIR/<YYYY-MM-DD-slug>/` in each project: STATE, WORK-PLAN, handoffs, research, reports, inputs. WORKDIR is gitignored.
+- **Routing.** `plugins/utility/data/routing.json` is the one source for tiers (model + effort). Agents, the routing rule and the `delegate` skill are generated from it.
+- **Runtime.** Python 3.9 standard library only. Hooks run through `bin/pyrun`, which finds `python3`, `py -3` or `python`.
+
+## Layout
+```
+.claude-plugin/marketplace.json   marketplace catalog
+plugins/<name>/                   one plugin each
+shared/                           canonical Python modules (+ tests), vendored into plugins/*/lib/_vendor/
+scripts/                          sync_shared.py, check_all.py
+.changes/<plugin>/*.md            changelog fragments, compiled at release
+.out-of-scope/                    ideas we decided not to build, and why
+```
+
+## Development
+```sh
+python3 -I scripts/sync_shared.py          # after editing shared/
+python3 -I scripts/check_all.py            # tests, vendor drift, validators, budget
+claude plugin validate --strict .
+```
+Never edit `plugins/*/lib/_vendor/` by hand. Edit `shared/` and sync.
+
+## License
+MIT. See `LICENSE`. Sources we learned from are listed in `CREDITS.md`; Apache-2.0-derived files are listed in `NOTICE`.

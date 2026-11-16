@@ -1,0 +1,13 @@
+value-harness
+Copyright (c) 2026 value-harness contributors
+
+This product includes work adapted from projects licensed under the
+Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0):
+
+  anthropics/claude-plugins-official
+  https://github.com/anthropics/claude-plugins-official
+
+Files in this repository that contain changes derived from Apache-2.0 work
+(each also carries an "adapted-from:" line):
+
+  (none yet; skill-manager adds a line here whenever such a file is created)

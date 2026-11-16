@@ -1,0 +1,20 @@
+# Reference clones (read-only) and machine-local working data
+dump/
+WORKDIR/
+# Self-learning project-instance memory (machine-local)
+.claude/agent-memory-local/
+# Eval run output
+**/evals/results/
+# Python
+__pycache__/
+*.pyc
+# Secrets: never commit; examples are fine
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+# OS noise
+.DS_Store
+# Claude Code machine-local settings (local-scope plugin installs)
+.claude/settings.local.json

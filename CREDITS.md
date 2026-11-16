@@ -1,0 +1,21 @@
+# Credits
+
+All text and code here is written for value-harness. Where an idea or structure comes from another project, we credit it below and in the file's frontmatter or docstring as `adapted-from: <source> (<license>)`. We adapt only MIT, Apache-2.0 or BSD sources. Nothing is copied verbatim unless this file says so.
+
+## Adapted sources
+| Source | License | What we take | Used in |
+|---|---|---|---|
+| [mattpocock/skills](https://github.com/mattpocock/skills) | MIT | `writing-for-agents` + `SKILL-MECHANICS` writing rules; tdd, diagnose, code-review, retro, pr (Merge Danger), to-tickets ideas; `SCOPE.md` + `.out-of-scope/` practice; version-sync check | utility (skill-manager writing reference), workflow, coding, version-control |
+| [mattpocock/sandcastle](https://github.com/mattpocock/sandcastle) | MIT | planner → implement → review → merge flow; file overlap as a blocking edge | workflow |
+| Matt Pocock talks (T1–T3, transcripts in WORKDIR inputs) | talk content, paraphrased | smart zone, grill, destination + journey docs, vertical slices, AFK/HITL, fresh-context review, retro | workflow, coding, utility |
+| [obra/superpowers](https://github.com/obra/superpowers) | MIT | subagent status lines (`DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`, `NEEDS_CONTEXT`); "reports are unverified" | utility (brief contract), workflow |
+| [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) | MIT | review signals, background review, staged writes, curator, goal contract, grounded citations, SOUL.md | self-learning, research |
+| [dietrichgebert/ponytail](https://github.com/dietrichgebert/ponytail) | MIT | version-drift check, debt grep, "never print a counterfactual savings number" | utility, coding, value-ledger |
+| [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) | Apache-2.0 | hookify rule-file idea; skill-creator eval method; frontend-design anti-defaults; pr-review-toolkit agents; commit-commands; ralph-loop; security-guidance hook shape; claude-md-management rubric | utility, coding, version-control, design, docs-writing (see `NOTICE`) |
+| [Nimbleway/agent-skills](https://github.com/Nimbleway/agent-skills) | MIT | read-only researcher agent shape; agent memory example | research, self-learning |
+
+## Studied, not copied
+These sources have no license or a restrictive one. We read them for ideas and wrote everything ourselves: claude-remember, PostHog scouts, figma guide, claude-security, bigdata-com, the synced deep-research skill.
+
+## Installed as-is (not part of this repo)
+`security-guidance`, `pyright-lsp`, `typescript-lsp`, `clangd-lsp`, `duckdb-skills`, `chrome-devtools-mcp`, `modern-web-guidance`. Each keeps its own license.
