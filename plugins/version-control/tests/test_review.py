@@ -47,5 +47,31 @@ class CommandWordCase(Base):
         self.chk('& "C:\\Program Files\\Git\\cmd\\git.exe" push origin HEAD:main', "deny", "1", tool="PowerShell")
 
 
+class FieldSplitting(Base):
+    """Unquoted expansions are split on IFS before the command runs (rows 1, 3, 43)."""
+
+    def test_REV_03_whole_command_in_variable(self):
+        self.chk('x="git push origin HEAD:main"; $x', "deny", "1")
+
+    def test_REV_03_verb_and_refspec_in_variable(self):
+        self.chk('x="push origin HEAD:main"; git $x', "deny", "1")
+
+    def test_REV_03_force_flag_in_variable(self):
+        self.chk("x='HEAD:feat/x --force'; git push origin $x", "deny", "3")
+
+    def test_REV_03_default_ifs_between_words(self):
+        self.chk("git${IFS}push${IFS}origin${IFS}HEAD:main", "deny", "1")
+
+    def test_REV_03_custom_ifs(self):
+        self.chk("IFS=,; x=git,push,origin,HEAD:main; $x", "deny", "1")
+
+    def test_REV_03_quoted_variable_is_not_split(self):
+        # a quoted value stays one word: `git "push origin"` is not a push
+        self.assertEqual(D('x="push origin HEAD:main"; git "$x"').verdict, "none")
+
+    def test_REV_03_empty_unquoted_variable_drops(self):
+        self.assertEqual(D('x=; git push origin feat/x $x').verdict, "none")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -193,6 +193,8 @@ class Engine(object):
     def base_env(self, name):
         if name == "HOME":
             return self.home
+        if name == "IFS":
+            return " \t\n"      # the shell default; `git${IFS}push` splits into two words
         return _MISSING
 
     def resolve(self, word, scope, depth, walk=True):
@@ -243,6 +245,65 @@ class Engine(object):
                     unres = True
                     out.append("\x00")
         return A("".join(out), unres, glob)
+
+    def ifs(self, scope):
+        val = scope.env.get("IFS", _MISSING)
+        if val is _MISSING:
+            return " \t\n"
+        return val      # None: assigned a value only known at run time
+
+    def resolve_fields(self, word, scope, depth):
+        """Like resolve, then split the unquoted expansions on IFS the way the shell does
+        (`x="git push"; $x` runs git). Returns a list of A; an unquoted empty word drops."""
+        whole = self.resolve(word, scope, depth)
+        atoms = word.atoms
+        if not any(a[0] in ("v", "s") and not a[2] and not (len(a) > 3 and a[3] == "proc") for a in atoms):
+            return [whole]
+        ifs = self.ifs(scope)
+        if ifs is None:
+            return [A(whole.t, True, whole.g)]
+        if ifs == "":
+            return [whole]
+        ws = "".join(c for c in ifs if c in " \t\n")
+        hard = "".join(c for c in ifs if c not in " \t\n")
+        if hard and ws:
+            delim = re.compile("[%s]*[%s][%s]*|[%s]+" % (re.escape(ws), re.escape(hard), re.escape(ws), re.escape(ws)))
+        elif hard:
+            delim = re.compile("[%s]" % re.escape(hard))
+        else:
+            delim = re.compile("[%s]+" % re.escape(ws))
+        fields = []
+        st = {"cur": [], "u": False, "g": False, "q": False}
+
+        def flush(force=False):
+            text = "".join(st["cur"])
+            if text or st["q"] or force:
+                fields.append(A(text, st["u"], st["g"]))
+            st.update(cur=[], u=False, g=False, q=False)
+
+        for idx, a in enumerate(atoms):
+            # resolve one atom; a tilde keeps the context of the atom after it
+            part = self.resolve(vc_lex.Word(atoms[idx:idx + 2] if a[0] == "t" else [a]), scope, depth, walk=False)
+            if a[0] == "t":
+                part = A(self.home if not part.u else "\x00", part.u, False)
+            if a[0] in ("v", "s") and not a[2] and not (len(a) > 3 and a[3] == "proc"):
+                if part.u:
+                    st["cur"].append(part.t)
+                    st["u"] = True
+                    continue
+                pieces = delim.split(part.t)
+                seps = delim.findall(part.t)
+                for k, piece in enumerate(pieces):
+                    if k > 0:
+                        flush(force=bool(hard) and any(c in hard for c in seps[k - 1]))
+                    st["cur"].append(piece)
+                continue
+            st["cur"].append(part.t)
+            st["u"] = st["u"] or part.u
+            st["g"] = st["g"] or part.g
+            st["q"] = True
+        flush()
+        return fields
 
     def resolve_all(self, words, scope, depth):
         return [self.resolve(w, scope, depth) for w in words]
@@ -466,7 +527,9 @@ class Engine(object):
     def walk_simple(self, node, scope, depth, stdin_src):
         stdin = self.walk_redirs(node.redirs, scope, depth)
         # redirections were resolved first only for their side effects; commands below re-resolve words
-        words = [self.resolve(w, scope, depth) for w in node.words]
+        words = []
+        for w in node.words:
+            words.extend(self.resolve_fields(w, scope, depth))
         penv = {}
         for name, val, append in node.assigns:
             v = self.resolve(val, scope, depth)
