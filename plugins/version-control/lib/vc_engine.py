@@ -16,7 +16,9 @@ carried dangerouslyDisableSandbox, row 39c), gitleaks_timeout (seconds, tests).
 Rows added by V3: 39a (a settings edit that changes the sandbox, permissions or excludedCommands), 39b (a
 shell write to a settings file, `claude --settings`), 39c (a command that asks to leave the sandbox), 39d (a file
 tool on a secret file), 39e (a settings edit that adds or changes a key run outside the sandbox: hooks,
-statusLine, MCP servers, env ...); lib/vc_settings.py holds the settings analysis.
+statusLine, MCP servers, env ...); lib/vc_settings.py holds the settings analysis. V3b adds 39f (a write to code or
+config Claude Code runs outside the sandbox: ~/.claude.json, .mcp.json, ~/.claude/plugins, .claude/hooks, the scripts
+settings hooks and statusLine name; lib/vc_paths.py exec_code) and denies a non-strict-JSON settings result (39a).
 
 adapted-from: none (original implementation)
 """
@@ -55,6 +57,7 @@ HINTS = {
     "39b": "The sandbox is what keeps main safe.",
     "39c": "Outside the sandbox a command can move main.",
     "39d": "Edit secret files yourself, or approve this edit if you meant it.",
+    "39f": "Hooks, status lines, MCP servers and plugins run with full access, so approve this only if you meant it.",
 }
 _SYSTEM_BIN = ("/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/", "/usr/local/bin/", "/usr/local/sbin/", "/opt/homebrew/bin/",
                "/opt/homebrew/sbin/")
@@ -1635,8 +1638,14 @@ class Engine(object):
                     continue
                 if t.startswith("--output="):
                     outs.append(A(t.split("=", 1)[1], rest[i].u))
-                elif t.startswith("-o") and len(t) > 2 and not t.startswith("--"):
-                    outs.append(A(t[2:], rest[i].u))
+                elif t.startswith("-") and not t.startswith("--"):
+                    m = re.match(r"^-[fsSLvkgGiINZJOjRq0-9#]*o(.*)$", t, re.S)      # `-o f`, `-ofile`, `-sSLo f`
+                    if m and m.group(1):
+                        outs.append(A(m.group(1), rest[i].u))
+                    elif m and i + 1 < len(rest):
+                        outs.append(rest[i + 1])
+                        i += 2
+                        continue
             else:
                 if t in ("-O", "--output-document") and i + 1 < len(rest):
                     outs.append(rest[i + 1])
@@ -1644,8 +1653,14 @@ class Engine(object):
                     continue
                 if t.startswith("--output-document="):
                     outs.append(A(t.split("=", 1)[1], rest[i].u))
-                elif t.startswith("-O") and len(t) > 2 and not t.startswith("--"):
-                    outs.append(A(t[2:], rest[i].u))
+                elif t.startswith("-") and not t.startswith("--"):
+                    m = re.match(r"^-[qvdncbSNrkpEHLxm]*O(.*)$", t, re.S)           # `-Ofile`, `-qO f`
+                    if m and m.group(1):
+                        outs.append(A(m.group(1), rest[i].u))
+                    elif m and i + 1 < len(rest):
+                        outs.append(rest[i + 1])
+                        i += 2
+                        continue
             i += 1
         for a in outs:
             if not a.u:
@@ -1847,6 +1862,11 @@ class Engine(object):
             self.deny("39b", "a write to a Claude settings file that holds the sandbox")
         else:
             self.ask("39b", "a write to a Claude settings file")
+
+    def check_exec_target(self, full, kind="write"):
+        """Row 39f for a writer that does not go through check_write_arg (git writing a named path)."""
+        if kind == "write" and self.paths.exec_code(full):
+            self.ask("39f", vc_paths.EXEC_CODE_WHAT)
 
     def check_settings_dir_remove(self, full, kind="remove"):
         """Deleting, moving or copying over a `.claude` dir, or a dir that holds one, takes its settings

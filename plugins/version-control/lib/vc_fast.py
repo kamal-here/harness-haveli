@@ -6,12 +6,14 @@ obfuscation. This module says so with plain string operations, before the heavy 
 (UD4: no `if` filter, so the hook runs on every call and has to be cheap).
 
 Contract:
-  looks_risky(command) -> bool     False only when no row of the decision table can apply
+  looks_risky(command, ps=False) -> bool   False only when no row of the decision table can apply; ps is True
+                                   for the PowerShell tool, whose write cmdlets are not Bash words
   fast_loads(raw_bytes) -> dict | None   JSON object from stdin without importing json (C scanner)
 The test errs on the side of True: any word that could name git, gh, hub, claude, the kill
-switch or a file-writing / deleting / shell-running tool, any character that can hide a word
-(backslash, quote inside a word, `$`, backtick, glob, brace, `[`), a heredoc, a redirect to a
-file, and a command spanning several lines. tests/test_fast.py checks that every command the
+switch, a `.mcp.json` or a file-writing / deleting / shell-running tool (row 39f: a hook script can have any
+name, so the writers are listed, not the file names; `curl` and `wget` only with an output option), any
+character that can hide a word (backslash, quote inside a word, `$`, backtick, glob, brace, `[`), a
+heredoc, a redirect to a file, and a command spanning several lines. tests/test_fast.py checks that every command the
 engine flags is also flagged here.
 
 adapted-from: none (original implementation)
@@ -26,7 +28,10 @@ rm rmdir unlink mv cp ln install rsync dd sed perl tee chmod chown chgrp touch t
 trash srm rimraf find xargs parallel docker podman nerdctl ssh source sudo doas env exec command builtin
 sh bash zsh dash ksh fish ash csh tcsh busybox powershell pwsh osascript trap iex invoke cmd ditto gtar bsdtar gsed gcp gmv
 sponge profile bashrc bash_profile bash_login bash_logout zshrc zshenv zprofile zlogin zlogout cshrc tcshrc kshrc
-claude_env_file
+claude_env_file mcp ed ex vi vim nvim nano emacs pico micro yq link
+""".split())
+# PowerShell tool only: the words of its write, copy, move and remove cmdlets and their aliases
+_PS_WORDS = frozenset("""content file item object process sc ac ni cpi mi rni ren copy move del erase rd ri saps start tee
 """.split())
 _INTERP_PREFIX = ("python", "pypy", "node", "deno", "bun", "ruby", "php", "awk", "gawk", "mawk", "nawk", "lua", "tclsh")
 _HIDING = frozenset("`$\\{}[]?*")
@@ -70,7 +75,19 @@ def _real_redirect(cmd):
         start = i + 1
 
 
-def looks_risky(command):
+def _writes_a_file(command):
+    """`curl` or `wget` with an output option: `-o`, `-O`, a short cluster that holds one (`-sSLo`), `--output...`,
+    `--remote-name`."""
+    for w in command.split():
+        if w.startswith("--"):
+            if w.startswith(("--output", "--remote-")):
+                return True
+        elif w.startswith("-") and ("o" in w[1:] or "O" in w[1:]):
+            return True
+    return False
+
+
+def looks_risky(command, ps=False):
     if not isinstance(command, str):
         return True
     if "\n" in command.strip("\n"):
@@ -85,6 +102,10 @@ def looks_risky(command):
     tokens = command.translate(_TABLE).lower().split()
     for t in tokens:
         if t in RISK_WORDS or t.startswith("git") or t.endswith("_profile"):
+            return True
+        if ps and t in _PS_WORDS:
+            return True
+        if (t == "curl" or t == "wget") and _writes_a_file(command):
             return True
     for t in tokens:
         if t.startswith(_INTERP_PREFIX):

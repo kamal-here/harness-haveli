@@ -9,7 +9,9 @@ research/vc-policy-review.md section 7: no writes inside a git dir (except info/
 git and gh config files and shell start-up files, deny the guard's own switch and settings that turn
 hooks off, ask for edits to the installed plugin while it runs in place. V3 adds 39a (a settings edit
 that changes the sandbox: deny when it weakens it, otherwise ask; also permissions and
-excludedCommands) and 39d (a secret file: ask). Fails closed like vc_guard.py.
+excludedCommands; a result that is not strict JSON is deny when the file holds the sandbox), 39d (a secret file:
+ask) and 39f (code or config that Claude Code runs outside the sandbox: ask). Every Edit, Write and NotebookEdit
+reaches the engine; there is no fast path here. Fails closed like vc_guard.py.
 """
 import sys
 

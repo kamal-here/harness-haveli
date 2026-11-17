@@ -13,6 +13,7 @@ Contract:
     .content_findings(path, text) -> [(level, row, what)]   disableAllHooks etc. in written text
     .settings_kind(path) -> (kind, base) | None   a Claude settings file ('project', 'user', 'managed')
     .startup_file(path) -> bool                   a shell start-up file, the Claude session env dir or $CLAUDE_ENV_FILE
+    .exec_code(path) -> bool                      row 39f: code or config that Claude Code runs outside the sandbox
   Match is on the path component `.git`, never the substring (`.github`, `.gitignore` stay none).
 
 adapted-from: none (original implementation)
@@ -23,6 +24,7 @@ import fnmatch
 import os
 import posixpath
 import re
+import shlex
 import sys
 
 __all__ = ["PathRules", "expand_glob", "SETTINGS_RE"]
@@ -37,6 +39,14 @@ _PS_PROFILE = re.compile(r"(?:^|/)(?:microsoft\.[a-z]+_)?profile\.ps1$", re.I)
 _DISABLE_RE = re.compile(r"""["']?disableAllHooks["']?\s*[:=]\s*(true|1|"true")""", re.I)
 _UNESCAPE = re.compile(r"\\+u([0-9a-fA-F]{4})")     # JSON \uXXXX escapes, also as a shell writes them
 _PLUGIN_OFF_RE = re.compile(r"""["']version-control@[^"']*["']\s*:\s*false""", re.I)
+# row 39f: a settings `hooks` / `statusLine` command names a script when a word has a slash or one of these endings
+_SCRIPT_EXT = (".sh", ".bash", ".zsh", ".fish", ".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl", ".php", ".lua", ".ps1",
+               ".bat", ".cmd")
+_PROJECT_VAR = re.compile(r"\$(?:\{CLAUDE_PROJECT_DIR\}|CLAUDE_PROJECT_DIR(?![A-Za-z0-9_]))")
+_HOME_VAR = re.compile(r"\$(?:\{HOME\}|HOME(?![A-Za-z0-9_]))")
+_UNRESOLVED = re.compile(r"[$`*?\[\]{}()!]")
+_OPERATORS = frozenset(";&|()<>")
+EXEC_CODE_WHAT = "a write to a hook, status line, MCP or plugin file, which Claude Code runs outside the sandbox"
 
 
 def _cf(s, casefold):
@@ -88,6 +98,8 @@ class PathRules(object):
         self.lexical = {}       # resolved path -> the paths (symlinks not followed) it was reached by
         self.project_dir = None     # the session cwd: its .claude and its parents' are project settings
         self._targets = None
+        self._exec = None       # row 39f layout, built on first use
+        self._scripts = None    # row 39f: scripts that settings hooks and statusLine name
 
     # -- normalisation
     def norm(self, path, cwd):
@@ -97,16 +109,20 @@ class PathRules(object):
         if not os.path.isabs(p):
             p = os.path.join(cwd or "/", p)
         p = os.path.normpath(p)
-        # realpath of the existing part
+        res = self._real(p)
+        if res != p:
+            self.lexical.setdefault(res, set()).add(p)
+        return res
+
+    @staticmethod
+    def _real(p):
+        """realpath of the existing part of `p`, the rest appended as it is."""
         head, tail = p, []
         while head and not os.path.lexists(head) and head != os.path.dirname(head):
             tail.insert(0, os.path.basename(head))
             head = os.path.dirname(head)
         real = os.path.realpath(head) if head else head
-        res = os.path.join(real, *tail) if tail else real
-        if res != p:
-            self.lexical.setdefault(res, set()).add(p)
-        return res
+        return os.path.join(real, *tail) if tail else real
 
     def _is_gitdir_dir(self, d):
         try:
@@ -337,6 +353,146 @@ class PathRules(object):
         root = _cf(self.plugin_root, self.casefold)
         return low == root or low.startswith(root + "/")
 
+    # -- row 39f: code and config that Claude Code runs outside the sandbox
+    def _exec_layout(self):
+        """Casefolded paths for row 39f: {json: files, dirs: dirs that hold plugins or hooks, exempt: dirs that
+        never count}. The config dir is ~/.claude, and $CLAUDE_CONFIG_DIR when set. A path is listed as it is
+        and through its realpath, so a symlinked ~/.claude/plugins is still the plugins dir."""
+        if self._exec is not None:
+            return self._exec
+        cfgs = [posixpath.join(self.home, ".claude")]
+        files = [posixpath.join(self.home, ".claude.json")]
+        env = os.environ.get("CLAUDE_CONFIG_DIR")
+        if env:
+            env = posixpath.normpath(env)
+            cfgs.append(env)
+            files.append(posixpath.join(env, ".claude.json"))
+        dirs = [posixpath.join(c, n) for c in cfgs for n in ("plugins", "hooks")]
+        exempt = [posixpath.join(c, n) for c in cfgs for n in ("projects", "jobs", "plans")]
+
+        def fold(paths):
+            out = []
+            for x in paths:
+                for v in (x, self._real(x)):
+                    v = _cf(v, self.casefold)
+                    if v not in out:
+                        out.append(v)
+            return out
+        self._exec = {"files": fold(files), "dirs": fold(dirs), "exempt": fold(exempt)}
+        return self._exec
+
+    def _exec_script_set(self):
+        """The casefolded realpaths of every script that a `hooks` or `statusLine` entry of a user or project
+        settings file names. Project files are the `.claude/settings*.json` of the session dir and its parents."""
+        if self._scripts is not None:
+            return self._scripts
+        import vc_settings
+        proj = os.path.abspath(self.project_dir) if self.project_dir else None
+        env_proj = os.environ.get("CLAUDE_PROJECT_DIR")
+        user_roots = [r for r in (proj, posixpath.normpath(env_proj) if env_proj else None) if r]
+        names = ("settings.json", "settings.local.json")
+        jobs = []                                  # (settings file, directory for $CLAUDE_PROJECT_DIR and relative paths)
+        user_files = [posixpath.join(self.home, ".claude", n) for n in names]
+        cfg = os.environ.get("CLAUDE_CONFIG_DIR")
+        if cfg:
+            user_files.append(posixpath.join(posixpath.normpath(cfg), "settings.json"))
+        for f in user_files:
+            jobs += [(f, r) for r in user_roots] or [(f, None)]
+        d = proj
+        for _ in range(32):
+            if not d:
+                break
+            jobs += [(posixpath.join(d, ".claude", n), d) for n in names]
+            up = posixpath.dirname(d)
+            if up == d:
+                break
+            d = up
+        out = set()
+        parsed = {}
+        for f, root in jobs:
+            if f not in parsed:
+                text = vc_settings.read_text(f)
+                obj = vc_settings.parse_lenient(text) if text else None
+                parsed[f] = _hook_commands(obj) if obj is not None else []
+            for command in parsed[f]:
+                for tok in self._command_tokens(command):
+                    p = self._script_path(tok, root)
+                    if p:
+                        out.add(_cf(p, self.casefold))
+        self._scripts = out
+        return out
+
+    @staticmethod
+    def _command_tokens(text, depth=0):
+        """The words of a hook command line; operators are dropped with the word after a redirect."""
+        try:
+            lex = shlex.shlex(text, posix=True, punctuation_chars=True)
+            lex.whitespace_split = True
+            lex.commenters = ""
+            toks = list(lex)
+        except ValueError:
+            toks = text.split()
+        out = []
+        skip = False
+        for t in toks:
+            if t and all(c in _OPERATORS for c in t):
+                skip = ">" in t or "<" in t
+                continue
+            if skip:
+                skip = False
+                continue
+            if depth < 2 and any(c.isspace() for c in t):
+                out.extend(PathRules._command_tokens(t, depth + 1))      # `sh -c 'python3 x.py'`
+            else:
+                out.append(t)
+        return out
+
+    def _script_path(self, tok, root):
+        """The realpath a command word stands for, or None: a flag, a variable or glob that cannot be resolved,
+        or a word that is neither a path nor a script name."""
+        if not tok or tok.startswith("-") or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok):
+            return None
+        t = tok
+        if root:
+            t = _PROJECT_VAR.sub(lambda m: root, t)
+        t = _HOME_VAR.sub(lambda m: self.home, t)
+        if t == "~" or t.startswith("~/"):
+            t = self.home + t[1:]
+        if _UNRESOLVED.search(t) or t.startswith("~"):
+            return None
+        if "/" not in t and not t.lower().endswith(_SCRIPT_EXT):
+            return None
+        if not t.startswith("/"):
+            if not root:
+                return None
+            t = posixpath.join(root, t)
+        real = self._real(posixpath.normpath(t))
+        return None if os.path.isdir(real) else real                    # `.` and `./` name no script
+
+    def exec_code(self, path):
+        """Row 39f: `path` is code or config that Claude Code runs outside the sandbox: ~/.claude.json, a
+        `.mcp.json`, anything under ~/.claude/plugins or a `.claude/hooks` dir, or a script a settings `hooks`
+        or `statusLine` entry names. Exempt: the version-control plugin's own root (UD3 asks for it),
+        ~/.claude/projects, ~/.claude/jobs and ~/.claude/plans."""
+        cands = [path] + sorted(self.lexical.get(path, ()))
+        if any(self._under_plugin_root(c) for c in cands):
+            return False
+        lay = self._exec_layout()
+        scripts = None
+        for cand in cands:
+            low = _cf(cand, self.casefold)
+            if any(low == d or low.startswith(d + "/") for d in lay["exempt"]):
+                continue
+            if posixpath.basename(low) == ".mcp.json" or low in lay["files"]:
+                return True
+            if any(low == d or low.startswith(d + "/") for d in lay["dirs"]) or "/.claude/hooks/" in low + "/":
+                return True
+            if scripts is None:
+                scripts = self._exec_script_set()
+            if low in scripts:
+                return True
+        return False
+
     # -- verdicts
     def write_findings(self, path, kind="write", repo=None):
         out = []
@@ -367,6 +523,8 @@ class PathRules(object):
                 inside = st.inside_work_tree(self.plugin_root)
             if inside:
                 out.append(("ask", "39", "the installed version-control plugin"))
+        if kind == "write" and self.exec_code(path):
+            out.append(("ask", "39f", EXEC_CODE_WHAT))
         return out
 
     def content_findings(self, path, text):
@@ -380,3 +538,33 @@ class PathRules(object):
             if _DISABLE_RE.search(plain) or _PLUGIN_OFF_RE.search(plain):
                 out.append(("deny", "39", "a settings change that switches the guard off"))
         return out
+
+
+def _hook_commands(obj):
+    """Every command string, and its `args`, in the `hooks` and `statusLine` values of a settings object."""
+    out = []
+
+    def walk(node, depth):
+        if depth > 8:
+            return
+        if isinstance(node, dict):
+            c = node.get("command")
+            if isinstance(c, str):
+                out.append(c)
+                a = node.get("args")
+                if isinstance(a, list):
+                    out.extend(x for x in a if isinstance(x, str))
+            for v in node.values():
+                if isinstance(v, (dict, list)):
+                    walk(v, depth + 1)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v, depth + 1)
+
+    walk(obj.get("hooks"), 0)
+    sl = obj.get("statusLine")
+    if isinstance(sl, str):
+        out.append(sl)
+    else:
+        walk(sl, 0)
+    return out

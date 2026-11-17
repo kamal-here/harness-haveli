@@ -77,7 +77,7 @@ def _nothing_to_do(ev):
         return False
     if _sandbox_off(ti):
         return False
-    return not vc_fast.looks_risky(cmd)
+    return not vc_fast.looks_risky(cmd, tool == "PowerShell")
 
 
 def _notify_disabled(hookio, data, session):
@@ -122,7 +122,7 @@ def guard(hookio):
     cwd = ev.get("cwd") if isinstance(ev.get("cwd"), str) else os.getcwd()
     in_git = "/.git" in cwd.replace("\\", "/") + "/"
     sandbox_off = _sandbox_off(ti)
-    if not in_git and not sandbox_off and not vc_fast.looks_risky(cmd):
+    if not in_git and not sandbox_off and not vc_fast.looks_risky(cmd, tool == "PowerShell"):
         return
     import vc_engine
     d = vc_engine.decide_command(cmd, cwd, tool=tool, settings={"data_dir": data, "sandbox_off": sandbox_off})
