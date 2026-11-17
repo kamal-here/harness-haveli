@@ -119,5 +119,31 @@ class F3InPlace(Base):
             self.none(cmd)
 
 
+# ================================================================= F4
+class F4PowerShell(Base):
+    def test_REV3B_F4_fast_path_does_not_skip_clc(self):
+        self.ask39f("clc scripts/guard.py", tool="PowerShell")
+
+
+class F3F4Hooks(Base):
+    """Through the real vc_guard.py: the fast path used to drop these before the engine saw them."""
+
+    def verdict(self, script, tool, ti):
+        rc, out, err = run_hook(script, {"tool_name": tool, "tool_input": ti, "cwd": self.root}, data=self.data,
+                                cwd=self.root, env_extra={"HOME": self.home})
+        self.assertEqual(rc, 0, err)
+        if not out:
+            return "none", ""
+        o = json.loads(out)["hookSpecificOutput"]
+        return o["permissionDecision"], o["permissionDecisionReason"]
+
+    def test_REV3B_F3_F4_vc_guard_asks(self):
+        for tool, cmd in (("Bash", "gawk -i inplace NR==1 scripts/guard.py"), ("Bash", "ruby -i -n prog.rb scripts/guard.py"),
+                          ("PowerShell", "clc scripts/guard.py")):
+            v, reason = self.verdict("vc_guard.py", tool, {"command": cmd})
+            self.assertEqual(v, "ask", cmd)
+            self.assertIn("R39f", reason)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -32,7 +32,7 @@ sponge profile bashrc bash_profile bash_login bash_logout zshrc zshenv zprofile 
 claude_env_file mcp ed ex vi vim nvim nano emacs pico micro yq link
 """.split())
 # PowerShell tool only: the words of its write, copy, move and remove cmdlets and their aliases
-_PS_WORDS = frozenset("""content file item object process sc ac ni cpi mi rni ren copy move del erase rd ri saps start tee
+_PS_WORDS = frozenset("""content file item object process sc ac clc ni cpi mi rni ren copy move del erase rd ri saps start tee
 """.split())
 _INTERP_PREFIX = ("python", "pypy", "node", "deno", "bun", "ruby", "php", "awk", "gawk", "mawk", "nawk", "lua", "tclsh")
 _HIDING = frozenset("`$\\{}[]?*")
