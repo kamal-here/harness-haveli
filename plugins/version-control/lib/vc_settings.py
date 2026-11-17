@@ -6,7 +6,9 @@ Purpose: the sandbox (`sandbox.enabled`, `allowUnsandboxedCommands: false`, `fai
 and after the edit and says whether the result weakens it.
 
 Contract:
-  parse(text) -> object | None                  strict JSON; None when it is not an object
+  parse(text) -> object | None                  JSON as Python reads it (NaN and Infinity pass); None when it is not
+                                                an object
+  parse_strict(text) -> object | None           JSON as Claude Code reads it: also None for NaN, Infinity, -Infinity
   parse_lenient(text) -> object | None          also accepts // and /* */ comments and trailing commas
   read_text(path) -> str | None                 file text, None when missing, unreadable or over MAX_BYTES
   has_sandbox_key(path) -> bool                 the file holds a `sandbox` key; True when it cannot be read
@@ -31,7 +33,7 @@ import os
 import posixpath
 import re
 
-__all__ = ["parse", "parse_lenient", "read_text", "has_sandbox_key", "apply_edit", "Ctx", "assess", "covers_runner",
+__all__ = ["parse", "parse_strict", "parse_lenient", "read_text", "has_sandbox_key", "apply_edit", "Ctx", "assess", "covers_runner",
            "MAX_BYTES"]
 
 MAX_BYTES = 8 * 1024 * 1024        # the hook input cap: a file the guard cannot read is never compared
@@ -61,6 +63,20 @@ _QUOTE_TABLE = {ord(k): v for k, v in _QUOTES.items()}
 def parse(text):
     try:
         obj = json.loads(text)
+    except (ValueError, TypeError, RecursionError):
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def _no_constant(name):
+    raise ValueError(name)
+
+
+def parse_strict(text):
+    """SQ-1: Claude Code reads settings files with JSON.parse, which rejects the NaN, Infinity and -Infinity that
+    json.loads accepts, and skips a file it cannot parse."""
+    try:
+        obj = json.loads(text, parse_constant=_no_constant)
     except (ValueError, TypeError, RecursionError):
         return None
     return obj if isinstance(obj, dict) else None

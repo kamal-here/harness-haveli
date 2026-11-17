@@ -145,5 +145,30 @@ class F3F4Hooks(Base):
             self.assertIn("R39f", reason)
 
 
+# ================================================================= F5
+class F5StrictJson(Base):
+    def variants(self, text):
+        return [(c, text.replace('"permissions": {', '"x": %s, "permissions": {' % c, 1)) for c in ("NaN", "Infinity", "-Infinity")]
+
+    def test_REV3B_F5_nan_or_infinity_in_a_file_with_a_sandbox_is_deny(self):
+        self.put(LOCAL, self.base())
+        with open(self.path(LOCAL)) as fh:
+            text = fh.read()
+        for name, res in self.variants(text):
+            self.chk(self.write(res), "deny", "39a")
+        self.chk(self.file("Edit", LOCAL, old_string='"Read"', new_string='"Read"], "n": [NaN'), "deny", "39a")
+
+    def test_REV3B_F5_nan_in_a_file_without_a_sandbox_asks(self):
+        self.put(SHARED, {"permissions": {"allow": ["Read"]}, "model": "sonnet"})
+        with open(self.path(SHARED)) as fh:
+            text = fh.read()
+        for name, res in self.variants(text):
+            self.chk(self.write(res, SHARED), "ask", "39a")
+
+    def test_still_none_for_numbers_and_strings_that_name_nan(self):
+        self.put(LOCAL, self.base())
+        self.chk(self.write(json.dumps(dict(self.base(), x=1e300, y="NaN Infinity"), indent=2)), "none")
+
+
 if __name__ == "__main__":
     unittest.main()
