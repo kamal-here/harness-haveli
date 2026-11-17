@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh",
+            "command": "/bin/sh",
             "timeout": 10,
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",

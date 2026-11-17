@@ -99,8 +99,7 @@ class Variants(unittest.TestCase):
     def test_hook_command_forms(self):
         R = "${CLAUDE_PLUGIN_ROOT}/"
         ok = [
-            {"command": "sh " + R + "bin/pyrun " + R + "hooks/fixture_hook.py"},
-            {"command": "python3 " + R + "hooks/fixture_hook.py"},
+            {"command": "/bin/sh " + R + "bin/pyrun " + R + "hooks/fixture_hook.py"},
             {"command": R + "hooks/fixture_hook.py"},
         ]
         for h in ok:
@@ -108,7 +107,9 @@ class Variants(unittest.TestCase):
                 h.update(type="command", timeout=10, onFailure="block")
                 self.write("hooks/hooks.json", json.dumps({"hooks": {"Stop": [{"hooks": [h]}]}}))
                 self.assertEqual(self.codes(), [])
-        for cmd in ("bash hooks/fixture_hook.py", "sh bin/pyrun hooks/x.py", "pyrun " + R + "hooks/x.py"):
+        for cmd in ("bash hooks/fixture_hook.py", "sh bin/pyrun hooks/x.py", "pyrun " + R + "hooks/x.py",
+                    # audit R1: a bare sh or python3 is found on PATH and can be planted
+                    "sh " + R + "bin/pyrun " + R + "hooks/x.py", "python3 " + R + "hooks/x.py"):
             with self.subTest(cmd):
                 h = {"type": "command", "command": cmd, "timeout": 10, "onFailure": "block"}
                 self.write("hooks/hooks.json", json.dumps({"hooks": {"Stop": [{"hooks": [h]}]}}))

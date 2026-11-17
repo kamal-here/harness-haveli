@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh",
+            "command": "/bin/sh",
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
               "--strict",
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh",
+            "command": "/bin/sh",
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
               "--strict",

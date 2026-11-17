@@ -43,7 +43,7 @@ class HookTests(unittest.TestCase):
                     self.assertEqual(hk["timeout"], 5 if event == "UserPromptSubmit" else 10)
                     if event == "UserPromptSubmit":
                         self.assertEqual(hk["onFailure"], "block")
-                    self.assertEqual(hk["command"], "sh")
+                    self.assertEqual(hk["command"], "/bin/sh")
                     self.assertTrue(hk["args"][0].endswith("bin/pyrun"))
 
     def test_session_start(self):
