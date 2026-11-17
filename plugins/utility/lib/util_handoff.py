@@ -36,9 +36,13 @@ def _read_body(src):
         return fh.read()
 
 
-def check(body):
-    """Return a list of refusal messages (never secret values)."""
+def check(body, title=None):
+    """Return a list of refusal messages (never secret values). The title is scanned too: it goes into the front
+    matter and, slugified, into the file name."""
     problems = []
+    for f in secretscan.scan_text(title or ""):
+        if f.confidence == "high":
+            problems.append("title: high-confidence secret (%s); remove it from the title" % f.rule_id)
     for f in secretscan.scan_text(body):
         if f.confidence == "high":
             problems.append("line %d: high-confidence secret (%s); remove it and use a pointer" % (f.line, f.rule_id))
@@ -57,7 +61,7 @@ def cmd_write(args):
     except (OSError, UnicodeDecodeError) as exc:
         print("util-handoff: cannot read input: %s" % exc, file=sys.stderr)
         return 2
-    problems = check(body)
+    problems = check(body, args.title)
     if problems:
         print("util-handoff: refused", file=sys.stderr)
         for p in problems:
