@@ -97,7 +97,7 @@ class Hooks(ScaffoldBase):
         self.assertTrue(any(p.endswith("tests/test_hook_my_hook.py") for p in created))
         data = json.loads(self.read("hooks/hooks.json"))
         handler = data["hooks"]["Stop"][0]["hooks"][0]
-        self.assertEqual(handler["command"], "sh")
+        self.assertEqual(handler["command"], "/bin/sh")
         self.assertIn("timeout", handler)
         self.assertNotIn("onFailure", handler)
         self.assertEqual(self.errors(), [])

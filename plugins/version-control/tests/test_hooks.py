@@ -159,7 +159,7 @@ class HookEndToEnd(unittest.TestCase):
         self.assertTrue(by_matcher["Bash|Monitor|PowerShell"]["args"][-3].endswith("hooks/vc_guard.py"))
         self.assertTrue(by_matcher[file_matcher]["args"][-3].endswith("hooks/file_guard.py"))
         for h in by_matcher.values():
-            self.assertEqual(h["command"], "sh")
+            self.assertEqual(h["command"], "/bin/sh")
             self.assertTrue(h["args"][0].startswith("${CLAUDE_PLUGIN_ROOT}/bin/pyrun"))
             self.assertEqual((h["onFailure"], h["timeout"], h["type"]), ("block", 10, "command"))
         with open(os.path.join(PLUGIN, "data", "guards.json")) as fh:

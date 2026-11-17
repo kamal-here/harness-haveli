@@ -86,7 +86,7 @@ def _hooks_json(plugin_dir, event, module, guard, created):
         created.append(path)
     handler = {
         "type": "command",
-        "command": "sh",
+        "command": "/bin/sh",
         "args": ["${CLAUDE_PLUGIN_ROOT}/bin/pyrun", "${CLAUDE_PLUGIN_ROOT}/hooks/%s.py" % module],
         "timeout": 10,
     }
