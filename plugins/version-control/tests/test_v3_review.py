@@ -4,8 +4,9 @@ Row 39e (ask): an Edit, Write, NotebookEdit or Bash write to a Claude settings f
 `hooks`, `statusLine`, `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`, `otelHeadersHelper`,
 `mcpServers`, `enabledMcpjsonServers`, `enableAllProjectMcpServers`, `extraKnownMarketplaces`,
 `enabledPlugins` (enabling a plugin) or `env`.
-Row 39a, invalid JSON: a result that is not valid JSON (after the JSONC allowance) is denied when the
-old file holds a `sandbox` key, because Claude Code skips a settings file it cannot parse; otherwise ask.
+Row 39a, invalid JSON: a result that is not valid JSON is denied when the old file holds a `sandbox` key,
+because Claude Code skips a settings file it cannot parse; otherwise ask. (V3b, SQ-1: JSONC is not valid
+either; the JSONC allowance of this review is gone.)
 Each `test_REV3_*` test fails on 691eb74 unless its name ends in `_still_*` (a guard against a false
 deny). Fixtures live in temp dirs; no real settings file is read or written."""
 import json
@@ -395,12 +396,13 @@ class R39aInvalid(SettingsBase):
         self.chk(self.write("{]", SHARED), "ask", "39a")
         self.chk(self.write("{]", ".claude/settings.dev.json"), "ask", "39a")
 
-    def test_R39a_invalid_jsonc_result_stays_ask(self):
-        # decision: JSONC counts as valid; see the review's spec question on strict JSON
+    def test_R39a_jsonc_result_with_a_sandbox_is_deny(self):
+        # SQ-1, decided 2026-11-16 (it was ask): settings files are strict JSON, and a comment or a trailing
+        # comma makes Claude Code skip the whole file, the sandbox with it. See test_v3b.SQ1.
         self.put(LOCAL, self.base())
         with open(self.path(LOCAL)) as fh:
             text = fh.read()
-        self.chk(self.write("// note\n" + text), "ask", "39a")
+        self.chk(self.write("// note\n" + text), "deny", "39a")
 
 
 if __name__ == "__main__":

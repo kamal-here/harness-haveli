@@ -2142,7 +2142,13 @@ class Engine(object):
         for level, what, k in vc_settings.assess(old_obj or {}, new_obj, self.settings_ctx(kind, base)):
             self.add(level, rows.get(k, "39a"), what)
         if vc_settings.parse(new_text) is None:
-            self.ask("39a", "a settings file edit whose result is not valid JSON")
+            # SQ-1: the result parses only as JSONC (a comment, a trailing comma). Claude Code reads settings
+            # files as strict JSON and skips a file it cannot parse, so a file that holds the sandbox loses it
+            if holds_sandbox:
+                self.deny("39a", "a settings file edit whose result is not strict JSON (a comment or trailing comma) "
+                                 "makes Claude Code skip the file and its sandbox")
+            else:
+                self.ask("39a", "a settings file edit whose result is not valid JSON")
 
     # ------------------------------------------------------------ result
     def result(self):
