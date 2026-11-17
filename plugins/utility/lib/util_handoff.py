@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import relaunch_pending as rp  # noqa: E402
 import sm_common  # noqa: E402
 import state_core as sc  # noqa: E402
-from _vendor import brieflint, secretscan, workdir  # noqa: E402
+from _vendor import brieflint, safefs, secretscan, workdir  # noqa: E402
 
 
 def _ctx(create):
@@ -36,9 +36,13 @@ def _read_body(src):
         return fh.read()
 
 
-def check(body):
-    """Return a list of refusal messages (never secret values)."""
+def check(body, title=None):
+    """Return a list of refusal messages (never secret values). The title is scanned too: it goes into the front
+    matter and, slugified, into the file name."""
     problems = []
+    for f in secretscan.scan_text(title or ""):
+        if f.confidence == "high":
+            problems.append("title: high-confidence secret (%s); remove it from the title" % f.rule_id)
     for f in secretscan.scan_text(body):
         if f.confidence == "high":
             problems.append("line %d: high-confidence secret (%s); remove it and use a pointer" % (f.line, f.rule_id))
@@ -57,7 +61,7 @@ def cmd_write(args):
     except (OSError, UnicodeDecodeError) as exc:
         print("util-handoff: cannot read input: %s" % exc, file=sys.stderr)
         return 2
-    problems = check(body)
+    problems = check(body, args.title)
     if problems:
         print("util-handoff: refused", file=sys.stderr)
         for p in problems:
@@ -65,7 +69,11 @@ def cmd_write(args):
         return 2
     now = datetime.datetime.utcnow()
     d = workdir.path(root, work, "handoffs")
-    os.makedirs(d, exist_ok=True)
+    try:
+        safefs.make_dirs(root, d)
+    except safefs.SafeFsError as exc:
+        print("util-handoff: refused: %s" % exc, file=sys.stderr)
+        return 2
     base = "%s-%s" % (now.strftime("%Y%m%dT%H%M%SZ"), sc._slugify(args.title))
     path, n = os.path.join(d, base + ".md"), 1
     while os.path.exists(path):
@@ -73,8 +81,11 @@ def cmd_write(args):
         path = os.path.join(d, "%s-%d.md" % (base, n))
     front = "---\ntitle: %s\ncreated: %s\nsession: %s\n---\n" % (
         args.title.replace("\n", " "), now.strftime("%Y-%m-%dT%H:%M:%SZ"), sid or "")
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(front + body.lstrip("\n") + ("" if body.endswith("\n") else "\n"))
+    try:
+        safefs.write_text_atomic(root, path, front + body.lstrip("\n") + ("" if body.endswith("\n") else "\n"))
+    except safefs.SafeFsError as exc:
+        print("util-handoff: refused: %s" % exc, file=sys.stderr)
+        return 2
     print(path)
     return 0
 

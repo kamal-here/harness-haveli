@@ -4,7 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from _vendor import hookio  # noqa: E402
+from _vendor import hookio, safefs  # noqa: E402
 import state_core as sc  # noqa: E402
 import state_hooks as sh  # noqa: E402
 
@@ -35,8 +35,11 @@ def run():
     if ctx:
         root, work = ctx
         try:
-            with open(os.path.join(root, "WORKDIR", ".config.json"), encoding="utf-8") as fh:
-                enabled = json.load(fh).get("state_nudge", True) is not False
+            cfg = safefs.read_text(root, os.path.join(root, "WORKDIR", ".config.json"), 65536)
+            enabled = json.loads(cfg).get("state_nudge", True) is not False
+        except safefs.SafeFsError as exc:
+            safefs.warn("read WORKDIR/.config.json", exc)
+            enabled = True
         except (OSError, ValueError, AttributeError):
             enabled = True
         if enabled:

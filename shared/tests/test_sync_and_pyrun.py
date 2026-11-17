@@ -93,7 +93,7 @@ class PyrunTests(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), "True")
 
     def test_no_python_exits_zero_or_127(self):
-        env = {"PATH": "/nonexistent"}
+        env = {"PATH": "/nonexistent", "PYRUN_SYSTEM_DIRS": "/nonexistent"}  # pyrun tries /usr/bin and /bin first
         r = subprocess.run(["/bin/sh", PYRUN, "-c", "1"], capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0)
         self.assertEqual(len(r.stderr.strip().splitlines()), 1)

@@ -10,14 +10,17 @@ Contract:
   peek_pending(root, work) -> path|None  returns it, leaves it
   section(root, work, event) -> str|None SessionStart section, <= 200 chars; only on
                                          source startup or clear; consumes the pointer
+The pointer is untrusted (a sandboxed process can write it): all file access goes through safefs, a refused read
+is treated as no pointer, and the path is shown on one line with control characters replaced.
 """
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _vendor import workdir  # noqa: E402
+from _vendor import safefs, workdir  # noqa: E402
 
 MAX_CHARS = 200
 
@@ -27,17 +30,16 @@ def pending_file(root, work):
 
 
 def set_pending(root, work, path):
-    p = pending_file(root, work)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8") as fh:
-        fh.write(os.path.abspath(path) + "\n")
+    safefs.write_text_atomic(root, pending_file(root, work), os.path.abspath(path) + "\n")
 
 
 def peek_pending(root, work):
     try:
-        with open(pending_file(root, work), encoding="utf-8") as fh:
-            v = fh.read().strip()
+        v = safefs.read_text(root, pending_file(root, work), 4096).strip()
     except OSError:
+        return None
+    except safefs.SafeFsError as exc:
+        safefs.warn("read the handoff pointer", exc)
         return None
     return v or None
 
@@ -45,9 +47,9 @@ def peek_pending(root, work):
 def take_pending(root, work):
     v = peek_pending(root, work)
     try:
-        os.remove(pending_file(root, work))
-    except OSError:
-        pass
+        safefs.remove_file(root, pending_file(root, work))
+    except (OSError, safefs.SafeFsError) as exc:
+        safefs.warn("remove the handoff pointer", exc)
     return v
 
 
@@ -65,4 +67,5 @@ def section(root, work, event):
             shown = rel
     except ValueError:
         pass
+    shown = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", shown).strip()
     return ("Handoff waiting: read %s first" % shown)[:MAX_CHARS]

@@ -49,7 +49,7 @@ class ArgvTests(unittest.TestCase):
 
     def test_fresh_argv_never_inlines_handoff(self):
         out = ra.fresh_argv("my name", "/w/handoffs/h.md")
-        self.assertEqual(out, ["-n", "my name", "Read the handoff at /w/handoffs/h.md first, then continue."])
+        self.assertEqual(out, ["-n", "my name", "--", "Read the handoff at /w/handoffs/h.md first, then continue."])
 
     def test_split_node_wrapper(self):
         self.assertEqual(ra.split_original("node /x/claude/cli.js --verbose"), ["--verbose"])
@@ -162,7 +162,7 @@ class ArmTests(unittest.TestCase):
 def write_arm(root, sid="s1", legacy_data=None, **over):
     rec = {"mode": "refresh", "session_id": sid, "runner": "wrapper", "claude_pid": FAKE_PID,
            "pid_start": "Sun Nov 15 10:00:00 2026", "launcher_pid": FAKE_LAUNCHER, "job_id": None,
-           "argv": ["--model", "opus", "old prompt"], "handoff": "/w/h.md", "name": "nm", "force": False,
+           "argv": ["--model", "opus", "old prompt"], "handoff": None, "name": "nm", "force": False,
            "dirty": False, "cwd": "/tmp", "created": time.time(), "expires": time.time() + 600}
     rec.update(over)
     path = ur.legacy_arm_path(legacy_data, sid) if legacy_data else ur.arm_path(root, sid)
@@ -172,6 +172,30 @@ def write_arm(root, sid="s1", legacy_data=None, **over):
     return rec
 
 
+START = "Sun Nov 15 10:00:00 2026"
+
+
+def trusted_environ(state, **extra):
+    """The Stop hook's environment under the claude-session wrapper: CLAUDE_* from the test run removed."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
+    env.update(CLAUDE_UTILITY_WRAPPER="1", CLAUDE_UTILITY_LAUNCHER_PID=str(FAKE_LAUNCHER), XDG_STATE_HOME=state)
+    env.update(extra)
+    return env
+
+
+def patch_trusted_process(test, alive=None):
+    """Probes that describe a real tree: claude (FAKE_PID) is the hook's ancestor, its parent is the launcher."""
+    alive = alive if alive is not None else {FAKE_PID: True, FAKE_LAUNCHER: True}
+    for p in (mock.patch.object(ur, "_find_claude_ancestor", return_value=FAKE_PID),
+              mock.patch.object(ur, "_alive", side_effect=lambda p: alive.get(int(p), False)),
+              mock.patch.object(ur, "_comm", return_value="claude"),
+              mock.patch.object(ur, "_start_time", return_value=START),
+              mock.patch.object(ur, "_ppid", return_value=FAKE_LAUNCHER)):
+        p.start()
+        test.addCleanup(p.stop)
+    return alive
+
+
 class StopHandlerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -179,6 +203,10 @@ class StopHandlerTests(unittest.TestCase):
         os.makedirs(os.path.join(self.root, "WORKDIR"))
         self.data = os.path.join(self.tmp.name, "data")
         self.spawned = []
+        env = mock.patch.dict(os.environ, trusted_environ(os.path.join(self.tmp.name, "state")), clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        patch_trusted_process(self)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -203,6 +231,7 @@ class StopHandlerTests(unittest.TestCase):
         self.assertIn("exec", argv)
         self.assertEqual(argv[argv.index("--session") + 1], "s1")
         self.assertEqual(argv[argv.index("--transcript") + 1], "/t/x.jsonl")
+        self.assertEqual(argv[argv.index("--claude-pid") + 1], str(FAKE_PID))
         self.assertTrue(log.endswith(os.path.join("relaunch", "log")))
 
     def test_risk_blocks_and_keeps_arm(self):
@@ -243,12 +272,17 @@ class StopHandlerTests(unittest.TestCase):
         self.assertTrue(o["reason"].startswith("Restart paused:"))
         rec = os.path.join(self.tmp.name, "spawned.txt")
         ev["background_tasks"] = []
+        # a real subprocess under the test runner is not started by a claude-session launcher: nothing is spawned,
+        # and the log says why (the verified-spawn path is covered in-process by test_spawns_executor)
         rc, out, _ = run_hook("relaunch_stop.py", ev, self.data, env_extra={"UTIL_RELAUNCH_NOSPAWN": rec})
         self.assertEqual(out, "")
-        self.assertIn("exec", json.loads(open(rec).readline()))
+        self.assertFalse(os.path.exists(rec))
+        self.assertIn("noop", open(ur.log_path(self.data)).read())
 
     def test_real_spawn_is_detached(self):
-        write_arm(self.root, claude_pid=None, runner="none")  # executor will log a noop and exit
+        for k in ("CLAUDE_UTILITY_WRAPPER", "CLAUDE_UTILITY_LAUNCHER_PID"):
+            os.environ.pop(k, None)  # the child inherits this: no wrapper, so the executor logs a noop and exits
+        write_arm(self.root, claude_pid=None, runner="none")
         ur.spawn_detached([sys.executable, "-I", os.path.join(PLUGIN, "lib", "util_relaunch.py"), "exec",
                            "--data", self.data, "--session", "s1", "--root", self.root], ur.log_path(self.data))
         for _ in range(60):
@@ -267,6 +301,8 @@ class StopHandlerTests(unittest.TestCase):
 
     def test_executor_reads_and_removes_old_arm_file(self):
         write_arm(self.root, legacy_data=self.data, claude_pid=None, runner="none")
+        for k in ("CLAUDE_UTILITY_WRAPPER", "CLAUDE_UTILITY_LAUNCHER_PID"):
+            os.environ.pop(k, None)  # no wrapper and no background job: nothing to restart
         out = ur.run_exec(self.data, "s1", sleep=lambda s: None, root=self.root)
         self.assertTrue(out.startswith("noop"), out)
         self.assertIsNone(ur.load_arm(self.root, "s1", self.data))
@@ -280,16 +316,17 @@ class StopHandlerTests(unittest.TestCase):
         os.makedirs(gd)
         with open(os.path.join(gd, "commondir"), "w") as fh:
             fh.write("../..\n")
+        with open(os.path.join(gd, "gitdir"), "w") as fh:  # the back-link git writes; find_root requires it
+            fh.write(os.path.join(wt, ".git") + "\n")
         with open(os.path.join(wt, ".git"), "w") as fh:
             fh.write("gitdir: %s\n" % gd)
         write_arm(os.path.realpath(main))
         ev = {"hook_event_name": "Stop", "session_id": "s1", "stop_hook_active": False,
               "background_tasks": [], "session_crons": [], "cwd": os.path.join(wt, "sub")}
-        rec = os.path.join(self.tmp.name, "spawned.txt")
-        rc, out, _ = run_hook("relaunch_stop.py", ev, self.data, env_extra={"UTIL_RELAUNCH_NOSPAWN": rec})
-        self.assertEqual(rc, 0)
-        argv = json.loads(open(rec).readline())
+        self.assertIsNone(ur.handle_stop(ev, self.data, spawn=self.spawn))
+        argv = self.spawned[0][0]
         self.assertEqual(argv[argv.index("--root") + 1], os.path.realpath(main))
+        self.assertEqual(argv[argv.index("--cwd") + 1], os.path.join(wt, "sub"))
 
 
 class SandboxArmTests(unittest.TestCase):
@@ -342,6 +379,8 @@ class SandboxArmTests(unittest.TestCase):
         os.makedirs(gd)
         with open(os.path.join(gd, "commondir"), "w") as fh:
             fh.write("../..\n")
+        with open(os.path.join(gd, "gitdir"), "w") as fh:  # the back-link git writes; find_root requires it
+            fh.write(os.path.join(wt, ".git") + "\n")
         with open(os.path.join(wt, ".git"), "w") as fh:
             fh.write("gitdir: %s\n" % gd)
         rc, out, err = run_cli(["arm", "--mode", "refresh"], self.env, os.path.join(wt, "sub"))
@@ -391,30 +430,46 @@ class ExecutorTests(unittest.TestCase):
         self.root = os.path.join(self.tmp.name, "proj")
         os.makedirs(os.path.join(self.root, "WORKDIR"))
         self.state = os.path.join(self.tmp.name, "state")
-        self.env = mock.patch.dict(os.environ, {"XDG_STATE_HOME": self.state})
+        self.env = mock.patch.dict(os.environ, trusted_environ(self.state), clear=True)
         self.env.start()
+        # what the claude-session launcher recorded (outside the project): the only source of the refresh argv
+        sd = os.path.join(self.state, "claude-utility", "relaunch")
+        os.makedirs(sd)
+        with open(os.path.join(sd, "%d.orig" % FAKE_LAUNCHER), "wb") as fh:
+            fh.write(b"--model\0opus\0old prompt\0")
+        os.makedirs(os.path.join(self.root, "WORKDIR", "2026-01-01-w", "handoffs"))
+        self.handoff = os.path.join(os.path.realpath(self.root), "WORKDIR", "2026-01-01-w", "handoffs", "h.md")
+        with open(self.handoff, "w") as fh:  # the seed names the canonical (symlink-resolved) path
+            fh.write("handoff\n")
         self.killed = []
-        self.alive = {FAKE_PID: True, FAKE_LAUNCHER: True}
 
         def kill(pid):
             self.killed.append(pid)
             self.alive[pid] = False
 
-        self.patches = [
-            mock.patch.object(ur, "_alive", side_effect=lambda p: self.alive.get(int(p), False)),
-            mock.patch.object(ur, "_comm", return_value="claude"),
-            mock.patch.object(ur, "_start_time", return_value="Sun Nov 15 10:00:00 2026"),
-            mock.patch.object(ur, "_ppid", return_value=FAKE_LAUNCHER),
-            mock.patch.object(ur, "_kill_term", side_effect=kill),
-        ]
-        for p in self.patches:
+        self.alive = patch_trusted_process(self)
+        for p in (mock.patch.object(ur, "_kill_term", side_effect=kill),):
             p.start()
 
     def tearDown(self):
         mock.patch.stopall()
         self.tmp.cleanup()
 
+    def no_wrapper(self, **extra):
+        env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_UTILITY_WRAPPER", "CLAUDE_UTILITY_LAUNCHER_PID")}
+        env.update(extra)
+        return mock.patch.dict(os.environ, env, clear=True)
+
+    def job_env(self):
+        job = os.path.join(self.tmp.name, "jobs", "job42")
+        os.makedirs(job, exist_ok=True)
+        with open(os.path.join(job, "state.json"), "w") as fh:
+            json.dump({"sessionId": "s1"}, fh)
+        return self.no_wrapper(CLAUDE_JOB_DIR=job)
+
     def run_exec(self, **kw):
+        kw.setdefault("claude_pid", FAKE_PID)  # what the Stop hook found: the arm file's pids are ignored
+        kw.setdefault("pid_start", START)
         return ur.run_exec(self.data, "s1", sleep=lambda s: None, root=self.root, **kw)
 
     def req_file(self):
@@ -483,10 +538,10 @@ class ExecutorTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.state, "claude-utility", "relaunch", "plugin-root")))
 
     def test_wrapper_fresh(self):
-        write_arm(self.root, mode="fresh")
+        write_arm(self.root, mode="fresh", handoff=self.handoff)
         self.assertTrue(self.run_exec().startswith("ok"))
         self.assertEqual(json.load(open(self.req_file())),
-                         ["-n", "nm", "Read the handoff at /w/h.md first, then continue."])
+                         ["-n", "nm", "--", "Read the handoff at %s first, then continue." % self.handoff])
 
     def test_sigterm_ignored_removes_request(self):
         write_arm(self.root)
@@ -496,7 +551,8 @@ class ExecutorTests(unittest.TestCase):
 
     def test_no_wrapper_is_noop(self):
         write_arm(self.root, runner="none", launcher_pid=None)
-        self.assertTrue(self.run_exec().startswith("noop"))
+        with self.no_wrapper():
+            self.assertTrue(self.run_exec().startswith("noop"))
         self.assertEqual(self.killed, [])
 
     def test_never_uses_sigkill(self):
@@ -507,7 +563,8 @@ class ExecutorTests(unittest.TestCase):
     def test_background_refresh(self):
         write_arm(self.root, runner="background", launcher_pid=None, job_id="job42")
         calls = []
-        with mock.patch.object(ur, "_run", side_effect=lambda cmd, env=None, cwd=None: calls.append((cmd, env)) or (0, "")), \
+        with self.job_env(), \
+                mock.patch.object(ur, "_run", side_effect=lambda cmd, env=None, cwd=None: calls.append((cmd, env)) or (0, "")), \
                 mock.patch.object(ur, "_claude_bin", return_value="claude"):
             self.assertTrue(self.run_exec().startswith("ok"))
         self.assertEqual(calls[0][0], ["claude", "respawn", "job42"])
@@ -515,22 +572,23 @@ class ExecutorTests(unittest.TestCase):
 
     def test_background_fresh_stops_old_only_on_success(self):
         for rc, expect_stop in ((0, True), (1, False)):
-            write_arm(self.root, mode="fresh", runner="background", launcher_pid=None, job_id="job42")
+            write_arm(self.root, mode="fresh", runner="background", launcher_pid=None, job_id="job42",
+                      handoff=self.handoff)
             calls = []
 
             def fake(cmd, env=None, cwd=None, _rc=rc):
                 calls.append((cmd, env))
                 return (_rc if cmd[1] == "--bg" else 0), ""
 
-            with mock.patch.object(ur, "_run", side_effect=fake), \
+            with self.job_env(), \
+                    mock.patch.object(ur, "_run", side_effect=fake), \
                     mock.patch.object(ur, "_claude_bin", return_value="claude"), \
-                    mock.patch.dict(os.environ, {"CLAUDE_JOB_DIR": "/x", "CLAUDE_PID": "1",
-                                                 "CLAUDE_CODE_SESSION_ID": "s", "CLAUDECODE": "1"}):
+                    mock.patch.dict(os.environ, {"CLAUDE_PID": "1", "CLAUDE_CODE_SESSION_ID": "s", "CLAUDECODE": "1"}):
                 self.run_exec()
             bg = calls[0]
             self.assertEqual(bg[0][:4], ["claude", "--bg", "--name", "nm ↻"])
             self.assertEqual(bg[0][4], "--")
-            self.assertTrue(bg[0][5].startswith("Read the handoff at /w/h.md"))
+            self.assertTrue(bg[0][5].startswith("Read the handoff at %s" % self.handoff))
             for v in ("CLAUDE_JOB_DIR", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
                 self.assertNotIn(v, bg[1])
             self.assertEqual(any(c[0][1] == "stop" for c in calls), expect_stop)

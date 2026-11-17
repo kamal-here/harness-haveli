@@ -52,16 +52,22 @@ def main(argv=None):
         except sc.StateError as exc:
             print("util-state: %s" % exc, file=sys.stderr)
             return 2
-        sc.write_state(root, work)
+        if sc.write_state(root, work) is None:
+            print("note: STATE.md was not rendered (path refused, see stderr)")
         if note:
             print("note: " + note)
         print(ev["id"])
     elif args.cmd == "render":
-        print(sc.write_state(root, work))
+        path = sc.write_state(root, work)
+        if path is None:
+            print("util-state: STATE.md not written: the path is a link or leaves the project (see stderr)",
+                  file=sys.stderr)
+            return 2
+        print(path)
     elif args.cmd == "verify":
         t = time.time()
         checked, bad = sc.verify(root, work)
-        sc.write_state(root, work)
+        sc.write_state(root, work)  # None when refused; the reason is already on stderr
         print("verified %d sourced facts: %d stale (%.0f ms)" % (checked, bad, (time.time() - t) * 1000))
     elif args.cmd == "search":
         res = sc.search(root, work, args.terms)

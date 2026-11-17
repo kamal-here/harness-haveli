@@ -4,6 +4,18 @@
 # Before each claude call it records the exact argv (NUL separated) in <state>/<this pid>.orig so the executor
 # reads it instead of `ps`; the file is removed on exit.
 # Install with: util-relaunch install-wrapper --shell bash|zsh|fish
+#
+# Helper code (audit P2-7). After claude exits, relaunch_argv.py (run by pyrun) turns the request into shell words.
+# This runs in your terminal, outside any sandbox, so it must be code that a sandboxed process or a hostile repo
+# cannot have written: install-wrapper copies relaunch_argv.py and pyrun to <data>/claude-utility/ (next to the
+# launcher: ../share/claude-utility, else ${XDG_DATA_HOME:-~/.local/share}/claude-utility), and a helper whose real
+# path is inside the current project (the nearest ancestor of the current directory with .git or WORKDIR/) is
+# refused. With no helper outside the project, the launcher says so and does not relaunch.
+# The tools it calls itself (dirname, cat, mkdir, mv, stty, sh) come from /usr/bin and /bin first; claude itself
+# runs with your own PATH.
+user_path=$PATH
+safe_path=/usr/bin:/bin:$PATH
+PATH=$safe_path
 state="${XDG_STATE_HOME:-$HOME/.local/state}/claude-utility/relaunch"
 mkdir -p "$state" 2>/dev/null
 CLAUDE_UTILITY_WRAPPER=1
@@ -11,7 +23,7 @@ CLAUDE_UTILITY_LAUNCHER_PID=$$
 export CLAUDE_UTILITY_WRAPPER CLAUDE_UTILITY_LAUNCHER_PID
 
 orig="$state/$$.orig"
-cleanup() { command rm -f "$orig" "$orig.tmp"; }
+cleanup() { PATH=$safe_path; command rm -f "$orig" "$orig.tmp"; }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
@@ -23,24 +35,90 @@ for f in "$state"/*.orig; do
   kill -0 "$b" 2>/dev/null || command rm -f "$f"
 done
 record_argv() { printf '%s\0' "$@" > "$orig.tmp" 2>/dev/null && mv -f "$orig.tmp" "$orig" 2>/dev/null; }
+# the real claude, with the PATH the user started us with
+run_claude() { PATH=$user_path; command claude "$@"; run_rc=$?; PATH=$safe_path; return $run_rc; }
+
+# ---- helper lookup (builtins and system tools only)
+find_root() {
+  fr_d=$1
+  while :; do
+    if [ -e "$fr_d/.git" ] || [ -d "$fr_d/WORKDIR" ]; then printf '%s\n' "$fr_d"; return 0; fi
+    fr_p=${fr_d%/*}
+    [ -n "$fr_p" ] || fr_p=/
+    if [ "$fr_p" = "$fr_d" ]; then break; fi
+    fr_d=$fr_p
+  done
+  printf '%s\n' "$1"
+}
+real_file() {  # physical path of $1 after following symlinks (at most 10 levels)
+  rf_f=$1
+  rf_n=0
+  while [ -L "$rf_f" ] && [ "$rf_n" -lt 10 ]; do
+    rf_t=$(readlink "$rf_f" 2>/dev/null) || break
+    case "$rf_t" in /*) rf_f=$rf_t ;; *) rf_f=${rf_f%/*}/$rf_t ;; esac
+    rf_n=$((rf_n + 1))
+  done
+  rf_d=$(cd "${rf_f%/*}" 2>/dev/null && pwd -P) || return 1
+  printf '%s/%s\n' "$rf_d" "${rf_f##*/}"
+}
+inside() {  # $1 inside directory $2 (both physical)?
+  [ "$2" = / ] && return 0
+  case "$1/" in "$2"/*) return 0 ;; esac
+  return 1
+}
+helper_py=
+helper_run=
+refused=
+try_helper() {  # $1 = relaunch_argv.py, $2 = pyrun
+  [ -f "$1" ] && [ -f "$2" ] || return 1
+  th_a=$(real_file "$1") || return 1
+  th_b=$(real_file "$2") || return 1
+  if inside "$th_a" "$proj" || inside "$th_b" "$proj"; then refused=1; return 1; fi
+  helper_py=$1
+  helper_run=$2
+  return 0
+}
+select_helper() {
+  here=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)
+  proj=$(find_root "$(pwd -P 2>/dev/null)")
+  [ -n "$proj" ] || proj=/
+  share="${XDG_DATA_HOME:-$HOME/.local/share}/claude-utility"
+  try_helper "$here/../share/claude-utility/relaunch_argv.py" "$here/../share/claude-utility/pyrun" && return 0
+  try_helper "$share/relaunch_argv.py" "$share/pyrun" && return 0
+  if [ -n "${CLAUDE_UTILITY_ROOT:-}" ]; then
+    try_helper "$CLAUDE_UTILITY_ROOT/lib/relaunch_argv.py" "$CLAUDE_UTILITY_ROOT/bin/pyrun" && return 0
+  fi
+  try_helper "$here/../lib/relaunch_argv.py" "$here/../bin/pyrun" && return 0
+  if [ -f "$state/plugin-root" ]; then
+    sh_root=$(cat "$state/plugin-root")
+    try_helper "$sh_root/lib/relaunch_argv.py" "$sh_root/bin/pyrun" && return 0
+  fi
+  return 1
+}
 
 record_argv "$@"
-command claude "$@"
+run_claude "$@"
 rc=$?
 
-# where the helper scripts live: next to this file (plugin checkout), else the path the executor recorded
-here=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
-root="${CLAUDE_UTILITY_ROOT:-}"
-if [ -z "$root" ] && [ -f "$here/../lib/relaunch_argv.py" ]; then root="$here/.."; fi
-if [ -z "$root" ] && [ -f "$state/plugin-root" ]; then root=$(cat "$state/plugin-root"); fi
-
 n=0
+selected=
 while [ -f "$state/$$.argv" ] && [ "$n" -lt 3 ]; do
   n=$((n + 1))
   run="$state/$$.argv.run"
   mv "$state/$$.argv" "$run" 2>/dev/null || break
   stty sane 2>/dev/null
-  if [ -z "$root" ] || ! args=$(sh "$root/bin/pyrun" "$root/lib/relaunch_argv.py" "$run"); then
+  if [ -z "$selected" ]; then selected=1; select_helper; fi
+  if [ -z "$helper_py" ]; then
+    command rm -f "$run"
+    if [ -n "$refused" ]; then
+      why="the only relaunch helper is inside the current project, where a sandboxed process could have changed it"
+    else
+      why="no relaunch helper is installed"
+    fi
+    echo "claude-session: cannot read the relaunch request ($why); run util-relaunch install-wrapper to install one outside the project, or start claude yourself" >&2
+    break
+  fi
+  if ! args=$(sh "$helper_run" "$helper_py" "$run"); then
     command rm -f "$run"
     echo "claude-session: cannot read the relaunch request; start claude yourself" >&2
     break
@@ -48,7 +126,7 @@ while [ -f "$state/$$.argv" ] && [ "$n" -lt 3 ]; do
   command rm -f "$run"
   eval "set -- $args"
   record_argv "$@"
-  command claude "$@"
+  run_claude "$@"
   rc=$?
 done
 exit $rc

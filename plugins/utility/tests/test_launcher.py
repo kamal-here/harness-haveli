@@ -15,6 +15,21 @@ from _helpers import PLUGIN, clean_env  # noqa: E402
 LAUNCHER = os.path.join(PLUGIN, "bin", "claude-session")
 START, END = ur.BLOCK_START, ur.BLOCK_END
 
+
+def install_helper(home):
+    """What install-wrapper does: relaunch_argv.py and pyrun next to the launcher, outside any project (P2-7)."""
+    d = os.path.join(home, ".local", "share", "claude-utility")
+    os.makedirs(d)
+    shutil.copyfile(os.path.join(PLUGIN, "lib", "relaunch_argv.py"), os.path.join(d, "relaunch_argv.py"))
+    shutil.copyfile(os.path.join(PLUGIN, "bin", "pyrun"), os.path.join(d, "pyrun"))
+
+
+def make_project(parent):
+    """The directory the launcher runs in. It must not be the repo: a helper inside the project is refused."""
+    proj = os.path.join(parent, "proj")
+    os.makedirs(os.path.join(proj, ".git"))
+    return proj
+
 # fake claude: log argv (NUL separated) and stdin, optionally ask for a relaunch
 FAKE = r'''#!/bin/sh
 n=$(cat "$FAKE_DIR/count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_DIR/count"
@@ -46,7 +61,7 @@ sys.path.insert(0, sys.argv[0].rsplit("/", 1)[0])
 sys.path.insert(0, os.environ["UTIL_LIB"])
 import util_relaunch as ur, relaunch_argv as ra
 lp = int(sys.argv[1])
-argv = ur._original_argv(os.getpid(), lp)
+argv = ur._recorded_argv(lp)
 ur._write_json_atomic(os.path.join(ur.state_dir(), "%d.argv" % lp), ra.refresh_argv(argv, "sid-123"))
 """
 
@@ -69,6 +84,8 @@ class OrigArgvTests(unittest.TestCase):
         self.exec = os.path.join(self.fake, "exec.py")
         with open(self.exec, "w") as fh:
             fh.write(EXEC)
+        self.proj = make_project(d)
+        install_helper(d)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -77,7 +94,7 @@ class OrigArgvTests(unittest.TestCase):
         env = clean_env(PATH=os.path.join(self.fake, "bin") + os.pathsep + os.environ["PATH"],
                         FAKE_DIR=self.fake, HOME=self.tmp.name, XDG_STATE_HOME=self.state,
                         LC_ALL="en_US.UTF-8", **extra)
-        return subprocess.run(["sh", LAUNCHER] + list(args), env=env, input="", capture_output=True)
+        return subprocess.run(["sh", LAUNCHER] + list(args), env=env, input="", capture_output=True, cwd=self.proj)
 
     def read_orig(self, n):
         raw = open(os.path.join(self.fake, "orig.%d" % n), "rb").read()
@@ -131,23 +148,25 @@ class RecordedArgvTests(unittest.TestCase):
         with open(os.path.join(self.sd, "%d.orig" % pid), "wb") as fh:
             fh.write(data)
 
-    def test_prefers_file_over_ps(self):
+    def test_reads_the_recorded_file(self):
         self.write("-n\0a b\0héllo\0".encode("utf-8"))
         with mock.patch.object(ur, "_ps", side_effect=AssertionError("ps must not run")):
-            self.assertEqual(ur._original_argv(1, 4242), ["-n", "a b", "héllo"])
+            self.assertEqual(ur._recorded_argv(4242), ["-n", "a b", "héllo"])
 
     def test_json_form_from_powershell(self):
         self.write(b"\xef\xbb\xbf" + json.dumps(["-n", "a b"]).encode("utf-8"))
-        self.assertEqual(ur._original_argv(1, 4242), ["-n", "a b"])
+        self.assertEqual(ur._recorded_argv(4242), ["-n", "a b"])
 
-    def test_falls_back_when_missing_or_unreadable(self):
-        with mock.patch.object(ur, "_ps", return_value="/bin/claude --model opus"):
-            self.assertEqual(ur._original_argv(1, 777), ["--model", "opus"])
+    def test_missing_or_unreadable_gives_none_and_never_falls_back_to_ps(self):
+        """U9: the refresh argv comes only from the launcher's record, never from /proc or ps of a pid."""
+        with mock.patch.object(ur, "_ps", side_effect=AssertionError("ps must not run")):
+            self.assertIsNone(ur._recorded_argv(777))
             self.write(b"")
-            self.assertEqual(ur._original_argv(1, 4242), ["--model", "opus"])
-            p = os.path.join(self.sd, "5555.orig")
-            os.mkdir(p)  # a directory: open() fails
-            self.assertEqual(ur._original_argv(1, 5555), ["--model", "opus"])
+            self.assertIsNone(ur._recorded_argv(4242))
+            os.mkdir(os.path.join(self.sd, "5555.orig"))  # a directory is not a record
+            self.assertIsNone(ur._recorded_argv(5555))
+            os.symlink(os.path.join(self.sd, "4242.orig"), os.path.join(self.sd, "6666.orig"))  # nor is a link
+            self.assertIsNone(ur._recorded_argv(6666))
 
 
 class LauncherTests(unittest.TestCase):
@@ -164,6 +183,8 @@ class LauncherTests(unittest.TestCase):
         self.request = ["-n", "my name", "it's a \"prompt\" with $(echo x) and `id`\nsecond line ☃"]
         with open(os.path.join(self.fake, "request.json"), "w", encoding="utf-8") as fh:
             json.dump(self.request, fh)
+        self.proj = make_project(d)
+        install_helper(d)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -172,7 +193,8 @@ class LauncherTests(unittest.TestCase):
         env = clean_env(PATH=os.path.join(self.fake, "bin") + os.pathsep + os.environ["PATH"],
                         FAKE_DIR=self.fake, FAKE_RELAUNCHES=str(relaunches), HOME=self.tmp.name,
                         XDG_STATE_HOME=os.path.join(self.tmp.name, "state"))
-        p = subprocess.run(["sh", LAUNCHER] + list(args), env=env, input=stdin, capture_output=True, text=True)
+        p = subprocess.run(["sh", LAUNCHER] + list(args), env=env, input=stdin, capture_output=True, text=True,
+                           cwd=self.proj)
         return p
 
     def test_syntax(self):
@@ -209,9 +231,9 @@ class LauncherTests(unittest.TestCase):
         os.makedirs(os.path.dirname(copy))
         shutil.copyfile(LAUNCHER, copy)
         env = clean_env(PATH=os.path.join(self.fake, "bin") + os.pathsep + os.environ["PATH"],
-                        FAKE_DIR=self.fake, FAKE_RELAUNCHES="1", HOME=d,
+                        FAKE_DIR=self.fake, FAKE_RELAUNCHES="1", HOME=os.path.join(d, "emptyhome"),  # no installed helper
                         XDG_STATE_HOME=os.path.join(d, "state"))
-        p = subprocess.run(["sh", copy], env=env, input="", capture_output=True, text=True)
+        p = subprocess.run(["sh", copy], env=env, input="", capture_output=True, text=True, cwd=self.proj)
         self.assertEqual(open(os.path.join(self.fake, "count")).read().strip(), "1")
         self.assertIn("cannot read the relaunch request", p.stderr)
 
@@ -223,9 +245,9 @@ class LauncherTests(unittest.TestCase):
         with open(os.path.join(d, "state", "claude-utility", "relaunch", "plugin-root"), "w") as fh:
             fh.write(PLUGIN + "\n")
         env = clean_env(PATH=os.path.join(self.fake, "bin") + os.pathsep + os.environ["PATH"],
-                        FAKE_DIR=self.fake, FAKE_RELAUNCHES="1", HOME=d,
+                        FAKE_DIR=self.fake, FAKE_RELAUNCHES="1", HOME=os.path.join(d, "emptyhome"),  # fallback path only
                         XDG_STATE_HOME=os.path.join(d, "state"))
-        subprocess.run(["sh", copy], env=env, input="", capture_output=True, text=True)
+        subprocess.run(["sh", copy], env=env, input="", capture_output=True, text=True, cwd=self.proj)
         self.assertEqual(open(os.path.join(self.fake, "count")).read().strip(), "2")
 
 

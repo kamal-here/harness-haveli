@@ -25,7 +25,6 @@ import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 
@@ -33,7 +32,7 @@ LIB = os.path.dirname(os.path.abspath(__file__))
 if LIB not in sys.path:
     sys.path.insert(0, LIB)
 
-from _vendor import frontmatter  # noqa: E402
+from _vendor import frontmatter, safefs  # noqa: E402
 import sm_common  # noqa: E402
 
 __all__ = ["estimate_plugin", "main"]
@@ -102,7 +101,7 @@ def _plugin_dirs(root):
 
 
 def _claude_always_on(name, pdir):
-    exe = shutil.which("claude")
+    exe = safefs.safe_which("claude", plugin_root=pdir)  # never a claude from inside the project
     if not exe:
         return None, "claude not found; skipped"
     try:

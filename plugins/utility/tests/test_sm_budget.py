@@ -93,14 +93,14 @@ class Estimate(unittest.TestCase):
         budget = os.path.join(self.tmp, "b2.json")
         write(budget, json.dumps({"total": 2000, "plugins": {"alpha": 200}}))
         buf = io.StringIO()
-        with mock.patch("sm_budget.shutil.which", return_value=None), redirect_stdout(buf):
+        with mock.patch("sm_budget.safefs.safe_which", return_value=None), redirect_stdout(buf):
             code = sm_budget.main(["--root", self.tmp, "--budget", budget, "--details"])
         self.assertEqual(code, 0)
         self.assertIn("claude not found; skipped", buf.getvalue())
 
     def test_details_reads_the_always_on_number(self):
         fake = mock.Mock(stdout="Projected token cost\n  Always-on:   ~94 tok   added to every session\n", returncode=0)
-        with mock.patch("sm_budget.shutil.which", return_value="/x/claude"), \
+        with mock.patch("sm_budget.safefs.safe_which", return_value="/x/claude"), \
                 mock.patch("sm_budget.subprocess.run", return_value=fake):
             n, note = sm_budget._claude_always_on("alpha", self.p)
         self.assertEqual((n, note), (94, None))
