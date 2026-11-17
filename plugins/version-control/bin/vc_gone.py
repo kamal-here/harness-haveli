@@ -7,14 +7,19 @@ Contract:
   Exit 0 always for a repo (a repo with no remote lists none); exit 2 outside a repo.
   A branch checked out in any worktree prints with a trailing `\tchecked-out` note.
 """
-import subprocess
+import os
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+
+import vc_exec  # noqa: E402  (the only place that starts a program; resolves git outside the project)
 
 
 def _git(repo, *args):
-    p = subprocess.run(["git", "-C", repo] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       universal_newlines=True)
-    return p.returncode, p.stdout
+    res = vc_exec.run_git(list(args), repo_dir=repo, text=True, capture_err=True, timeout=30)
+    if res.rc is None:
+        raise RuntimeError("git could not be run (none found outside the project, or it timed out)")
+    return res.rc, res.out
 
 
 def gone_branches(repo="."):

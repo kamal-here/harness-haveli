@@ -2,9 +2,14 @@
 
 Purpose: the decision table needs a few facts about the target repo (HEAD, config, whether a
 branch is merged, whether paths have changes). This module reads them with short, local,
-hook-safe git calls (PR-S): `git -c core.fsmonitor=false -c core.hooksPath=/dev/null
---no-optional-locks -C <dir> ...`, a 2 s timeout, no network. FakeState gives tests the same
-interface without a repo.
+hook-safe git calls (PR-S), a 2 s timeout, no network. Every call goes through lib/vc_exec.py
+(an absolute git outside the project, `-c core.fsmonitor=false -c core.hooksPath=/dev/null
+-c diff.external= --no-optional-locks -C <dir> ...`). A call that reads worktree files (`status`,
+`diff` against the worktree) makes git run clean filters, so it is locked down too (audit P2-1):
+`safe.bareRepository=explicit`, no system config, an empty attribute source, and every filter
+driver the repo config names emptied (an attribute source does not cover $GIT_DIR/info/attributes
+of a nested repo). Submodule worktrees are not inspected (`--ignore-submodules=dirty`): git would
+start a child status inside the submodule. FakeState gives tests the same interface without a repo.
 
 Contract:
   Repo(dir, git_dir, work_tree)          dir None means "unknown location"
@@ -22,17 +27,14 @@ import os
 import re
 from collections import namedtuple
 
+import vc_exec
+
 __all__ = ["Repo", "Config", "norm_key", "StateBase", "RealState", "FakeState", "GIT_TIMEOUT"]
 
 GIT_TIMEOUT = 2.0
 TOTAL_BUDGET = 6.0     # seconds of git time per guard call; the hook itself times out at 10
 Repo = namedtuple("Repo", "dir git_dir work_tree")
 Repo.__new__.__defaults__ = (None, None)
-
-_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-                 "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM",
-                 "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM",
-                 "GIT_CONFIG", "GIT_EXTERNAL_DIFF", "GIT_PAGER", "GIT_EDITOR")
 
 
 def norm_key(key):
@@ -89,6 +91,10 @@ class StateBase(object):
     def spend(self, seconds):
         """Charge `seconds` spent outside this class (gitleaks) to the budget."""
 
+    def neutral_config(self, repo, diff_drivers=False):
+        """(config pairs that lock a tool's git calls down, object format) or None when the repo config cannot be read."""
+        return ([], None)
+
 
 class RealState(StateBase):
     def __init__(self):
@@ -96,36 +102,28 @@ class RealState(StateBase):
         self._spent = 0.0
 
     # -- plumbing
-    def _git(self, repo, args, env_extra=None, binary=False):
-        cmd = ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "--no-optional-locks"]
-        if repo is not None and repo.dir:
-            cmd += ["-C", repo.dir]
-        cmd += list(args)
-        env = {k: v for k, v in os.environ.items() if k not in _LOCATION_ENV}
-        env["GIT_TERMINAL_PROMPT"] = "0"
-        env["GIT_OPTIONAL_LOCKS"] = "0"
-        env["LC_ALL"] = "C"
-        if repo is not None:
-            if repo.git_dir:
-                env["GIT_DIR"] = repo.git_dir
-            if repo.work_tree:
-                env["GIT_WORK_TREE"] = repo.work_tree
-        if env_extra:
-            env.update(env_extra)
+    def _git(self, repo, args, env_extra=None, binary=False, lockdown=False):
+        """(returncode | None, output). `lockdown`: the call reads worktree files (see the module docstring)."""
         if self._spent >= TOTAL_BUDGET:
             return None, ""
-        import subprocess
+        filters, fmt = (), None
+        if lockdown:
+            lock = self.neutral_config(repo)
+            if lock is None:
+                return None, ""
+            filters, fmt = lock
         import time
         t0 = time.time()
-        try:
-            p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
-                               timeout=min(GIT_TIMEOUT, max(0.05, TOTAL_BUDGET - self._spent)), stdin=subprocess.DEVNULL)
-        except (subprocess.TimeoutExpired, OSError, ValueError):
-            self._spent += time.time() - t0
-            return None, ""
+        res = vc_exec.run_git(list(args), repo_dir=(repo.dir if repo is not None else None) or None,
+                              git_dir=repo.git_dir if repo is not None else None,
+                              work_tree=repo.work_tree if repo is not None else None, lockdown=lockdown,
+                              filters=filters, object_format=fmt, env_extra=env_extra,
+                              timeout=min(GIT_TIMEOUT, max(0.05, TOTAL_BUDGET - self._spent)),
+                              extra_roots=(repo.dir,) if repo is not None and repo.dir else ())
         self._spent += time.time() - t0
-        out = p.stdout if binary else p.stdout.decode("utf-8", "replace")
-        return p.returncode, out
+        if res.rc is None:
+            return None, ""
+        return res.rc, (res.out if binary else res.out.decode("utf-8", "replace"))
 
     def _cached(self, key, fn):
         if key not in self._cache:
@@ -140,18 +138,34 @@ class RealState(StateBase):
         self._spent += max(0.0, float(seconds))
 
     # -- interface
-    def config(self, repo):
+    def _entries(self, repo):
+        """[(key, value)] of the effective config, or None when git could not read it."""
         def load():
             rc, out = self._git(repo, ["config", "--list", "--null"])
+            if rc != 0:
+                return None
             entries = []
-            if rc == 0:
-                for rec in out.split("\0"):
-                    if not rec:
-                        continue
-                    k, _, v = rec.partition("\n")
-                    entries.append((k, v))
-            return Config(entries)
-        return self._cached(("cfg", repo), load)
+            for rec in out.split("\0"):
+                if not rec:
+                    continue
+                k, _, v = rec.partition("\n")
+                entries.append((k, v))
+            return entries
+        return self._cached(("cfg-entries", repo), load)
+
+    def config(self, repo):
+        return self._cached(("cfg", repo), lambda: Config(self._entries(repo) or []))
+
+    def neutral_config(self, repo, diff_drivers=False):
+        entries = self._entries(repo)
+        if entries is None:
+            return None
+        norm = [(norm_key(k), v) for k, v in entries]
+        fmt = None
+        for k, v in norm:
+            if k == "extensions.objectformat":
+                fmt = v.strip().lower()
+        return vc_exec.neutralizing_config(norm, diff_drivers), fmt
 
     def head(self, repo):
         if repo is None or not repo.dir:
@@ -216,10 +230,10 @@ class RealState(StateBase):
 
     def changes(self, repo, pathspecs=None, untracked=False):
         """Paths (relative to the repo top) with changes, or None when unknown."""
-        args = ["status", "--porcelain", "-z", "--untracked-files=" + ("all" if untracked else "no")]
+        args = ["status", "--porcelain", "-z", "--ignore-submodules=dirty", "--untracked-files=" + ("all" if untracked else "no")]
         if pathspecs:
             args += ["--"] + list(pathspecs)
-        rc, out = self._git(repo, args)
+        rc, out = self._git(repo, args, lockdown=True)
         if rc != 0:
             return None
         recs = out.split("\0")
@@ -236,13 +250,15 @@ class RealState(StateBase):
         return paths
 
     def staged_names(self, repo):
-        rc, out = self._git(repo, ["diff", "--cached", "--name-only", "-z", "--no-renames"])
+        rc, out = self._git(repo, ["diff", "--cached", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv"])
         return None if rc != 0 else [p for p in out.split("\0") if p]
 
     def tracked_changed_names(self, repo):
-        rc, out = self._git(repo, ["diff", "--name-only", "-z", "--no-renames", "HEAD"])
+        # compares the worktree with HEAD: git runs clean filters on stat-dirty files, so the call is locked down
+        base = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty"]
+        rc, out = self._git(repo, base + ["HEAD"], lockdown=True)
         if rc != 0:
-            rc, out = self._git(repo, ["diff", "--name-only", "-z", "--no-renames"])
+            rc, out = self._git(repo, base, lockdown=True)
         return None if rc != 0 else [p for p in out.split("\0") if p]
 
     def staged_diff(self, repo):
