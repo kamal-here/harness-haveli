@@ -1627,6 +1627,22 @@ class Engine(object):
             if sub and sub[0] == "marketplace" and len(toks) > j + 2 and toks[j + 2] == "remove":
                 self.ask("39", "removing a plugin marketplace")
 
+    # short options that take a value: the rest of the cluster (or the next word) is that value, not more flags.
+    # Any other letter is read as a flag without a value, so an unknown letter never hides the output option.
+    _CURL_VALUE = frozenset("AbcCdDeEFHKmPQrtTuUwxXyYz")
+    _WGET_VALUE = frozenset("aABDeiIloPQRtTUwX")
+
+    @staticmethod
+    def _short_output(t, letter, value_letters):
+        """The output file in the short-option cluster `t`: its text after `letter`, "" when the value is the next
+        word, None when the cluster has no output option."""
+        for j in range(1, len(t)):
+            if t[j] == letter:
+                return t[j + 1:]
+            if t[j] in value_letters:
+                return None
+        return None
+
     def do_download(self, name, rest, scope):
         """The output file of a download command (`-o FILE` / `-O FILE`) is a write target (rows 37, 38, 39, 39b)."""
         outs = []
@@ -1641,10 +1657,10 @@ class Engine(object):
                 if t.startswith("--output="):
                     outs.append(A(t.split("=", 1)[1], rest[i].u))
                 elif t.startswith("-") and not t.startswith("--"):
-                    m = re.match(r"^-[fsSLvkgGiINZJOjRq0-9#]*o(.*)$", t, re.S)      # `-o f`, `-ofile`, `-sSLo f`
-                    if m and m.group(1):
-                        outs.append(A(m.group(1), rest[i].u))
-                    elif m and i + 1 < len(rest):
+                    val = self._short_output(t, "o", self._CURL_VALUE)        # `-ofile`, `-sSLo f`, `-no f`
+                    if val:
+                        outs.append(A(val, rest[i].u))
+                    elif val == "" and i + 1 < len(rest):
                         outs.append(rest[i + 1])
                         i += 2
                         continue
@@ -1653,13 +1669,19 @@ class Engine(object):
                     outs.append(rest[i + 1])
                     i += 2
                     continue
-                if t.startswith("--output-document="):
-                    outs.append(A(t.split("=", 1)[1], rest[i].u))
+                if t.startswith("--") and len(t.split("=", 1)[0]) >= 10 and \
+                        "--output-document".startswith(t.split("=", 1)[0]):   # getopt_long: `--output-doc=f`
+                    if "=" in t:
+                        outs.append(A(t.split("=", 1)[1], rest[i].u))
+                    elif i + 1 < len(rest):
+                        outs.append(rest[i + 1])
+                        i += 2
+                        continue
                 elif t.startswith("-") and not t.startswith("--"):
-                    m = re.match(r"^-[qvdncbSNrkpEHLxm]*O(.*)$", t, re.S)           # `-Ofile`, `-qO f`
-                    if m and m.group(1):
-                        outs.append(A(m.group(1), rest[i].u))
-                    elif m and i + 1 < len(rest):
+                    val = self._short_output(t, "O", self._WGET_VALUE)        # `-Ofile`, `-qO f`, `-4O f`
+                    if val:
+                        outs.append(A(val, rest[i].u))
+                    elif val == "" and i + 1 < len(rest):
                         outs.append(rest[i + 1])
                         i += 2
                         continue

@@ -71,5 +71,35 @@ class F1IntoDir(Base):
         self.none("Copy-Item %s/other.py scripts" % s, tool="PowerShell")
 
 
+# ================================================================= F2
+class F2Download(Base):
+    def test_REV3B_F2_curl_output_in_any_short_cluster(self):
+        for flags in ("-no", "-lo", "-ao", "-po", "-Bo", "-Mo", "-Vo", "-Lno", "-fsSLno", "-:o"):
+            self.ask39f("curl %s .mcp.json https://example.invalid/x" % flags)
+        self.ask39f("curl -no.mcp.json https://example.invalid/x")
+
+    def test_REV3B_F2_wget_output_in_any_short_cluster(self):
+        for flags in ("-4O", "-6O", "-FO", "-KO", "-hO", "-qFO"):
+            self.ask39f("wget %s .mcp.json https://example.invalid/x" % flags)
+        self.ask39f("wget -4O.mcp.json https://example.invalid/x")
+
+    def test_REV3B_F2_wget_abbreviated_output_document(self):
+        for cmd in ("wget --output-doc=.mcp.json https://example.invalid/x", "wget --output-docu .mcp.json https://example.invalid/x",
+                    "wget --output-d=scripts/guard.py https://example.invalid/x"):
+            self.ask39f(cmd)
+
+    def test_still_none_for_a_value_flag_that_holds_the_letter(self):
+        for cmd in ("curl -H o https://example.invalid/x", "curl -do https://example.invalid/x",
+                    "curl -sS -Xo https://example.invalid/x", "wget -nv https://example.invalid/x",
+                    "wget -nc https://example.invalid/x", "wget -eO=1 https://example.invalid/x",
+                    "curl -s https://example.invalid/x -o /dev/null", "wget -qO- https://example.invalid/x"):
+            self.none(cmd)
+
+    def test_still_the_old_clusters_ask(self):
+        self.ask39f("curl -fsSLo .mcp.json https://example.invalid/x")
+        self.ask39f("wget -qO .mcp.json https://example.invalid/x")
+        self.ask39f("wget -nvO .mcp.json https://example.invalid/x")
+
+
 if __name__ == "__main__":
     unittest.main()
