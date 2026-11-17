@@ -26,6 +26,8 @@ Create the file `DISABLED` in the plugin's data folder (`~/.claude/plugins/data/
 
 The block sits between `# >>> value-harness claude-session >>>` and `# <<< value-harness claude-session <<<`. `--uninstall` removes only that block. `--dry-run` shows what would change. Run these from the plugin folder, or use the full path to `bin/util-relaunch`.
 
+**Under the Claude Code sandbox.** The installer writes `~/.bashrc` (or your shell's rc file) and `~/.local/bin`, which the sandbox blocks for Bash-tool commands. Run it yourself in your own terminal, or at the Claude prompt with `!`: `! util-relaunch install-wrapper --shell bash` (use `sh /full/path/to/bin/util-relaunch` if `util-relaunch` is not on your PATH). `/utility:fresh` and `/utility:refresh` themselves need no such step: arming, disarming and status write only to `WORKDIR/.sessions/relaunch/` in the project (a linked worktree shares the main checkout's `WORKDIR/`). The Stop hook, which runs outside the sandbox, reads the arm file from there and writes the launcher state in `~/.local/state/claude-utility/`. An arm file left in the old plugin data folder is still read for one release.
+
 **bash**
 ```sh
 sh bin/util-relaunch install-wrapper --shell bash        # edits ~/.bashrc

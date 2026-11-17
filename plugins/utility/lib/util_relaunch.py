@@ -6,12 +6,15 @@ launcher and sends SIGTERM (never a hard kill) to claude, or drives `claude resp
 `claude --bg` for background sessions.
 
 Contract:
-  arm --mode fresh|refresh --data DIR [--handoff P] [--name N] [--force]
-        writes DIR/relaunch/arm-<session>.json (expires in 10 min); exit 2 when SL_REVIEW=1
-        or there is no session id. Mode `none` writes nothing.
-  disarm --data DIR [--session S]
+  arm --mode fresh|refresh [--data DIR] [--handoff P] [--name N] [--force]
+        writes <root>/WORKDIR/.sessions/relaunch/arm-<session>.json (expires in 10 min), where
+        <root> is workdir.find_root(cwd) (a linked worktree shares the main checkout). Bash
+        writes stay inside the project so the Claude Code sandbox allows them. --data is
+        accepted for compatibility; an arm file in the old DIR/relaunch/ is still read.
+        Exit 2 when SL_REVIEW=1 or there is no session id. Mode `none` writes nothing.
+  disarm [--data DIR] [--session S]
   status                         prints `<wrapper|background|none> - <why>`
-  exec --data DIR --session S [--transcript P]     detached executor (spec 4)
+  exec --data DIR --session S [--root R] [--transcript P]     detached executor (spec 4)
   install-wrapper --shell bash|zsh|fish|pwsh [--rc FILE] [--dry-run] [--uninstall]
 Python 3.9 stdlib only.
 """
@@ -30,6 +33,7 @@ import time
 LIB = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, LIB)
 import relaunch_argv as ra  # noqa: E402
+from _vendor import workdir  # noqa: E402
 
 PLUGIN_ROOT = os.path.realpath(os.path.join(LIB, ".."))
 EXPIRY_S = 600
@@ -42,15 +46,32 @@ _SID = re.compile(r"[^A-Za-z0-9._-]")
 # ------------------------------------------------------------------ paths
 
 def relaunch_dir(data):
+    """Old location (plugin data dir); hook-side log and the legacy arm-file fallback."""
     return os.path.join(data, "relaunch")
 
 
-def arm_path(data, sid):
+def project_root(cwd=None):
+    return workdir.find_root(cwd)
+
+
+def arm_dir(root):
+    return os.path.join(root, "WORKDIR", ".sessions", "relaunch")
+
+
+def arm_path(root, sid):
+    return os.path.join(arm_dir(root), "arm-%s.json" % _SID.sub("_", sid)[:128])
+
+
+def legacy_arm_path(data, sid):
     return os.path.join(relaunch_dir(data), "arm-%s.json" % _SID.sub("_", sid)[:128])
 
 
 def log_path(data):
     return os.path.join(relaunch_dir(data), "log")
+
+
+def root_log_path(root):
+    return os.path.join(arm_dir(root), "log")
 
 
 def state_dir():
@@ -59,9 +80,21 @@ def state_dir():
 
 
 def _log(data, msg):
+    if not data:
+        return
     try:
         os.makedirs(relaunch_dir(data), exist_ok=True)
         with open(log_path(data), "a", encoding="utf-8") as fh:
+            fh.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), msg))
+    except OSError:
+        pass
+
+
+def _log_root(root, msg):
+    """Best-effort log for the Bash-tool side (stays inside the project)."""
+    try:
+        os.makedirs(arm_dir(root), exist_ok=True)
+        with open(root_log_path(root), "a", encoding="utf-8") as fh:
             fh.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), msg))
     except OSError:
         pass
@@ -212,20 +245,31 @@ def detect(env=None):
 
 # ------------------------------------------------------------------ arm / disarm / status
 
-def load_arm(data, sid):
-    try:
-        with open(arm_path(data, sid), encoding="utf-8") as fh:
-            a = json.load(fh)
-        return a if isinstance(a, dict) else None
-    except (OSError, ValueError):
-        return None
+def load_arm(root, sid, data=None):
+    """Arm file under <root>/WORKDIR/.sessions/relaunch, else the old data-dir path (one release)."""
+    paths = [arm_path(root, sid)]
+    if data:
+        paths.append(legacy_arm_path(data, sid))
+    for p in paths:
+        try:
+            with open(p, encoding="utf-8") as fh:
+                a = json.load(fh)
+            if isinstance(a, dict):
+                return a
+        except (OSError, ValueError):
+            continue
+    return None
 
 
-def remove_arm(data, sid):
-    try:
-        os.remove(arm_path(data, sid))
-    except OSError:
-        pass
+def remove_arm(root, sid, data=None):
+    paths = [arm_path(root, sid)]
+    if data:
+        paths.append(legacy_arm_path(data, sid))
+    for p in paths:
+        try:
+            os.remove(p)
+        except OSError:
+            pass
 
 
 def cmd_arm(args):
@@ -240,11 +284,12 @@ def cmd_arm(args):
         print("util-relaunch: --handoff is required for --mode fresh", file=sys.stderr)
         return 2
     d = detect()
+    cwd = os.getcwd()
+    root = project_root(cwd)
     if d["mode"] == "none":
-        remove_arm(args.data, sid)
+        remove_arm(root, sid, args.data)
         print("none - " + d["why"])
         return 0
-    cwd = os.getcwd()
     rec = {
         "mode": args.mode, "session_id": sid, "runner": d["mode"], "claude_pid": d["claude_pid"],
         "pid_start": _start_time(d["claude_pid"]) if d["claude_pid"] else "",
@@ -255,9 +300,12 @@ def cmd_arm(args):
         "force": bool(args.force), "dirty": _dirty(cwd), "cwd": cwd,
         "created": time.time(), "expires": time.time() + EXPIRY_S,
     }
-    os.makedirs(relaunch_dir(args.data), exist_ok=True)
-    with open(arm_path(args.data, sid), "w", encoding="utf-8") as fh:
-        json.dump(rec, fh)
+    try:
+        _write_json_atomic(arm_path(root, sid), rec)
+    except OSError as exc:
+        print("util-relaunch: cannot write the arm file under %s: %s" % (arm_dir(root), exc), file=sys.stderr)
+        return 2
+    _log_root(root, "armed session=%s mode=%s runner=%s" % (sid, args.mode, d["mode"]))
     print("armed %s via %s - restarts when this turn ends" % (args.mode, d["mode"]))
     if rec["dirty"] and not rec["force"]:
         print("risk: uncommitted changes")
@@ -269,7 +317,9 @@ def cmd_disarm(args):
     if not sid:
         print("util-relaunch: no session id", file=sys.stderr)
         return 2
-    remove_arm(args.data, sid)
+    root = project_root()
+    remove_arm(root, sid, args.data)
+    _log_root(root, "disarmed session=%s" % sid)
     print("disarmed")
     return 0
 
@@ -327,18 +377,19 @@ def risk_reasons(arm, event):
     return why
 
 
-def handle_stop(event, data, spawn=spawn_detached):
-    """-> block reason string or None."""
+def handle_stop(event, data, spawn=spawn_detached, root=None):
+    """-> block reason string or None. The arm file is found from the hook input's cwd."""
     if event.get("stop_hook_active"):
         return None
     sid = event.get("session_id")
     if not sid:
         return None
-    arm = load_arm(data, sid)
+    root = root or project_root(event.get("cwd") or None)
+    arm = load_arm(root, sid, data)
     if not arm:
         return None
     if time.time() >= float(arm.get("expires") or 0):
-        remove_arm(data, sid)
+        remove_arm(root, sid, data)
         return None
     if not arm.get("force"):
         why = risk_reasons(arm, event)
@@ -346,7 +397,7 @@ def handle_stop(event, data, spawn=spawn_detached):
             return "Restart paused: %s. Confirm with /utility:%s --force, or wait." % (
                 ", ".join(why), arm.get("mode", "refresh"))
     argv = [sys.executable, "-I", os.path.join(LIB, "util_relaunch.py"), "exec", "--data", data,
-            "--session", sid]
+            "--session", sid, "--root", root]
     if event.get("transcript_path"):
         argv += ["--transcript", event["transcript_path"]]
     spawn(argv, log_path(data))
@@ -372,9 +423,10 @@ def _write_json_atomic(path, obj):
     os.replace(tmp, path)
 
 
-def run_exec(data, sid, transcript=None, settle=1.5, quiet=2.0, max_wait=60.0, sleep=time.sleep):
+def run_exec(data, sid, transcript=None, settle=1.5, quiet=2.0, max_wait=60.0, sleep=time.sleep, root=None):
     """Returns a short outcome string (also logged). Always removes the arm file."""
-    arm = load_arm(data, sid)
+    root = root or project_root()
+    arm = load_arm(root, sid, data)
     if not arm:
         msg = "abort: no arm file"
         _log(data, "%s session=%s" % (msg, sid))
@@ -384,7 +436,7 @@ def run_exec(data, sid, transcript=None, settle=1.5, quiet=2.0, max_wait=60.0, s
     except Exception as exc:  # noqa: BLE001
         msg = "abort: error %s: %s" % (type(exc).__name__, exc)
     finally:
-        remove_arm(data, sid)
+        remove_arm(root, sid, data)
     _log(data, "%s session=%s mode=%s runner=%s" % (msg, sid, arm.get("mode"), arm.get("runner")))
     return msg
 
@@ -612,17 +664,18 @@ def main(argv=None):
     default_data = os.environ.get("CLAUDE_PLUGIN_DATA")
     a = sub.add_parser("arm")
     a.add_argument("--mode", required=True, choices=("fresh", "refresh"))
-    a.add_argument("--data", default=default_data, required=default_data is None)
+    a.add_argument("--data", default=default_data)  # compatibility only; nothing is written there
     a.add_argument("--handoff")
     a.add_argument("--name")
     a.add_argument("--force", action="store_true")
     d = sub.add_parser("disarm")
-    d.add_argument("--data", default=default_data, required=default_data is None)
+    d.add_argument("--data", default=default_data)
     d.add_argument("--session")
     sub.add_parser("status")
     e = sub.add_parser("exec")
     e.add_argument("--data", default=default_data, required=default_data is None)
     e.add_argument("--session", required=True)
+    e.add_argument("--root")
     e.add_argument("--transcript")
     i = sub.add_parser("install-wrapper")
     i.add_argument("--shell", required=True, choices=("bash", "zsh", "fish", "pwsh"))
@@ -637,7 +690,7 @@ def main(argv=None):
     if args.cmd == "status":
         return cmd_status(args)
     if args.cmd == "exec":
-        run_exec(args.data, args.session, args.transcript)
+        run_exec(args.data or "", args.session, args.transcript, root=args.root)
         return 0
     return cmd_install(args)
 
