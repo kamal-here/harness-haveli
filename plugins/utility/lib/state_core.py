@@ -7,12 +7,16 @@ Contract:
   add_event(root, work, kind, text, source=None, ref=None, session=None) -> (event, note)
   load(root, work) -> [event]            ([] if no log)
   render(root, work) -> str              deterministic, <= 150 lines
-  write_state(root, work) -> path        the ONLY writer of STATE.md
+  write_state(root, work) -> path|None   the ONLY writer of STATE.md; None when a link-safety refusal skipped it
   verify(root, work, deadline=None) -> (checked, stale_count)
   search(root, work, terms) -> [(event, state)]
   import_md(root, work, md_text) -> count
   summary(root, work, max_tokens=300) -> str
   resolve_work(root, session_id, create=True) -> work id | None
+Link safety: hooks run outside the sandbox and the project is untrusted, so every read and write under root goes
+through safefs. A refused read is treated as missing (and logged to stderr); a refused write skips the step
+(write_state returns None, verify stops, add_event raises StateError). A fact whose source is outside the project,
+or a link, is never read: add_event stores it without a hash and verify skips it.
 Python 3.9 stdlib only.
 """
 from __future__ import annotations
@@ -26,13 +30,15 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _vendor import secretscan, workdir  # noqa: E402
+from _vendor import safefs, secretscan, workdir  # noqa: E402
 
 KINDS = ("fact", "decision", "assumption", "blocker", "done", "next", "focus",
          "resolve", "stale", "compact", "meta")
 META_FIELDS = ("OBJECTIVE", "CONTEXT", "DONE-WHEN")
 CAPS = {"fact": 40, "decision": 25, "assumption": 15, "blocker": 10, "next": 10, "done": 10}
 MAX_LINES = 150
+LOG_LIMIT = 16 * 1024 * 1024   # state-log.jsonl is a few KB in practice; a bigger file is refused, not truncated
+SOURCE_LIMIT = 8 * 1024 * 1024
 _SRC_RX = re.compile(r"^(.+?):(\d+)(?:-(\d+))?$")
 _B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
 
@@ -58,23 +64,32 @@ def log_path(root, work):
     return workdir.path(root, work, "state_log")
 
 
-def load(root, work):
+def _load(root, work):
+    """Events from the log; [] when it is missing. safefs.SafeFsError when the log path is refused."""
     events = []
     try:
-        with open(log_path(root, work), encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    ev = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(ev, dict) and "id" in ev and "kind" in ev:
-                    events.append(ev)
+        text = safefs.read_text(root, log_path(root, work), LOG_LIMIT)
     except OSError:
-        pass
+        return events
+    for line in text.split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(ev, dict) and "id" in ev and "kind" in ev:
+            events.append(ev)
     return events
+
+
+def load(root, work):
+    try:
+        return _load(root, work)
+    except safefs.SafeFsError as exc:
+        safefs.warn("read state-log.jsonl", exc)
+        return []
 
 
 def _next_id(last_id):
@@ -85,10 +100,11 @@ def _next_id(last_id):
 
 
 def _append(root, work, ev):
-    p = log_path(root, work)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(ev, ensure_ascii=False, sort_keys=True) + "\n")
+    try:
+        safefs.append_text(root, log_path(root, work), json.dumps(ev, ensure_ascii=False, sort_keys=True) + "\n")
+    except safefs.SafeFsError as exc:
+        safefs.warn("append to state-log.jsonl", exc)
+        raise StateError("refused: the state log is not a plain file inside the project")
 
 
 def _last_id(root, work):
@@ -105,8 +121,11 @@ def _hash_lines(root, source):
     b = int(m.group(3) or a)
     p = f if os.path.isabs(f) else os.path.join(root, f)
     try:
-        with open(p, encoding="utf-8", errors="replace") as fh:
-            lines = fh.read().split("\n")
+        text = safefs.read_text(root, p, SOURCE_LIMIT)
+        lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")  # as open() in text mode did
+    except safefs.SafeFsError as exc:
+        safefs.warn("read fact source %s" % ascii(f), exc)
+        return None, "refused"  # outside the project, a link, or not a regular file: never read
     except OSError:
         return None, "missing"
     seg = "\n".join(lines[a - 1:b])
@@ -135,6 +154,8 @@ def add_event(root, work, kind, text, source=None, ref=None, session=None, ts=No
             h, err = _hash_lines(root, source)
             if err == "missing":
                 note = "source file not found: stored without a hash"
+            elif err == "refused":
+                note = "source is not a plain file inside the project: stored without a hash"
     elif kind == "assumption":
         status = "unverified"
     elif kind == "done":
@@ -209,9 +230,10 @@ def _section(title, items, cap, empty="- (none)"):
     return out
 
 
-def render(root, work, caps=None):
+def render(root, work, caps=None, events=None):
     caps = dict(CAPS, **(caps or {}))
-    events = load(root, work)
+    if events is None:
+        events = load(root, work)
     closed, stale, meta, focus = _model(events)
 
     def items(kind, open_only=True):
@@ -247,13 +269,14 @@ def render(root, work, caps=None):
 
 
 def write_state(root, work):
+    """Render STATE.md. Returns its path, or None when safefs refused (a link, or a path outside the project)."""
     p = workdir.path(root, work, "state")
-    text = render(root, work)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    os.replace(tmp, p)
+    try:
+        text = render(root, work, events=_load(root, work))
+        safefs.write_text_atomic(root, p, text)
+    except safefs.SafeFsError as exc:
+        safefs.warn("write STATE.md", exc)
+        return None
     return p
 
 
@@ -269,14 +292,19 @@ def verify(root, work, deadline=None):
             break
         if e["kind"] != "fact" or not e.get("hash") or e["id"] in closed or e["id"] in stale:
             continue
-        checked += 1
         h, err = _hash_lines(root, e["source"])
+        if err == "refused":
+            continue  # not read, so neither confirmed nor stale
+        checked += 1
         if h != e["hash"]:
             bad += 1
             ev = {"id": _next_id(_last_id(root, work)), "ts": now_iso(), "session": sess,
                   "kind": "stale", "text": "%s source %s" % (e["id"], "missing" if err else "changed"),
                   "source": e["source"], "status": "open", "ref": e["id"]}
-            _append(root, work, ev)
+            try:
+                _append(root, work, ev)
+            except StateError:
+                break  # the log cannot be appended to safely; _append already logged why
     return checked, bad
 
 
@@ -363,9 +391,8 @@ def import_md(root, work, md):
 def parity(root, work, md):
     """Return missing bullets of facts/decisions/blockers/next from md absent in STATE.md."""
     try:
-        with open(workdir.path(root, work, "state"), encoding="utf-8") as fh:
-            new = re.sub(r"\s+", " ", fh.read())
-    except OSError:
+        new = re.sub(r"\s+", " ", safefs.read_text(root, workdir.path(root, work, "state")))
+    except (OSError, safefs.SafeFsError):
         new = ""
     miss = []
     total = 0
@@ -415,11 +442,10 @@ def summary(root, work, max_tokens=300):
 
 def _git_branch(root):
     try:
-        with open(os.path.join(root, ".git", "HEAD"), encoding="utf-8") as fh:
-            h = fh.read().strip()
+        h = safefs.read_text(root, os.path.join(root, ".git", "HEAD"), 4096).strip()
         if h.startswith("ref: refs/heads/"):
             return h[len("ref: refs/heads/"):]
-    except OSError:
+    except (OSError, safefs.SafeFsError):
         pass
     return None
 
@@ -441,7 +467,6 @@ def resolve_work(root, session_id=None, create=True):
         except ValueError:
             pass
     else:
-        with open(os.path.join(root, "WORKDIR", "CURRENT"), "w", encoding="utf-8") as fh:
-            fh.write(work + "\n")
+        safefs.write_text_atomic(root, os.path.join(root, "WORKDIR", "CURRENT"), work + "\n")
     workdir.render_index(root)
     return work

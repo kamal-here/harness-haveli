@@ -280,6 +280,8 @@ class StopHandlerTests(unittest.TestCase):
         os.makedirs(gd)
         with open(os.path.join(gd, "commondir"), "w") as fh:
             fh.write("../..\n")
+        with open(os.path.join(gd, "gitdir"), "w") as fh:  # the back-link git writes; find_root requires it
+            fh.write(os.path.join(wt, ".git") + "\n")
         with open(os.path.join(wt, ".git"), "w") as fh:
             fh.write("gitdir: %s\n" % gd)
         write_arm(os.path.realpath(main))
@@ -342,6 +344,8 @@ class SandboxArmTests(unittest.TestCase):
         os.makedirs(gd)
         with open(os.path.join(gd, "commondir"), "w") as fh:
             fh.write("../..\n")
+        with open(os.path.join(gd, "gitdir"), "w") as fh:  # the back-link git writes; find_root requires it
+            fh.write(os.path.join(wt, ".git") + "\n")
         with open(os.path.join(wt, ".git"), "w") as fh:
             fh.write("gitdir: %s\n" % gd)
         rc, out, err = run_cli(["arm", "--mode", "refresh"], self.env, os.path.join(wt, "sub"))

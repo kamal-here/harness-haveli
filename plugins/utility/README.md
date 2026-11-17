@@ -8,6 +8,7 @@ The base plugin of value-harness. Install it first; the other plugins are writte
 - **Context survival**: `util-state` keeps a sourced, capped `WORKDIR/<work>/STATE.md`. It is re-injected at session start, after `/clear` and after compaction.
 - **Work folders**: `/utility:work new|switch|list|close` manages `WORKDIR/<YYYY-MM-DD-slug>/`.
 - **Restart**: `/utility:fresh` (new session + handoff) and `/utility:refresh` (restart + resume).
+- **Link-safe hooks**: hooks run outside the sandbox, and everything under the project can be written by a sandboxed Claude or shipped by a hostile repo. So the hooks never follow a symlink or `..` out of the project. A STATE, INDEX, session binding, handoff pointer, log or arm file that links outside the project is skipped, and one line goes to stderr. This includes a `WORKDIR/` that is itself a symlink to a folder outside the project: keep `WORKDIR/` inside the project.
 
 ## Install
 ```sh

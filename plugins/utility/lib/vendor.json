@@ -1,1 +1,1 @@
-{"modules": ["brieflint", "doclint", "frontmatter", "hookio", "ruleengine", "secretscan", "skillcheck", "workdir"]}
+{"modules": ["brieflint", "doclint", "frontmatter", "hookio", "ruleengine", "safefs", "secretscan", "skillcheck", "workdir"]}

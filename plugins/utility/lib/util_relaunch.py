@@ -33,7 +33,7 @@ import time
 LIB = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, LIB)
 import relaunch_argv as ra  # noqa: E402
-from _vendor import workdir  # noqa: E402
+from _vendor import safefs, workdir  # noqa: E402
 
 PLUGIN_ROOT = os.path.realpath(os.path.join(LIB, ".."))
 EXPIRY_S = 600
@@ -83,9 +83,9 @@ def _log(data, msg):
     if not data:
         return
     try:
-        os.makedirs(relaunch_dir(data), exist_ok=True)
-        with open(log_path(data), "a", encoding="utf-8") as fh:
-            fh.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), msg))
+        safefs.append_text(data, log_path(data), "%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), msg))
+    except safefs.SafeFsError as exc:
+        safefs.warn("write the relaunch log", exc)
     except OSError:
         pass
 
@@ -93,9 +93,9 @@ def _log(data, msg):
 def _log_root(root, msg):
     """Best-effort log for the Bash-tool side (stays inside the project)."""
     try:
-        os.makedirs(arm_dir(root), exist_ok=True)
-        with open(root_log_path(root), "a", encoding="utf-8") as fh:
-            fh.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), msg))
+        safefs.append_text(root, root_log_path(root), "%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), msg))
+    except safefs.SafeFsError as exc:
+        safefs.warn("write the relaunch log", exc)
     except OSError:
         pass
 
@@ -252,28 +252,35 @@ def detect(env=None):
 # ------------------------------------------------------------------ arm / disarm / status
 
 def load_arm(root, sid, data=None):
-    """Arm file under <root>/WORKDIR/.sessions/relaunch, else the old data-dir path (one release)."""
-    paths = [arm_path(root, sid)]
+    """Arm file under <root>/WORKDIR/.sessions/relaunch, else the old data-dir path (one release).
+
+    The file is untrusted: a sandboxed process can write it. It is read only when it is a regular, non-symlink
+    file whose real location is inside the project (inside the data dir for the old path).
+    """
+    paths = [(root, arm_path(root, sid))]
     if data:
-        paths.append(legacy_arm_path(data, sid))
-    for p in paths:
+        paths.append((data, legacy_arm_path(data, sid)))
+    for base, p in paths:
         try:
-            with open(p, encoding="utf-8") as fh:
-                a = json.load(fh)
+            a = json.loads(safefs.read_text(base, p, 65536))
             if isinstance(a, dict):
                 return a
+        except safefs.SafeFsError as exc:
+            safefs.warn("read the arm file", exc)
         except (OSError, ValueError):
             continue
     return None
 
 
 def remove_arm(root, sid, data=None):
-    paths = [arm_path(root, sid)]
+    paths = [(root, arm_path(root, sid))]
     if data:
-        paths.append(legacy_arm_path(data, sid))
-    for p in paths:
+        paths.append((data, legacy_arm_path(data, sid)))
+    for base, p in paths:
         try:
-            os.remove(p)
+            safefs.remove_file(base, p)
+        except safefs.SafeFsError as exc:
+            safefs.warn("remove the arm file", exc)
         except OSError:
             pass
 
@@ -307,8 +314,8 @@ def cmd_arm(args):
         "created": time.time(), "expires": time.time() + EXPIRY_S,
     }
     try:
-        _write_json_atomic(arm_path(root, sid), rec)
-    except OSError as exc:
+        safefs.write_text_atomic(root, arm_path(root, sid), json.dumps(rec))
+    except (OSError, safefs.SafeFsError) as exc:
         print("util-relaunch: cannot write the arm file under %s: %s" % (arm_dir(root), exc), file=sys.stderr)
         return 2
     _log_root(root, "armed session=%s mode=%s runner=%s" % (sid, args.mode, d["mode"]))
@@ -340,6 +347,17 @@ def cmd_status(_args):
 
 # ------------------------------------------------------------------ Stop handler logic
 
+def _open_log_fd(log):
+    """Link-safe fd for the detached child's output; the log lives at <data>/relaunch/log. /dev/null if refused."""
+    try:
+        return safefs.open_append_fd(os.path.dirname(os.path.dirname(os.path.abspath(log))), log)
+    except safefs.SafeFsError as exc:
+        safefs.warn("open the relaunch log", exc)
+    except OSError:
+        pass
+    return os.open(os.devnull, os.O_WRONLY)
+
+
 def spawn_detached(argv, log):
     """Start argv fully detached (double fork + setsid; stdio to log)."""
     nospawn = os.environ.get("UTIL_RELAUNCH_NOSPAWN")
@@ -347,12 +365,18 @@ def spawn_detached(argv, log):
         with open(nospawn, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(argv) + "\n")
         return
-    os.makedirs(os.path.dirname(log), exist_ok=True)
-    if not hasattr(os, "fork"):
-        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        with open(log, "ab") as out:
-            subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=out, creationflags=flags)
-        return
+    fd_out = _open_log_fd(log)
+    try:
+        if not hasattr(os, "fork"):
+            flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=fd_out, stderr=fd_out, creationflags=flags)
+            return
+        _fork_detached(argv, fd_out)
+    finally:
+        os.close(fd_out)
+
+
+def _fork_detached(argv, fd_out):
     pid = os.fork()
     if pid:
         os.waitpid(pid, 0)
@@ -362,7 +386,6 @@ def spawn_detached(argv, log):
         if os.fork():
             os._exit(0)
         fd_in = os.open(os.devnull, os.O_RDONLY)
-        fd_out = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
         os.dup2(fd_in, 0)
         os.dup2(fd_out, 1)
         os.dup2(fd_out, 2)
@@ -424,11 +447,8 @@ def _run(cmd, env=None, cwd=None):
 
 
 def _write_json_atomic(path, obj):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(obj, fh)
-    os.replace(tmp, path)
+    """JSON file in a directory the executor owns (the launcher state dir, outside the project): that dir is the root."""
+    safefs.write_text_atomic(os.path.dirname(path), path, json.dumps(obj))
 
 
 def run_exec(data, sid, transcript=None, settle=1.5, quiet=2.0, max_wait=60.0, sleep=time.sleep, root=None):
@@ -497,8 +517,7 @@ def _exec_wrapper(arm, sid, pid, sleep):
     sd = state_dir()
     req = os.path.join(sd, "%s.argv" % lp)
     _write_json_atomic(req, argv)
-    with open(os.path.join(sd, "plugin-root"), "w", encoding="utf-8") as fh:
-        fh.write(PLUGIN_ROOT + "\n")
+    safefs.write_text_atomic(sd, os.path.join(sd, "plugin-root"), PLUGIN_ROOT + "\n")
     _kill_term(pid)
     for _ in range(10):
         sleep(0.5)

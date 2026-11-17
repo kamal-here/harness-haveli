@@ -10,7 +10,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _vendor import workdir  # noqa: E402
+from _vendor import safefs, workdir  # noqa: E402
 
 
 def _sid():
@@ -20,25 +20,21 @@ def _sid():
 def _meta(root, work):
     p = os.path.join(root, "WORKDIR", work, "meta.json")
     try:
-        with open(p, encoding="utf-8") as fh:
-            m = json.load(fh)
+        m = json.loads(safefs.read_text(root, p, 65536))
         return m if isinstance(m, dict) else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError):  # a refused link (safefs.SafeFsError is a ValueError) reads as no meta
         return {}
 
 
 def _save_meta(root, work, m):
-    with open(os.path.join(root, "WORKDIR", work, "meta.json"), "w", encoding="utf-8") as fh:
-        json.dump(m, fh, indent=2)
-        fh.write("\n")
+    safefs.write_text_atomic(root, os.path.join(root, "WORKDIR", work, "meta.json"), json.dumps(m, indent=2) + "\n")
 
 
 def _set_current(root, work):
     sid = _sid()
     if sid:
         workdir.bind(root, sid, work)
-    with open(os.path.join(root, "WORKDIR", "CURRENT"), "w", encoding="utf-8") as fh:
-        fh.write(work + "\n")
+    safefs.write_text_atomic(root, os.path.join(root, "WORKDIR", "CURRENT"), work + "\n")
     m = _meta(root, work)
     m["last_session"] = sid or m.get("last_session")
     m.setdefault("title", work)

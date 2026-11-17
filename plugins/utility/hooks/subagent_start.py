@@ -1,9 +1,10 @@
 """SubagentStart hook: point subagents at STATE and the current slice (<= 300 chars)."""
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from _vendor import hookio, workdir  # noqa: E402
+from _vendor import hookio, safefs, workdir  # noqa: E402
 import state_hooks as sh  # noqa: E402
 
 
@@ -17,12 +18,16 @@ def run():
     root, work = ctx
     parts = ["STATE: " + os.path.relpath(workdir.path(root, work, "state"), root)]
     cs = os.path.join(root, "WORKDIR", work, "WORK-PLAN", "CURRENT_SLICE")
-    if os.path.exists(cs):
+    if os.path.lexists(cs):
         try:
-            with open(cs, encoding="utf-8") as fh:
-                name = fh.read().strip()
+            name = safefs.read_text(root, cs, 4096).strip()
+        except safefs.SafeFsError as exc:
+            safefs.warn("read CURRENT_SLICE", exc)
+            name = ""
         except OSError:
             name = ""
+        if re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", name):
+            name = ""  # one line only: nothing in this file may add lines to the context
         parts.append("Slice: " + (os.path.relpath(os.path.join(os.path.dirname(cs), name), root)
                                   if name and not os.path.isabs(name) and ".." not in name
                                   else os.path.relpath(cs, root)))
