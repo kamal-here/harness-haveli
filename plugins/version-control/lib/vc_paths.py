@@ -369,6 +369,18 @@ class PathRules(object):
             files.append(posixpath.join(env, ".claude.json"))
         dirs = [posixpath.join(c, n) for c in cfgs for n in ("plugins", "hooks")]
         exempt = [posixpath.join(c, n) for c in cfgs for n in ("projects", "jobs", "plans")]
+        # the project's own .claude/hooks and .mcp.json, so a write to the target of a symlinked `.claude` dir or
+        # `.mcp.json` is still matched (the name rules in exec_code see only the path as written)
+        d = os.path.abspath(self.project_dir) if self.project_dir else None
+        for _ in range(32):
+            if not d:
+                break
+            dirs.append(posixpath.join(d, ".claude", "hooks"))
+            files.append(posixpath.join(d, ".mcp.json"))
+            up = posixpath.dirname(d)
+            if up == d:
+                break
+            d = up
 
         def fold(paths):
             out = []

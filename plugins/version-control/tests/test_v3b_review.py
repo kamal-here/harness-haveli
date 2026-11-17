@@ -170,5 +170,38 @@ class F5StrictJson(Base):
         self.chk(self.write(json.dumps(dict(self.base(), x=1e300, y="NaN Infinity"), indent=2)), "none")
 
 
+# ================================================================= F6
+class F6RealPath(Base):
+    def test_REV3B_F6_hooks_dir_through_the_target_of_a_symlinked_claude_dir(self):
+        ext = os.path.join(self.tmp, "dotclaude")
+        os.makedirs(ext + "/hooks")
+        proj = os.path.join(self.tmp, "proj2")
+        os.makedirs(proj)
+        os.symlink(ext, proj + "/.claude")
+        for tool in ("Edit", "Write", "NotebookEdit"):
+            d = self.edit(ext + "/hooks/a.py", tool, cwd=proj)
+            self.assertEqual(d.verdict, "ask", tool)
+            self.assertIn("39f", rows_of(d))
+        self.assertIn("39f", rows_of(self.bash("echo x > %s/hooks/a.py" % ext, cwd=proj)))
+
+    def test_REV3B_F6_mcp_json_through_its_symlink_target(self):
+        real = os.path.join(self.tmp, "mcp-servers.json")
+        open(real, "w").close()
+        os.symlink(real, self.root + "/.mcp.json")
+        for tool in ("Edit", "Write"):
+            d = self.edit(real, tool)
+            self.assertEqual(d.verdict, "ask", tool)
+            self.assertIn("39f", rows_of(d))
+
+    def test_still_none_for_other_files_in_the_target_of_a_symlinked_claude_dir(self):
+        ext = os.path.join(self.tmp, "dotclaude")
+        os.makedirs(ext + "/commands")
+        proj = os.path.join(self.tmp, "proj2")
+        os.makedirs(proj)
+        os.symlink(ext, proj + "/.claude")
+        d = self.edit(ext + "/commands/a.md", "Write", cwd=proj)
+        self.assertEqual((d.verdict, rows_of(d)), ("none", []))
+
+
 if __name__ == "__main__":
     unittest.main()
