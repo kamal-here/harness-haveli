@@ -24,7 +24,7 @@ Python 3.9 or newer (`python3`, `py -3` or `python`). No other dependencies.
 Create the file `DISABLED` in the plugin's data folder (`~/.claude/plugins/data/utility-value-harness/`) to make every hook exit at once, or run `/plugin disable utility@value-harness`.
 
 ## Shell wrapper for automatic restart
-`/utility:fresh` and `/utility:refresh` restart Claude by themselves when you start it through `claude-session`, a small launcher. The built-in `/restart` is untouched. The installer does three things: it copies the launcher, adds a marked block to your shell's rc file that makes `claude` call the launcher, and saves a backup of the rc file first (it prints the backup path). Running it again changes nothing. Open a new shell afterwards.
+`/utility:fresh` and `/utility:refresh` restart Claude by themselves when you start it through `claude-session`, a small launcher. The built-in `/restart` is untouched. The installer does four things: it copies the launcher, copies two helper files (`relaunch_argv.py` and `pyrun`) next to it into `~/.local/share/claude-utility/`, adds a marked block to your shell's rc file that makes `claude` call the launcher, and saves a backup of the rc file first (it prints the backup path). Running it again changes nothing. Open a new shell afterwards.
 
 The block sits between `# >>> value-harness claude-session >>>` and `# <<< value-harness claude-session <<<`. `--uninstall` removes only that block. `--dry-run` shows what would change. Run these from the plugin folder, or use the full path to `bin/util-relaunch`.
 
@@ -52,7 +52,7 @@ sh bin/util-relaunch install-wrapper --shell pwsh --uninstall
 ```
 Pass `--rc FILE` to use a different rc or profile file.
 
-**By hand.** Copy `bin/claude-session` to `~/.local/bin/` and make it executable, then add one of these to your rc file.
+**By hand.** Copy `bin/claude-session` to `~/.local/bin/` and make it executable. For bash, zsh and fish also copy `lib/relaunch_argv.py` and `bin/pyrun` to `~/.local/share/claude-utility/`. Then add one of these to your rc file.
 ```sh
 # bash, zsh
 claude() { "$HOME/.local/bin/claude-session" "$@"; }
@@ -69,6 +69,8 @@ function claude { & "$env:USERPROFILE\bin\claude-session.ps1" @args }
 **Without the wrapper.** Nothing restarts on its own. `/utility:fresh` writes the handoff and tells you to type `/clear`; the new context then opens with "Handoff waiting: read <path> first". `/utility:refresh` records a checkpoint and tells you to type `/restart`. In a background session no wrapper is needed: `/utility:refresh` runs `claude respawn`, and `/utility:fresh` starts a new background session and stops the old one only when the new one started.
 
 **Exact arguments.** The launcher records the exact arguments it started claude with (in `~/.local/state/claude-utility/relaunch/<pid>.orig`, removed when the launcher exits), so `/utility:refresh` relaunches with them unchanged, including quoted values with spaces. That record is the only source of the flags: without it `/utility:refresh` does not restart and the log says so (type `/restart`).
+
+**The launcher runs only helper code from outside the project.** After claude exits, the launcher runs `relaunch_argv.py` in your terminal. In a development checkout that file sits inside the project, where a sandboxed edit could have changed it, so the launcher prefers the copy in `~/.local/share/claude-utility/` and refuses any helper whose real path is inside the current project (the nearest folder with `.git` or `WORKDIR/`). With none left it prints "cannot read the relaunch request" and does not restart: run the installer again. The tools the launcher itself calls come from `/usr/bin` and `/bin` first.
 
 **The arm file is not trusted.** `WORKDIR/.sessions/relaunch/arm-<session>.json` sits in the project, so a sandboxed Claude can write it, while the Stop hook and the restart executor run outside the sandbox. They take from it only the mode (`fresh` or `refresh`), the new session's name (control characters and leading dashes removed, 60 characters at most) and the handoff path, which must be a regular file directly inside `WORKDIR/<work>/handoffs/`. Everything else comes from the hook itself: the claude process is the hook's own ancestor, its parent must be the launcher named by `CLAUDE_UTILITY_LAUNCHER_PID`, a background job comes from `CLAUDE_JOB_DIR`, and a restart acts only when the arm file's session id equals the hook's. If the hook cannot see `CLAUDE_UTILITY_LAUNCHER_PID` or find a claude ancestor, nothing restarts.
 

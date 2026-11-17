@@ -15,6 +15,21 @@ from _helpers import PLUGIN, clean_env  # noqa: E402
 LAUNCHER = os.path.join(PLUGIN, "bin", "claude-session")
 START, END = ur.BLOCK_START, ur.BLOCK_END
 
+
+def install_helper(home):
+    """What install-wrapper does: relaunch_argv.py and pyrun next to the launcher, outside any project (P2-7)."""
+    d = os.path.join(home, ".local", "share", "claude-utility")
+    os.makedirs(d)
+    shutil.copyfile(os.path.join(PLUGIN, "lib", "relaunch_argv.py"), os.path.join(d, "relaunch_argv.py"))
+    shutil.copyfile(os.path.join(PLUGIN, "bin", "pyrun"), os.path.join(d, "pyrun"))
+
+
+def make_project(parent):
+    """The directory the launcher runs in. It must not be the repo: a helper inside the project is refused."""
+    proj = os.path.join(parent, "proj")
+    os.makedirs(os.path.join(proj, ".git"))
+    return proj
+
 # fake claude: log argv (NUL separated) and stdin, optionally ask for a relaunch
 FAKE = r'''#!/bin/sh
 n=$(cat "$FAKE_DIR/count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_DIR/count"
@@ -69,6 +84,8 @@ class OrigArgvTests(unittest.TestCase):
         self.exec = os.path.join(self.fake, "exec.py")
         with open(self.exec, "w") as fh:
             fh.write(EXEC)
+        self.proj = make_project(d)
+        install_helper(d)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -77,7 +94,7 @@ class OrigArgvTests(unittest.TestCase):
         env = clean_env(PATH=os.path.join(self.fake, "bin") + os.pathsep + os.environ["PATH"],
                         FAKE_DIR=self.fake, HOME=self.tmp.name, XDG_STATE_HOME=self.state,
                         LC_ALL="en_US.UTF-8", **extra)
-        return subprocess.run(["sh", LAUNCHER] + list(args), env=env, input="", capture_output=True)
+        return subprocess.run(["sh", LAUNCHER] + list(args), env=env, input="", capture_output=True, cwd=self.proj)
 
     def read_orig(self, n):
         raw = open(os.path.join(self.fake, "orig.%d" % n), "rb").read()
@@ -166,6 +183,8 @@ class LauncherTests(unittest.TestCase):
         self.request = ["-n", "my name", "it's a \"prompt\" with $(echo x) and `id`\nsecond line ☃"]
         with open(os.path.join(self.fake, "request.json"), "w", encoding="utf-8") as fh:
             json.dump(self.request, fh)
+        self.proj = make_project(d)
+        install_helper(d)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -174,7 +193,8 @@ class LauncherTests(unittest.TestCase):
         env = clean_env(PATH=os.path.join(self.fake, "bin") + os.pathsep + os.environ["PATH"],
                         FAKE_DIR=self.fake, FAKE_RELAUNCHES=str(relaunches), HOME=self.tmp.name,
                         XDG_STATE_HOME=os.path.join(self.tmp.name, "state"))
-        p = subprocess.run(["sh", LAUNCHER] + list(args), env=env, input=stdin, capture_output=True, text=True)
+        p = subprocess.run(["sh", LAUNCHER] + list(args), env=env, input=stdin, capture_output=True, text=True,
+                           cwd=self.proj)
         return p
 
     def test_syntax(self):
@@ -211,9 +231,9 @@ class LauncherTests(unittest.TestCase):
         os.makedirs(os.path.dirname(copy))
         shutil.copyfile(LAUNCHER, copy)
         env = clean_env(PATH=os.path.join(self.fake, "bin") + os.pathsep + os.environ["PATH"],
-                        FAKE_DIR=self.fake, FAKE_RELAUNCHES="1", HOME=d,
+                        FAKE_DIR=self.fake, FAKE_RELAUNCHES="1", HOME=os.path.join(d, "emptyhome"),  # no installed helper
                         XDG_STATE_HOME=os.path.join(d, "state"))
-        p = subprocess.run(["sh", copy], env=env, input="", capture_output=True, text=True)
+        p = subprocess.run(["sh", copy], env=env, input="", capture_output=True, text=True, cwd=self.proj)
         self.assertEqual(open(os.path.join(self.fake, "count")).read().strip(), "1")
         self.assertIn("cannot read the relaunch request", p.stderr)
 
@@ -225,9 +245,9 @@ class LauncherTests(unittest.TestCase):
         with open(os.path.join(d, "state", "claude-utility", "relaunch", "plugin-root"), "w") as fh:
             fh.write(PLUGIN + "\n")
         env = clean_env(PATH=os.path.join(self.fake, "bin") + os.pathsep + os.environ["PATH"],
-                        FAKE_DIR=self.fake, FAKE_RELAUNCHES="1", HOME=d,
+                        FAKE_DIR=self.fake, FAKE_RELAUNCHES="1", HOME=os.path.join(d, "emptyhome"),  # fallback path only
                         XDG_STATE_HOME=os.path.join(d, "state"))
-        subprocess.run(["sh", copy], env=env, input="", capture_output=True, text=True)
+        subprocess.run(["sh", copy], env=env, input="", capture_output=True, text=True, cwd=self.proj)
         self.assertEqual(open(os.path.join(self.fake, "count")).read().strip(), "2")
 
 

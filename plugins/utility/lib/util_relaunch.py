@@ -788,10 +788,15 @@ def cmd_install(args):
         script = "claude-session.ps1" if args.shell == "pwsh" else "claude-session"
         dest_dir = os.path.join(home, "bin") if args.shell == "pwsh" else os.path.join(home, ".local", "bin")
         dest = os.path.join(dest_dir, script)
+        # relaunch_argv.py and pyrun go next to the launcher, outside any project: the launcher runs them in your
+        # terminal and refuses a copy inside the current project (audit P2-7). The .ps1 launcher needs no helper.
+        hdir = os.path.join(os.path.dirname(dest_dir), "share", "claude-utility")
         if args.dry_run:
             print("dry-run: rc file %s (%s)" % (rc, "would change" if changed else "no change"))
             if not args.uninstall:
                 print("dry-run: would copy %s to %s" % (script, dest))
+                if args.shell != "pwsh":
+                    print("dry-run: would copy relaunch_argv.py and pyrun to %s" % hdir)
             print(block if not args.uninstall else "dry-run: would remove the value-harness block", end="")
             return 0
         if not args.uninstall:
@@ -803,6 +808,13 @@ def cmd_install(args):
             with open(os.path.join(sd, "plugin-root"), "w", encoding="utf-8") as fh:
                 fh.write(PLUGIN_ROOT + "\n")
             print("launcher: %s" % dest)
+            if args.shell != "pwsh":
+                os.makedirs(hdir, exist_ok=True)
+                shutil.copyfile(os.path.join(PLUGIN_ROOT, "lib", "relaunch_argv.py"),
+                                os.path.join(hdir, "relaunch_argv.py"))
+                shutil.copyfile(os.path.join(PLUGIN_ROOT, "bin", "pyrun"), os.path.join(hdir, "pyrun"))
+                os.chmod(os.path.join(hdir, "pyrun"), 0o755)
+                print("helper: %s" % hdir)
         if changed:
             if exists:
                 bak, n = "%s.value-harness.bak.%s" % (rc, _timestamp()), 1
