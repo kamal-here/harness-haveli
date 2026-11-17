@@ -352,11 +352,11 @@ def _check_hooks(c):
                 if not toks:
                     c.err("SV403", hpath, "%s handler has no command" % event)
                     continue
-                ok = (toks[0] in ("sh", "python3") and len(toks) > 1 and toks[1].startswith(ROOT_VAR)) \
+                ok = (toks[0] == "/bin/sh" and len(toks) > 1 and toks[1].startswith(ROOT_VAR)) \
                     or toks[0].startswith(ROOT_VAR)
                 if not ok:
-                    c.err("SV403", hpath, "%s hook command %r relies on PATH; start with sh or python3 plus "
-                          "a ${CLAUDE_PLUGIN_ROOT}/ script" % (event, " ".join(toks[:3])))
+                    c.err("SV403", hpath, "%s hook command %r relies on PATH; start with /bin/sh plus "
+                          "a ${CLAUDE_PLUGIN_ROOT}/ script (a bare sh or python3 can be planted)" % (event, " ".join(toks[:3])))
                 to = h.get("timeout")
                 if not isinstance(to, (int, float)) or isinstance(to, bool) or to <= 0:
                     c.err("SV404", hpath, "%s handler needs a positive timeout (seconds)" % event)
