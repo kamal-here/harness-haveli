@@ -46,7 +46,7 @@ sys.path.insert(0, sys.argv[0].rsplit("/", 1)[0])
 sys.path.insert(0, os.environ["UTIL_LIB"])
 import util_relaunch as ur, relaunch_argv as ra
 lp = int(sys.argv[1])
-argv = ur._original_argv(os.getpid(), lp)
+argv = ur._recorded_argv(lp)
 ur._write_json_atomic(os.path.join(ur.state_dir(), "%d.argv" % lp), ra.refresh_argv(argv, "sid-123"))
 """
 
@@ -131,23 +131,25 @@ class RecordedArgvTests(unittest.TestCase):
         with open(os.path.join(self.sd, "%d.orig" % pid), "wb") as fh:
             fh.write(data)
 
-    def test_prefers_file_over_ps(self):
+    def test_reads_the_recorded_file(self):
         self.write("-n\0a b\0héllo\0".encode("utf-8"))
         with mock.patch.object(ur, "_ps", side_effect=AssertionError("ps must not run")):
-            self.assertEqual(ur._original_argv(1, 4242), ["-n", "a b", "héllo"])
+            self.assertEqual(ur._recorded_argv(4242), ["-n", "a b", "héllo"])
 
     def test_json_form_from_powershell(self):
         self.write(b"\xef\xbb\xbf" + json.dumps(["-n", "a b"]).encode("utf-8"))
-        self.assertEqual(ur._original_argv(1, 4242), ["-n", "a b"])
+        self.assertEqual(ur._recorded_argv(4242), ["-n", "a b"])
 
-    def test_falls_back_when_missing_or_unreadable(self):
-        with mock.patch.object(ur, "_ps", return_value="/bin/claude --model opus"):
-            self.assertEqual(ur._original_argv(1, 777), ["--model", "opus"])
+    def test_missing_or_unreadable_gives_none_and_never_falls_back_to_ps(self):
+        """U9: the refresh argv comes only from the launcher's record, never from /proc or ps of a pid."""
+        with mock.patch.object(ur, "_ps", side_effect=AssertionError("ps must not run")):
+            self.assertIsNone(ur._recorded_argv(777))
             self.write(b"")
-            self.assertEqual(ur._original_argv(1, 4242), ["--model", "opus"])
-            p = os.path.join(self.sd, "5555.orig")
-            os.mkdir(p)  # a directory: open() fails
-            self.assertEqual(ur._original_argv(1, 5555), ["--model", "opus"])
+            self.assertIsNone(ur._recorded_argv(4242))
+            os.mkdir(os.path.join(self.sd, "5555.orig"))  # a directory is not a record
+            self.assertIsNone(ur._recorded_argv(5555))
+            os.symlink(os.path.join(self.sd, "4242.orig"), os.path.join(self.sd, "6666.orig"))  # nor is a link
+            self.assertIsNone(ur._recorded_argv(6666))
 
 
 class LauncherTests(unittest.TestCase):

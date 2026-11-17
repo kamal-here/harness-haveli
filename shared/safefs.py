@@ -13,6 +13,7 @@ Contract:
   open_append_fd(root, path)           -> fd     same checks; the caller closes the fd (relaunch log)
   read_text(root, path, limit=1 MiB, errors="replace") -> str
                                                  FileNotFoundError when missing; SafeFsError when over limit
+  read_bytes(root, path, limit=1 MiB)  -> bytes  same checks, no decoding
   remove_file(root, path)              -> bool   False when missing
   make_dirs(root, path)                -> path   creates missing dirs under root, link-safe
   inside(root, path)                   -> bool   True when path's real location is root or below it
@@ -38,8 +39,8 @@ import stat
 import sys
 import tempfile
 
-__all__ = ["SafeFsError", "write_text_atomic", "append_text", "open_append_fd", "read_text", "remove_file",
-           "make_dirs", "inside", "warn", "DEFAULT_LIMIT"]
+__all__ = ["SafeFsError", "write_text_atomic", "append_text", "open_append_fd", "read_text", "read_bytes",
+           "remove_file", "make_dirs", "inside", "warn", "DEFAULT_LIMIT"]
 
 DEFAULT_LIMIT = 1048576
 
@@ -321,6 +322,10 @@ def open_append_fd(root, path):
 
 
 def read_text(root, path, limit=DEFAULT_LIMIT, errors="replace", encoding="utf-8"):
+    return read_bytes(root, path, limit).decode(encoding, errors)
+
+
+def read_bytes(root, path, limit=DEFAULT_LIMIT):
     rr, pr, name = _locate(root, path)
     parent = _parent(rr, pr, False)
     try:
@@ -342,7 +347,7 @@ def read_text(root, path, limit=DEFAULT_LIMIT, errors="replace", encoding="utf-8
             os.close(fd)
     finally:
         _close(parent)
-    return b"".join(chunks).decode(encoding, errors)
+    return b"".join(chunks)
 
 
 def remove_file(root, path):

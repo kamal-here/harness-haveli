@@ -8,7 +8,10 @@ Contract:
   refresh_argv(argv, session_id)     -> [str]   flags kept; -p/--print, -r/--resume, -c/--continue,
                                                  --session-id, --fork-session and the positional
                                                  prompt dropped; `--resume <session_id>` added
-  fresh_argv(name, handoff_path)     -> [str]   ["-n", name, seed]; the handoff text is never inlined
+  fresh_argv(name, handoff_path)     -> [str]   ["-n", clean_name(name), "--", seed]; the handoff text is never inlined
+  clean_name(name)                   -> str     control characters and leading dashes removed, at most 60 chars,
+                                                 "session" when nothing is left; the name comes from a file a
+                                                 sandboxed process can write, so it can never look like a flag
   seed_prompt(handoff_path)          -> str
   quote_args(argv)                   -> str     shlex-quoted words, byte-exact under sh
   CLI: relaunch_argv.py FILE         FILE is a JSON list of strings; prints quote_args(list)
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import sys
 
@@ -121,8 +125,20 @@ def seed_prompt(handoff_path):
     return "Read the handoff at %s first, then continue." % handoff_path
 
 
+_CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
+NAME_LIMIT = 60
+
+
+def clean_name(name, default="session"):
+    if not isinstance(name, str):
+        return default
+    s = re.sub(r"\s+", " ", _CTRL.sub(" ", name)).strip()
+    s = re.sub(r"^[-\s]+", "", s)  # a leading dash would make the name look like a flag
+    return s[:NAME_LIMIT].rstrip() or default
+
+
 def fresh_argv(name, handoff_path):
-    return ["-n", name, seed_prompt(handoff_path)]
+    return ["-n", clean_name(name), "--", seed_prompt(handoff_path)]
 
 
 def quote_args(argv):

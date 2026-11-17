@@ -204,6 +204,15 @@ class Common:
             fh.write(b"ok \xff\xfe end\n")
         self.assertEqual(safefs.read_text(self.root, self.p("f.txt")), "ok �� end\n")
 
+    def test_read_bytes_keeps_every_byte(self):
+        raw = b"a\0b\xff\r\n"
+        with open(self.p("raw.bin"), "wb") as fh:
+            fh.write(raw)
+        self.assertEqual(safefs.read_bytes(self.root, self.p("raw.bin")), raw)
+        os.symlink(self.victim, self.p("link.bin"))
+        with self.assertRaises(safefs.SafeFsError):
+            safefs.read_bytes(self.root, self.p("link.bin"))
+
     def test_read_missing_file_is_file_not_found(self):
         with self.assertRaises(FileNotFoundError):
             safefs.read_text(self.root, self.p("nope.txt"))
