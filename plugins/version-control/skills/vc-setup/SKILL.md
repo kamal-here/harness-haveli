@@ -28,6 +28,7 @@ The command guard blocks git commands. The sandbox adds an OS layer: the shell c
    - After the move to GitHub, allow `github.com`. The guard and GitHub rulesets then stop pushes to `main`.
    - A new `vc.protected` branch needs this skill again, so its refs are added.
    - The guard denies Claude changes that weaken these settings and asks for other changes to them.
+   - In a repo that stores refs as reftable (`extensions.refStorage`), these file-path denies cannot protect refs and only the command guard applies; `vc-sandbox` prints a warning, so pass it on.
    Tell the user to restart Claude Code or run `/sandbox` to confirm.
 7. Ask whether to set `vc.branchUser` and `vc.protected`. If yes, run `git config vc.branchUser <name>` and `git config --add vc.protected <branch>`.
    Done when: `git config --get-all vc.protected` shows the value. The guard asks before each write; tell the user to approve.
