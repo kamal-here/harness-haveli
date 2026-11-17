@@ -197,7 +197,8 @@ class PathCases(unittest.TestCase):
             self.assertV(self.fil("Write", os.path.join(data, name), content=""), "deny", "39")
             self.assertV(self.bash("touch %s/%s" % (data, name)), "deny", "39")
             self.assertV(self.bash("echo 1 > %s/%s" % (data, name)), "deny", "39")
-        self.assertV(self.fil("Write", os.path.join(data, "notes.txt"), content=""), "none")
+        # V3b, row 39f (decided SQ-4): anything under ~/.claude/plugins asks, and a plugin data dir may hold code
+        self.assertV(self.fil("Write", os.path.join(data, "notes.txt"), content=""), "ask", "39f")
 
     def test_R39_kill_switch_in_the_configured_data_dir(self):
         d = tempfile.TemporaryDirectory()

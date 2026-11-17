@@ -466,6 +466,15 @@ class R39b(SettingsBase):
         self.chk_bash("ln -sf /tmp/settings.local.json .claude/", "deny", "39b")
         self.assertEqual(self.bash("cp /tmp/other.json .claude/").verdict, "none")
 
+    def test_R39b_ps_copy_into_the_claude_dir_by_name_is_deny(self):
+        # OOS-1 from the V3b review: PowerShell must match the Bash verdict above
+        for cmd in ("Copy-Item /tmp/settings.local.json .claude/",
+                    "Copy-Item -Path /tmp/settings.local.json -Destination .claude",
+                    "cpi /tmp/settings.local.json .claude/",
+                    "Move-Item /tmp/settings.local.json .claude/"):
+            self.chk_bash(cmd, "deny", "39b", tool="PowerShell")
+        self.assertEqual(self.bash("Copy-Item /tmp/other.json .claude/", tool="PowerShell").verdict, "none")
+
     def test_R39b_moving_or_deleting_it_is_deny(self):
         self.chk_bash("mv .claude/settings.local.json /tmp/x.json", "deny", "39b")
         self.chk_bash("rm .claude/settings.local.json", "deny", "39b")

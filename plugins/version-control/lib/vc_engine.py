@@ -16,7 +16,9 @@ carried dangerouslyDisableSandbox, row 39c), gitleaks_timeout (seconds, tests).
 Rows added by V3: 39a (a settings edit that changes the sandbox, permissions or excludedCommands), 39b (a
 shell write to a settings file, `claude --settings`), 39c (a command that asks to leave the sandbox), 39d (a file
 tool on a secret file), 39e (a settings edit that adds or changes a key run outside the sandbox: hooks,
-statusLine, MCP servers, env ...); lib/vc_settings.py holds the settings analysis.
+statusLine, MCP servers, env ...); lib/vc_settings.py holds the settings analysis. V3b adds 39f (a write to code or
+config Claude Code runs outside the sandbox: ~/.claude.json, .mcp.json, ~/.claude/plugins, .claude/hooks, the scripts
+settings hooks and statusLine name; lib/vc_paths.py exec_code) and denies a non-strict-JSON settings result (39a).
 
 adapted-from: none (original implementation)
 """
@@ -55,6 +57,7 @@ HINTS = {
     "39b": "The sandbox is what keeps main safe.",
     "39c": "Outside the sandbox a command can move main.",
     "39d": "Edit secret files yourself, or approve this edit if you meant it.",
+    "39f": "Hooks, status lines, MCP servers and plugins run with full access, so approve this only if you meant it.",
 }
 _SYSTEM_BIN = ("/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/", "/usr/local/bin/", "/usr/local/sbin/", "/opt/homebrew/bin/",
                "/opt/homebrew/sbin/")
@@ -951,6 +954,9 @@ class Engine(object):
                         self.check_remove_target(self.paths.norm(p, scope.cwd), "mv", True, scope)
             for d in dests:
                 self.check_write_arg(d, "write", scope)
+                self.settings_into_dir(srcs, d, scope)                  # row 39b, as for Bash cp/mv into .claude/
+                for child in self.children_in_dir(srcs, d, scope):      # row 39f: `Copy-Item x.sh hooks\`
+                    self.check_exec_target(child, "write")
             return ("opaque", None)
         if name in self._PS_WRITE:
             pn = ("path", "literalpath", "pspath", "lp", "filepath")
@@ -1515,9 +1521,13 @@ class Engine(object):
                     i += 2
                     continue
                 i += 1
-        if base in ("awk", "gawk", "mawk", "nawk") and any(a.t == "inplace" for a in rest):
-            # gawk -i inplace 'program' FILE...: FILE is rewritten
-            pos = [a for a in rest if not a.t.startswith("-") and a.t != "inplace"]
+        def _inplace_word(a):          # `-i inplace`, `-i inplace.awk`, `-i /usr/share/awk/inplace.awk`
+            return posixpath.basename(a.t) in ("inplace", "inplace.awk")
+
+        if base in ("awk", "gawk", "mawk", "nawk") and any(
+                _inplace_word(a) or (a.t.startswith("-") and "inplace" in a.t) for a in rest):
+            # gawk -i inplace 'program' FILE...: FILE is rewritten (also `-iinplace`, `--include=inplace`)
+            pos = [a for a in rest if not a.t.startswith("-") and not _inplace_word(a)]
             for a in (pos if any(x.t in ("-f", "--file") for x in rest) else pos[1:]):
                 self.check_write_arg(a, "write", scope)
         if stdin is not None and stdin[0] == "literal":
@@ -1622,6 +1632,22 @@ class Engine(object):
             if sub and sub[0] == "marketplace" and len(toks) > j + 2 and toks[j + 2] == "remove":
                 self.ask("39", "removing a plugin marketplace")
 
+    # short options that take a value: the rest of the cluster (or the next word) is that value, not more flags.
+    # Any other letter is read as a flag without a value, so an unknown letter never hides the output option.
+    _CURL_VALUE = frozenset("AbcCdDeEFHKmPQrtTuUwxXyYz")
+    _WGET_VALUE = frozenset("aABDeiIloPQRtTUwX")
+
+    @staticmethod
+    def _short_output(t, letter, value_letters):
+        """The output file in the short-option cluster `t`: its text after `letter`, "" when the value is the next
+        word, None when the cluster has no output option."""
+        for j in range(1, len(t)):
+            if t[j] == letter:
+                return t[j + 1:]
+            if t[j] in value_letters:
+                return None
+        return None
+
     def do_download(self, name, rest, scope):
         """The output file of a download command (`-o FILE` / `-O FILE`) is a write target (rows 37, 38, 39, 39b)."""
         outs = []
@@ -1635,17 +1661,35 @@ class Engine(object):
                     continue
                 if t.startswith("--output="):
                     outs.append(A(t.split("=", 1)[1], rest[i].u))
-                elif t.startswith("-o") and len(t) > 2 and not t.startswith("--"):
-                    outs.append(A(t[2:], rest[i].u))
+                elif t.startswith("-") and not t.startswith("--"):
+                    val = self._short_output(t, "o", self._CURL_VALUE)        # `-ofile`, `-sSLo f`, `-no f`
+                    if val:
+                        outs.append(A(val, rest[i].u))
+                    elif val == "" and i + 1 < len(rest):
+                        outs.append(rest[i + 1])
+                        i += 2
+                        continue
             else:
                 if t in ("-O", "--output-document") and i + 1 < len(rest):
                     outs.append(rest[i + 1])
                     i += 2
                     continue
-                if t.startswith("--output-document="):
-                    outs.append(A(t.split("=", 1)[1], rest[i].u))
-                elif t.startswith("-O") and len(t) > 2 and not t.startswith("--"):
-                    outs.append(A(t[2:], rest[i].u))
+                if t.startswith("--") and len(t.split("=", 1)[0]) >= 10 and \
+                        "--output-document".startswith(t.split("=", 1)[0]):   # getopt_long: `--output-doc=f`
+                    if "=" in t:
+                        outs.append(A(t.split("=", 1)[1], rest[i].u))
+                    elif i + 1 < len(rest):
+                        outs.append(rest[i + 1])
+                        i += 2
+                        continue
+                elif t.startswith("-") and not t.startswith("--"):
+                    val = self._short_output(t, "O", self._WGET_VALUE)        # `-Ofile`, `-qO f`, `-4O f`
+                    if val:
+                        outs.append(A(val, rest[i].u))
+                    elif val == "" and i + 1 < len(rest):
+                        outs.append(rest[i + 1])
+                        i += 2
+                        continue
             i += 1
         for a in outs:
             if not a.u:
@@ -1848,6 +1892,11 @@ class Engine(object):
         else:
             self.ask("39b", "a write to a Claude settings file")
 
+    def check_exec_target(self, full, kind="write"):
+        """Row 39f for a writer that does not go through check_write_arg (git writing a named path)."""
+        if kind == "write" and self.paths.exec_code(full):
+            self.ask("39f", vc_paths.EXEC_CODE_WHAT)
+
     def check_settings_dir_remove(self, full, kind="remove"):
         """Deleting, moving or copying over a `.claude` dir, or a dir that holds one, takes its settings
         files with it."""
@@ -1866,19 +1915,22 @@ class Engine(object):
             if self.paths.settings_kind_of(child) is not None:
                 self.check_settings_target(child, kind)
 
-    def settings_into_dir(self, sources, dest, scope):
-        """`cp x.json .claude/` writes <dest>/<basename of x.json>: check that file for row 39b."""
+    def children_in_dir(self, sources, dest, scope):
+        """The files a copy, move or link into the dir `dest` writes: <dest>/<basename of each source>. Empty when
+        `dest` is not a dir (then `dest` itself is the file written)."""
         if dest is None or dest.u or (scope.cwd is None and not dest.t.startswith(("/", "~"))):
-            return
+            return []
         dfull = self.paths.norm(dest.t, scope.cwd)
-        if not (os.path.isdir(dfull) or dest.t.endswith("/")):
-            return
-        for s in sources:
-            if s.u or not s.t:
-                continue
-            child = posixpath.join(dfull, posixpath.basename(s.t.rstrip("/")))
+        if not (os.path.isdir(dfull) or dest.t.endswith(("/", "\\"))):
+            return []
+        return [posixpath.join(dfull, posixpath.basename(s.t.rstrip("/\\"))) for s in sources if not s.u and s.t]
+
+    def settings_into_dir(self, sources, dest, scope):
+        """`cp x.json .claude/` writes <dest>/<basename of x.json>: check that file for rows 39b and 39f."""
+        for child in self.children_in_dir(sources, dest, scope):
             self.check_settings_target(child, "write")
             self.check_settings_dir_remove(child, "write")
+            self.check_exec_target(child, "write")                   # row 39f: `mv /tmp/x/.mcp.json .`
 
     def check_write_arg(self, a, kind, scope, settings=True):
         if a.t.startswith("/dev/") or a.t in ("-", ""):
@@ -2141,8 +2193,15 @@ class Engine(object):
         rows = {"guard": "39", "exec": "39e"}
         for level, what, k in vc_settings.assess(old_obj or {}, new_obj, self.settings_ctx(kind, base)):
             self.add(level, rows.get(k, "39a"), what)
-        if vc_settings.parse(new_text) is None:
-            self.ask("39a", "a settings file edit whose result is not valid JSON")
+        if vc_settings.parse_strict(new_text) is None:
+            # SQ-1: the result parses only as JSONC (a comment, a trailing comma) or holds NaN or Infinity. Claude
+            # Code reads settings files as strict JSON and skips a file it cannot parse, so a file that holds the
+            # sandbox loses it
+            if holds_sandbox:
+                self.deny("39a", "a settings file edit whose result is not strict JSON (a comment, trailing comma or "
+                                 "NaN) makes Claude Code skip the file and its sandbox")
+            else:
+                self.ask("39a", "a settings file edit whose result is not valid JSON")
 
     # ------------------------------------------------------------ result
     def result(self):

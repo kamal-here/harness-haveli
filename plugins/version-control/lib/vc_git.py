@@ -379,6 +379,7 @@ def _generic_options(C):
         if eng.paths.in_git_dir(full) is not None:
             eng.deny("37", "git would write output inside a git dir")
         eng.check_settings_target(full, "write")
+        eng.check_exec_target(full, "write")
 
 
 # ---------------------------------------------------------------- helpers
@@ -826,7 +827,8 @@ def _paths_rule(C, paths):
 
 
 def _settings_paths(C, paths, kind):
-    """Row 39b: git writing, removing or moving a Claude settings file named on the command line."""
+    """Rows 39b and 39f: git writing, removing or moving a Claude settings file, or code that Claude Code runs
+    outside the sandbox, named on the command line."""
     eng = C.eng
     base = C.repo.dir if C.repo is not None and C.repo.dir else C.scope.cwd      # `git -C dir` paths are relative to dir
     for a in paths:
@@ -834,6 +836,7 @@ def _settings_paths(C, paths, kind):
             continue
         full = eng.paths.norm(a.t, base)
         eng.check_settings_target(full, kind)
+        eng.check_exec_target(full, kind)                        # row 39f
         if posixpath.basename(full).lower() == ".claude":         # `.` and other whole-tree specs are left out
             eng.check_settings_dir_remove(full, kind)
 

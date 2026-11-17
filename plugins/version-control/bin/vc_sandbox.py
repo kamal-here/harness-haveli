@@ -17,6 +17,9 @@ Contract:
   vc-setup passes ${CLAUDE_PLUGIN_DATA} and ${CLAUDE_PLUGIN_ROOT}. Both are denied for writes, except a
   plugin root inside the current project (a development checkout): sandboxed tools such as sync_shared.py
   must still write there, so it is skipped and the reason is printed.
+  A repo with `extensions.refStorage=reftable` keeps its refs in .git/reftable, not in the files above, so file-path
+  denies cannot protect them (denying reftable/ would block every commit). show and apply then print a warning to
+  stderr: only the command guard applies. apply still writes the other entries.
 """
 import json
 import os
@@ -25,6 +28,8 @@ import subprocess
 import sys
 
 DEFAULT_PROTECTED = ("main", "master")
+REFTABLE_WARNING = ("warning: this repository stores its refs in the reftable format (extensions.refStorage=reftable), "
+                    "so the file-path denies cannot protect its refs; only the command guard applies here")
 OPTIONS = ("--repo", "--data-dir", "--plugin-root")
 
 
@@ -39,6 +44,12 @@ def common_dir(repo="."):
     if rc != 0 or not out.strip():
         raise RuntimeError("not a git repository: %s" % repo)
     return out.strip()
+
+
+def uses_reftable(repo="."):
+    """True when `extensions.refStorage` is `reftable` (the value is read without case)."""
+    rc, out = _git(repo, "config", "--get", "extensions.refStorage")
+    return rc == 0 and out.strip().lower() == "reftable"
 
 
 def toplevel(repo="."):
@@ -186,6 +197,8 @@ def main(argv):
         cd = common_dir(repo)
         frag, notes = build(cd, protected_names(repo), opts.get("--data-dir") or None, opts.get("--plugin-root") or None,
                             toplevel(repo))
+        if uses_reftable(repo):
+            notes.insert(0, REFTABLE_WARNING)
         if args[0] == "show":
             print(json.dumps(frag, indent=2))
         else:
