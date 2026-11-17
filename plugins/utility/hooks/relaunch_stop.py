@@ -1,6 +1,7 @@
 """Stop hook: start the detached restart executor when /fresh or /refresh armed one.
 
-Risk check first (background tasks, crons, uncommitted changes) unless armed with --force.
+The arm file is read from <project root>/WORKDIR/.sessions/relaunch, found from the hook input's cwd
+(old data-dir path as a fallback). Risk check first (background tasks, crons, uncommitted changes) unless armed with --force.
 """
 import os
 import sys

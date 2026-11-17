@@ -24,8 +24,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/writing.md` once if you have not this ses
    Save it: `util-handoff write --title "<short title>" --from - <<'EOF'` with the brief on the next lines and `EOF` to close. It prints the path. Done when it exits 0. A refusal names the line to fix; fix it and run again.
 2. Point the next session at it: `util-handoff pending set <path>`.
    Done when it prints the path.
-3. Arm the restart: `util-relaunch arm --mode fresh --data ${CLAUDE_PLUGIN_DATA} --handoff <path> --name "<short title>"`, adding `--force` if the user passed it.
-   - The output says `risk: uncommitted changes`: ask the user (multiple choice: restart anyway, commit first, cancel). On "restart anyway" run the command again with `--force`. On "cancel" run `util-relaunch disarm --data ${CLAUDE_PLUGIN_DATA}`.
+3. Arm the restart: `util-relaunch arm --mode fresh --handoff <path> --name "<short title>"`, adding `--force` if the user passed it.
+   - The output says `risk: uncommitted changes`: ask the user (multiple choice: restart anyway, commit first, cancel). On "restart anyway" run the command again with `--force`. On "cancel" run `util-relaunch disarm`.
    - The Stop hook also pauses when background tasks or crons are running; the user answers with `/utility:fresh --force` or waits.
 4. Run `util-relaunch status` and tell the user what happens next, in two lines:
    - `wrapper`: this session restarts when this turn ends, and the new one reads the handoff.
