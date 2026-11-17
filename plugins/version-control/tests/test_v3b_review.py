@@ -1,0 +1,75 @@
+"""V3b fresh-context review (fix-mode). Each `test_REV3B_*` test fails on 6264dca; each `test_still_*` test guards
+against a false ask or deny and passes before and after the fixes.
+  F1 a cp, mv, ln, install, rsync, ditto, git mv or PowerShell copy or move into a directory writes
+     <dir>/<basename of the source>: row 39f must check that file, as row 39b already does
+  F2 curl and wget output options in a short cluster with any no-value flag (`curl -no f`, `wget -4O f`) and
+     wget's abbreviated long options (`--output-doc=f`) are outputs
+  F3 the fast path must not skip an awk `-i inplace` or `ruby -i` rewrite, and the engine reads every gawk
+     in-place form (`-iinplace`, `--include=inplace`)
+  F4 the fast path must not skip the PowerShell `clc` (Clear-Content) alias
+  F5 SQ-1: NaN, Infinity and -Infinity are not strict JSON (Claude Code's JSON.parse rejects them)
+  F6 row 39f: a project `.claude/hooks` dir or `.mcp.json` reached through its real path (a symlinked `.claude`)
+Fixtures live in temp dirs; no real settings file is read or written."""
+import json
+import os
+import unittest
+
+from _helpers import rows_of, run_hook
+from test_v3_settings import LOCAL, SHARED
+from test_v3b_39f import R39fBase
+import vc_fast
+
+
+class Base(R39fBase):
+    def setUp(self):
+        super().setUp()
+        self.hooks_settings("$CLAUDE_PROJECT_DIR/scripts/guard.py")
+        self.src = os.path.join(self.tmp, "incoming")
+        os.makedirs(self.src)
+        for n in (".mcp.json", "guard.py", "other.py"):
+            open(os.path.join(self.src, n), "w").close()
+
+    def ask39f(self, cmd, tool="Bash"):
+        d = self.bash(cmd, tool=tool)
+        shown = cmd.replace(self.tmp, "$T")
+        self.assertEqual(d.verdict, "ask", "%s: %s %s" % (shown, d.verdict, d.reason))
+        self.assertIn("39f", rows_of(d), shown)
+        self.assertTrue(vc_fast.looks_risky(cmd, tool == "PowerShell"), "fast path skips %r" % shown)
+
+    def none(self, cmd, tool="Bash"):
+        d = self.bash(cmd, tool=tool)
+        self.assertEqual((d.verdict, rows_of(d)), ("none", []), cmd.replace(self.tmp, "$T"))
+
+
+# ================================================================= F1
+class F1IntoDir(Base):
+    def test_REV3B_F1_bash_copy_or_move_into_a_dir_asks_for_the_child(self):
+        s = self.src
+        for cmd in ("mv %s/.mcp.json ." % s, "mv %s/.mcp.json %s/" % (s, self.root), "cp %s/.mcp.json ./" % s,
+                    "mv -t . %s/.mcp.json" % s, "cp %s/guard.py scripts/" % s, "cp %s/guard.py scripts" % s,
+                    "install %s/guard.py scripts/" % s, "install -t scripts %s/guard.py" % s, "cp -t scripts %s/guard.py" % s,
+                    "rsync %s/.mcp.json ./" % s, "ditto %s/guard.py scripts/" % s, "gcp %s/guard.py scripts" % s,
+                    "ln -s %s/.mcp.json ." % s, "ln %s/guard.py scripts/" % s):
+            self.ask39f(cmd)
+
+    def test_REV3B_F1_git_mv_into_a_dir_asks_for_the_child(self):
+        os.makedirs(self.root + "/sub")
+        open(self.root + "/sub/.mcp.json", "w").close()
+        self.ask39f("git mv sub/.mcp.json .")
+        self.ask39f("git mv sub/.mcp.json ./")
+
+    def test_REV3B_F1_powershell_copy_or_move_into_a_dir_asks_for_the_child(self):
+        s = self.src
+        for cmd in ("Copy-Item %s/.mcp.json ." % s, "Copy-Item -Path %s/.mcp.json -Destination ." % s,
+                    "Move-Item %s/guard.py scripts" % s, "cpi %s/guard.py scripts/" % s, "mi %s/.mcp.json ." % s):
+            self.ask39f(cmd, tool="PowerShell")
+
+    def test_still_none_for_a_copy_of_another_file_into_a_dir(self):
+        s = self.src
+        for cmd in ("cp %s/other.py scripts/" % s, "mv %s/other.py ." % s, "cp %s/other.py src" % s):
+            self.none(cmd)
+        self.none("Copy-Item %s/other.py scripts" % s, tool="PowerShell")
+
+
+if __name__ == "__main__":
+    unittest.main()

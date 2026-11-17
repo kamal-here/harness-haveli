@@ -954,6 +954,8 @@ class Engine(object):
                         self.check_remove_target(self.paths.norm(p, scope.cwd), "mv", True, scope)
             for d in dests:
                 self.check_write_arg(d, "write", scope)
+                for child in self.children_in_dir(srcs, d, scope):      # row 39f: `Copy-Item x.sh hooks\`
+                    self.check_exec_target(child, "write")
             return ("opaque", None)
         if name in self._PS_WRITE:
             pn = ("path", "literalpath", "pspath", "lp", "filepath")
@@ -1886,19 +1888,22 @@ class Engine(object):
             if self.paths.settings_kind_of(child) is not None:
                 self.check_settings_target(child, kind)
 
-    def settings_into_dir(self, sources, dest, scope):
-        """`cp x.json .claude/` writes <dest>/<basename of x.json>: check that file for row 39b."""
+    def children_in_dir(self, sources, dest, scope):
+        """The files a copy, move or link into the dir `dest` writes: <dest>/<basename of each source>. Empty when
+        `dest` is not a dir (then `dest` itself is the file written)."""
         if dest is None or dest.u or (scope.cwd is None and not dest.t.startswith(("/", "~"))):
-            return
+            return []
         dfull = self.paths.norm(dest.t, scope.cwd)
-        if not (os.path.isdir(dfull) or dest.t.endswith("/")):
-            return
-        for s in sources:
-            if s.u or not s.t:
-                continue
-            child = posixpath.join(dfull, posixpath.basename(s.t.rstrip("/")))
+        if not (os.path.isdir(dfull) or dest.t.endswith(("/", "\\"))):
+            return []
+        return [posixpath.join(dfull, posixpath.basename(s.t.rstrip("/\\"))) for s in sources if not s.u and s.t]
+
+    def settings_into_dir(self, sources, dest, scope):
+        """`cp x.json .claude/` writes <dest>/<basename of x.json>: check that file for rows 39b and 39f."""
+        for child in self.children_in_dir(sources, dest, scope):
             self.check_settings_target(child, "write")
             self.check_settings_dir_remove(child, "write")
+            self.check_exec_target(child, "write")                   # row 39f: `mv /tmp/x/.mcp.json .`
 
     def check_write_arg(self, a, kind, scope, settings=True):
         if a.t.startswith("/dev/") or a.t in ("-", ""):
