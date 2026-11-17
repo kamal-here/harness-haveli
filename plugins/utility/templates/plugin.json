@@ -1,0 +1,8 @@
+{
+  "name": "{{name}}",
+  "version": "0.1.0",
+  "description": "<One sentence: what the plugin gives its user.>",
+  "author": { "name": "value-harness" },
+  "license": "MIT",
+  "keywords": []
+}

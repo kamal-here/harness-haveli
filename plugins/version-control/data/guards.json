@@ -1,0 +1,3 @@
+{
+  "guards": ["vc_guard", "file_guard"]
+}

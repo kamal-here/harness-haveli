@@ -1,0 +1,144 @@
+#!/bin/sh
+# pyrun: run a script with the first Python >= 3.9 found (python3, py -3, python), isolated (-I -S).
+# Leading flags (before the script path):
+#   --strict  no Python found: print the reason on stderr and exit 2 (a PreToolUse hook exit 2 blocks the
+#             tool call; exit 127 would let it run on Claude Code before 2.1.295). Guards use this.
+#   --ask     no Python found: print a PreToolUse "ask" JSON object on stdout and exit 0.
+# Environment (for manual runs): PYRUN_ON_MISSING=ask is the same as --ask; PYRUN_STRICT=1 exits 127.
+# With neither, a missing Python exits 0 silently so non-guard hooks never break a session.
+# Speed: python3 is exec'd without a version probe (the guard scripts check the version themselves),
+# which keeps the cost near one interpreter start.
+#
+# Which interpreter (audit P2-2): the guard runs outside the sandbox, and a sandboxed command can write the
+# project. A `python3` planted in a PATH entry inside the project (.venv/bin, node_modules/.bin, ...) would run
+# on every hook event and switch every guard off. So the PATH is walked here and these entries are skipped:
+# empty and relative ones, and any entry, or any binary (through symlinks), inside the project root
+# ($CLAUDE_PROJECT_DIR, else the git top level found by walking up from $PWD), $PWD or the plugin root.
+# The result is exec'd by absolute path. No fixed fallback list: with no trusted Python the guard blocks (--strict).
+# No process is started for this (only builtins), except /usr/bin/readlink (never a PATH lookup) for a symlinked
+# binary; with no readlink a symlinked binary is skipped.
+set -f
+unset CDPATH
+mode=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --strict) mode="strict"; shift ;;
+    --ask) mode="ask"; shift ;;
+    *) break ;;
+  esac
+done
+[ -z "$mode" ] && [ "${PYRUN_ON_MISSING:-}" = "ask" ] && mode="ask"
+
+ok() { "$@" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; }
+
+nl='
+'
+here=${PWD:-.}
+roots=""
+readlink_bin=""
+for _x in /usr/bin/readlink /bin/readlink; do
+  if [ -x "$_x" ]; then readlink_bin=$_x; break; fi
+done
+
+# phys DIR: _P = the physical (symlink-free) path of DIR; fails when DIR is not a directory. Uses `cd -P`, then
+# returns to the starting directory, so no subshell is needed.
+phys() {
+  cd -P "$1" >/dev/null 2>&1 || { cd "$here" >/dev/null 2>&1; return 1; }
+  _P=$PWD
+  cd "$here" >/dev/null 2>&1
+  return 0
+}
+
+# add_root DIR: remember DIR and its physical path as places a sandboxed command can write.
+add_root() {
+  case "$1" in ""|/|/usr|/usr/|/bin|/bin/|/usr/bin|/usr/bin/) return 0 ;; esac   # a root that holds the system dirs is ignored
+  case "$nl$roots" in *"$nl$1$nl"*) ;; *) roots="$roots$1$nl" ;; esac
+  if phys "$1"; then
+    case "$_P" in /|/usr|/bin|/usr/bin) return 0 ;; esac
+    case "$nl$roots" in *"$nl$_P$nl"*) ;; *) roots="$roots$_P$nl" ;; esac
+  fi
+  return 0
+}
+
+# under PATH: is PATH equal to, or below, a remembered root?
+under() {
+  _rr=$roots
+  while [ -n "$_rr" ]; do
+    _r=${_rr%%"$nl"*}
+    _rr=${_rr#*"$nl"}
+    case "$1" in "$_r"|"$_r"/*) return 0 ;; esac
+  done
+  return 1
+}
+
+top=""
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
+  top=$CLAUDE_PROJECT_DIR
+else
+  d=$here
+  while [ -n "$d" ] && [ "$d" != "/" ]; do
+    if [ -e "$d/.git" ]; then top=$d; break; fi
+    d=${d%/*}
+  done
+fi
+add_root "$top"
+add_root "$here"
+case "$0" in
+  */*) bin=${0%/*} ;;
+  *) bin=. ;;
+esac
+case "$bin" in /*) ;; *) bin=$here/$bin ;; esac
+if phys "$bin"; then add_root "${_P%/*}"; fi
+add_root "${bin%/*}"
+
+# find_bin NAME: _F = the first executable NAME in a trusted PATH entry (absolute path); fails when there is none.
+find_bin() {
+  _rest=$PATH:
+  while [ -n "$_rest" ]; do
+    _e=${_rest%%:*}
+    _rest=${_rest#*:}
+    case "$_e" in /*) ;; *) continue ;; esac            # empty and relative entries
+    under "$_e" && continue
+    _c=$_e/$1
+    [ -f "$_c" ] && [ -x "$_c" ] || continue
+    phys "$_e" || continue
+    under "$_P" && continue                                # an entry that is a symlink into the project
+    _f=$_c
+    _n=0
+    while [ -L "$_f" ]; do                                 # a binary that is a symlink into the project
+      _n=$((_n + 1))
+      [ "$_n" -gt 8 ] && continue 2
+      [ -n "$readlink_bin" ] || continue 2
+      _t=$("$readlink_bin" "$_f" 2>/dev/null) || continue 2
+      case "$_t" in /*) _f=$_t ;; *) _f=${_f%/*}/$_t ;; esac
+    done
+    phys "${_f%/*}" || continue
+    under "$_P" && continue
+    _F=$_c
+    return 0
+  done
+  return 1
+}
+
+if find_bin python3; then
+  exec "$_F" -I -S "$@"
+fi
+if find_bin py && ok "$_F" -3; then
+  exec "$_F" -3 -I -S "$@"
+fi
+if find_bin python && ok "$_F"; then
+  exec "$_F" -I -S "$@"
+fi
+msg="Python 3.9+ not found; the version-control guard cannot run (macOS: xcode-select --install or brew install python; Windows: winget install Python.Python.3.12)"
+echo "pyrun: $msg" >&2
+if [ "$mode" = "strict" ]; then
+  exit 2
+fi
+if [ "$mode" = "ask" ]; then
+  echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Python 3.9+ not found; the version-control guard cannot run, so confirm this call yourself."}}'
+  exit 0
+fi
+if [ "${PYRUN_STRICT:-}" = "1" ]; then
+  exit 127
+fi
+exit 0

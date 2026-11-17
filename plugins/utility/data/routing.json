@@ -1,0 +1,166 @@
+{
+  "_doc": "Single source for model and effort routing. U4 generates agents/*.md from this file; sm-validate checks every agent against it.",
+  "tiers": {
+    "scout": {
+      "model": "haiku",
+      "effort": "low",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "read_only": true,
+      "fix_mode": false,
+      "use_for": "Read-only search: find files, symbols and facts, then summarise briefly. Keep prompts under 100K tokens.",
+      "never_for": "Edits, judgement calls, security review."
+    },
+    "mechanic": {
+      "model": "haiku",
+      "effort": "low",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "read_only": false,
+      "fix_mode": false,
+      "use_for": "Renames, boilerplate and formatting done exactly as instructed, with no design choices.",
+      "never_for": "Anything that needs a design decision."
+    },
+    "test-writer": {
+      "model": "sonnet",
+      "effort": "low",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "read_only": false,
+      "fix_mode": false,
+      "use_for": "Writing tests at agreed seams, red first, without touching production code.",
+      "never_for": "Choosing the seams or changing production code."
+    },
+    "builder": {
+      "model": "sonnet",
+      "effort": "medium",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "read_only": false,
+      "fix_mode": false,
+      "use_for": "Implementing one slice from a finished plan or brief, with its tests.",
+      "never_for": "Planning, money paths, review of its own work."
+    },
+    "specialist": {
+      "model": "sonnet",
+      "effort": "high",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "read_only": false,
+      "fix_mode": false,
+      "use_for": "UI, front-end and tricky features that need deeper reasoning than the builder.",
+      "never_for": "Money paths."
+    },
+    "money-path-builder": {
+      "model": "sonnet",
+      "effort": "xhigh",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "read_only": false,
+      "fix_mode": false,
+      "use_for": "Auth, payments, trading orders, broker keys and other money paths. Never the cheap tier.",
+      "never_for": "Routine work."
+    },
+    "debugger": {
+      "model": "sonnet",
+      "effort": "max",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "read_only": false,
+      "fix_mode": false,
+      "use_for": "A bug nobody can find after normal debugging: reproduce, isolate, fix.",
+      "never_for": "A bug with a known cause."
+    },
+    "planner": {
+      "model": "opus",
+      "effort": "high",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "read_only": true,
+      "fix_mode": false,
+      "use_for": "Plans, architecture, slicing and one-way-door decisions, read-only.",
+      "never_for": "Implementation."
+    },
+    "reviewer": {
+      "model": "sonnet",
+      "effort": "high",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash",
+        "Edit"
+      ],
+      "read_only": false,
+      "fix_mode": true,
+      "escalate": {
+        "model": "opus",
+        "effort": "high",
+        "when": "A one-way door, a critical (gray-box-exempt) module, or a retro showing a Sonnet review miss."
+      },
+      "use_for": "Fresh-context review of finished work: tests first, validated findings, never its author. Commits fixes on the slice branch only.",
+      "never_for": "Reviewing work it authored."
+    },
+    "security-auditor": {
+      "model": "opus",
+      "effort": "max",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "read_only": true,
+      "fix_mode": false,
+      "use_for": "Security audits of money paths, secret handling and guard policies, read-only.",
+      "never_for": "Routine review or edits."
+    }
+  },
+  "reviewer_opus_triggers": [
+    "The change is a one-way door.",
+    "The change touches a critical module that CODING_STANDARDS exempts from gray-box testing.",
+    "A retro found that a Sonnet review missed a defect of this kind."
+  ]
+}

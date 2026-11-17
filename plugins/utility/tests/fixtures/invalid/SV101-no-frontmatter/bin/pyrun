@@ -1,0 +1,21 @@
+#!/bin/sh
+# pyrun: run a script with the first Python >= 3.9 found (python3, py -3, python), isolated (-I).
+# No Python found: print an install hint to stderr and exit 0 so hooks never break a session.
+# PYRUN_STRICT=1 exits 127 instead.
+
+ok() { "$@" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; }
+
+if command -v python3 >/dev/null 2>&1 && ok python3; then
+  exec python3 -I "$@"
+fi
+if command -v py >/dev/null 2>&1 && ok py -3; then
+  exec py -3 -I "$@"
+fi
+if command -v python >/dev/null 2>&1 && ok python; then
+  exec python -I "$@"
+fi
+echo "pyrun: Python 3.9+ not found; install it (macOS: xcode-select --install or brew install python; Windows: winget install Python.Python.3.12)" >&2
+if [ "${PYRUN_STRICT:-}" = "1" ]; then
+  exit 127
+fi
+exit 0

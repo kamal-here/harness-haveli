@@ -1,0 +1,2 @@
+#!/bin/sh
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/util_state.py" "$@"

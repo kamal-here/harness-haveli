@@ -1,0 +1,13 @@
+{
+  "name": "fx",
+  "owner": {
+    "name": "x"
+  },
+  "plugins": [
+    {
+      "name": "fixture-valid",
+      "source": "./plugins/fixture-valid",
+      "version": "9.9.9"
+    }
+  ]
+}

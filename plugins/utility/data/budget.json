@@ -1,0 +1,18 @@
+{
+  "_doc": "Model-visible always-on token caps per plugin (plan section 9). sm-budget exits 1 over any cap.",
+  "total": 2000,
+  "dynamic": {
+    "utility": 300
+  },
+  "plugins": {
+    "utility": 1050,
+    "version-control": 150,
+    "workflow": 50,
+    "coding": 200,
+    "value-ledger": 50,
+    "design": 150,
+    "docs-writing": 50,
+    "research": 150,
+    "self-learning": 200
+  }
+}

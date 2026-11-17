@@ -1,0 +1,111 @@
+#!/bin/sh
+# pyrun: run a script with the first Python >= 3.9 found (python3, py -3, python), isolated (-I).
+# No Python found: print an install hint to stderr and exit 0 so hooks never break a session.
+# PYRUN_STRICT=1 exits 127 instead.
+# PYRUN_ON_MISSING=ask prints a PreToolUse "ask" JSON object on stdout and exits 0, so a guard
+# hook that cannot run asks the user instead of silently allowing the tool call.
+#
+# Which binary runs (audit P2-2). Hooks run outside the sandbox, and the user's PATH can hold a directory inside
+# the project (an activated .venv, direnv, node_modules/.bin, the in-place marketplace's plugins/<p>/bin) that a
+# sandboxed process can write. So the lookup tries /usr/bin and /bin first (override: PYRUN_SYSTEM_DIRS, a
+# colon list, which the tests use to simulate "no Python"), then the PATH entries, and skips empty
+# and relative entries and anything whose real location (the directory, or the file after following symlinks) is
+# inside the project root or this plugin's root. The project root is $CLAUDE_PROJECT_DIR and the nearest ancestor
+# of the current directory that has .git or WORKDIR/ (as workdir.find_root does). The few external tools this
+# script needs (readlink) are taken from the system dirs only, never from the user's PATH, and the user's PATH is
+# put back before the final exec so the hook sees the PATH it was started with.
+# Same rule as safe_which in shared/safefs.py.
+
+user_path=$PATH
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+system_dirs=${PYRUN_SYSTEM_DIRS:-/usr/bin:/bin}
+
+PROBE='import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)'
+
+# $1 = start dir (physical); prints the nearest ancestor with .git or WORKDIR/, else the start dir
+find_root() {
+  fr_d=$1
+  while :; do
+    if [ -e "$fr_d/.git" ] || [ -d "$fr_d/WORKDIR" ]; then printf '%s\n' "$fr_d"; return 0; fi
+    fr_p=${fr_d%/*}
+    [ -n "$fr_p" ] || fr_p=/
+    if [ "$fr_p" = "$fr_d" ]; then break; fi
+    fr_d=$fr_p
+  done
+  printf '%s\n' "$1"
+}
+
+case "$0" in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+plugin_root=$(cd "$self_dir/.." 2>/dev/null && pwd -P) || plugin_root=
+cwd_real=$(pwd -P 2>/dev/null) || cwd_real=
+proj_root=
+[ -n "$cwd_real" ] && proj_root=$(find_root "$cwd_real")
+proj_env=
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then proj_env=$(cd "$CLAUDE_PROJECT_DIR" 2>/dev/null && pwd -P) || proj_env=; fi
+
+# $1 = physical path; success when it is inside the project or the plugin
+unsafe() {
+  for un_r in "$proj_root" "$proj_env" "$plugin_root"; do
+    [ -n "$un_r" ] || continue
+    [ "$un_r" = / ] && return 0
+    case "$1/" in "$un_r"/*) return 0 ;; esac
+  done
+  return 1
+}
+
+# $1 = file; prints its physical path after following symlinks (at most 10 levels)
+real_of() {
+  ro_f=$1
+  ro_n=0
+  while [ -L "$ro_f" ] && [ "$ro_n" -lt 10 ]; do
+    ro_t=$(readlink "$ro_f" 2>/dev/null) || break
+    case "$ro_t" in /*) ro_f=$ro_t ;; *) ro_f=${ro_f%/*}/$ro_t ;; esac
+    ro_n=$((ro_n + 1))
+  done
+  ro_d=$(cd "${ro_f%/*}" 2>/dev/null && pwd -P) || return 1
+  printf '%s/%s\n' "$ro_d" "${ro_f##*/}"
+}
+
+# $1 = candidate path, $2 = optional interpreter flag (py -3); success when it is a safe Python >= 3.9
+usable() {
+  [ -f "$1" ] && [ -x "$1" ] || return 1
+  us_real=$(real_of "$1") || return 1
+  unsafe "$us_real" && return 1
+  if [ -n "$2" ]; then "$1" "$2" -c "$PROBE" >/dev/null 2>&1; else "$1" -c "$PROBE" >/dev/null 2>&1; fi
+}
+
+# $1 = name, $2 = optional interpreter flag; prints the first usable absolute path
+find_python() {
+  fp_name=$1
+  fp_flag=$2
+  fp_ifs=$IFS
+  IFS=:
+  set -f
+  for fp_dir in $system_dirs; do
+    IFS=$fp_ifs
+    case "$fp_dir" in /*) ;; *) continue ;; esac
+    if usable "$fp_dir/$fp_name" "$fp_flag"; then printf '%s\n' "$fp_dir/$fp_name"; return 0; fi
+  done
+  IFS=:
+  for fp_dir in $user_path; do
+    IFS=$fp_ifs
+    case "$fp_dir" in /*) ;; *) continue ;; esac   # empty and relative entries are skipped
+    fp_real=$(cd "$fp_dir" 2>/dev/null && pwd -P) || continue
+    unsafe "$fp_real" && continue
+    if usable "$fp_dir/$fp_name" "$fp_flag"; then printf '%s\n' "$fp_dir/$fp_name"; return 0; fi
+  done
+  return 1
+}
+
+if cand=$(find_python python3 ""); then PATH=$user_path; exec "$cand" -I "$@"; fi
+if cand=$(find_python py -3); then PATH=$user_path; exec "$cand" -3 -I "$@"; fi
+if cand=$(find_python python ""); then PATH=$user_path; exec "$cand" -I "$@"; fi
+echo "pyrun: Python 3.9+ not found; install it (macOS: xcode-select --install or brew install python; Windows: winget install Python.Python.3.12)" >&2
+if [ "${PYRUN_ON_MISSING:-}" = "ask" ]; then
+  echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Python 3.9+ not found; value-harness guard cannot run."}}'
+  exit 0
+fi
+if [ "${PYRUN_STRICT:-}" = "1" ]; then
+  exit 127
+fi
+exit 0

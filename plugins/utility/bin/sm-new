@@ -1,0 +1,3 @@
+#!/bin/sh
+# sm-new: scaffold a skill, agent, hook, guard rule, context rule or check from templates/.
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/sm_new.py" "$@"
