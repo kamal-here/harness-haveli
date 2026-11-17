@@ -77,6 +77,14 @@ INTERPRETERS = ("python", "python2", "python3", "pypy", "pypy3", "node", "nodejs
                 "php", "osascript", "awk", "gawk", "mawk", "nawk", "pwsh", "powershell", "lua", "tclsh", "rscript")
 RUNNERS = ("make", "gmake", "npm", "pnpm", "yarn", "npx", "just", "task", "cargo", "go", "gradle", "mvn", "rake",
            "bundle", "pip", "pip3", "xargs", "find", "parallel", "claude", "gh", "git", "hub", "source", ".")
+
+
+def is_runner_name(name):
+    """A command word that stands for git, gh, a shell, an interpreter or a task runner."""
+    return (name in RUNNERS or name in SHELLS or name in INTERPRETERS or name.startswith("git-")
+            or re.match(r"^(python|pypy)[\d.]*$", name) is not None or name in ("hub",))
+
+
 REMOVERS = ("rm", "rmdir", "unlink", "trash", "trash-put", "shred", "srm", "rimraf")
 RISKY_VERBS = ("push", "send-pack", "http-push", "update-ref", "symbolic-ref", "reset", "rebase", "merge", "commit",
                "checkout", "switch", "restore", "clean", "branch", "filter-branch", "filter-repo", "reflog", "gc",
@@ -755,8 +763,7 @@ class Engine(object):
         return ("/" in t or "\\" in t) and not t.startswith(_SYSTEM_BIN)
 
     def is_runner_name(self, name):
-        return (name in RUNNERS or name in SHELLS or name in INTERPRETERS or name.startswith("git-")
-                or re.match(r"^(python|pypy)[\d.]*$", name) is not None or name in ("hub",))
+        return is_runner_name(name)
 
     def dispatch(self, name, rest, words, scope, penv, depth, stdin, env_clear, trailing):
         import vc_git

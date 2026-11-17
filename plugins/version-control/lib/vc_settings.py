@@ -21,6 +21,13 @@ Contract:
       level 'deny' | 'ask'; kind 'weaken' | 'excluded' | 'perm' | 'generic' | 'exec' (row 39e) |
       'guard' (row 39: hooks or the version-control plugin switched off)
   covers_runner(word, ctx) -> bool              a command word that stands for git, gh, a shell or a runner
+  weak_sandbox_entries(obj, ctx, protected=(), scalars=True) -> [(level, key, detail)]
+      What one settings object, read as a whole and not as a change, leaves weak (the same predicates as `assess`):
+      level 'deny' (weak) or 'ask' (a command outside the sandbox that is not git, gh, a shell or a runner); key is a
+      dotted settings key; detail is a command word or an allowWrite path (never anything else from the file), or None.
+      `protected`: absolute paths the sandbox denies for writes, which an allowWrite entry may not cover.
+      `scalars`: also report enabled / allowUnsandboxedCommands / failIfUnavailable that are set to the weak value
+      (a higher-precedence scope can override the file being written; a lower one cannot).
 Reasons never carry a value from the file.
 
 adapted-from: none (original implementation)
@@ -34,7 +41,7 @@ import posixpath
 import re
 
 __all__ = ["parse", "parse_strict", "parse_lenient", "read_text", "has_sandbox_key", "apply_edit", "Ctx", "assess", "covers_runner",
-           "MAX_BYTES"]
+           "weak_sandbox_entries", "MAX_BYTES"]
 
 MAX_BYTES = 8 * 1024 * 1024        # the hook input cap: a file the guard cannot read is never compared
 _MISSING = object()
@@ -448,6 +455,39 @@ def assess(old, new, ctx):
     out.extend(_guard_off(old, new))
     out.extend(_exec_keys(old, new))
     out.sort(key=lambda t: 0 if t[0] == "deny" else 1)
+    return out
+
+
+SANDBOX_SCALARS = (("enabled", True), ("allowUnsandboxedCommands", False), ("failIfUnavailable", True))
+
+
+def _safe_detail(text):
+    return re.sub(r"[^A-Za-z0-9._/@:+=~,*-]", "?", str(text))[:80]
+
+
+def weak_sandbox_entries(obj, ctx, protected=(), scalars=True):
+    """See the module docstring. `obj` is a parsed settings object."""
+    out = []
+    obj = obj if isinstance(obj, dict) else {}
+    sb = obj.get("sandbox") if isinstance(obj.get("sandbox"), dict) else {}
+    if scalars:
+        for key, strong in SANDBOX_SCALARS:
+            if key in sb and sb[key] is not strong:
+                out.append(("deny", "sandbox." + key, None))
+    for e in _entries(sb, "excludedCommands"):
+        word = _first_word(e)
+        out.append(("deny" if covers_runner(word, ctx) else "ask", "sandbox.excludedCommands", _safe_detail(word)))
+    for e in _entries(sb, "filesystem", "allowWrite"):
+        if _covers_main(e, ctx) or any(_covers(v, p, ctx) for v in _variants(e, ctx) for p in protected):
+            out.append(("deny", "sandbox.filesystem.allowWrite", _safe_detail(e)))
+    for parent, key, _what in _ESCAPES:
+        node = sb.get(parent) if parent else sb
+        v = node.get(key, _MISSING) if isinstance(node, dict) else _MISSING
+        if v not in (_MISSING, False, None):
+            out.append(("deny", "sandbox." + ((parent + ".") if parent else "") + key, None))
+    for r in _entries(_perm_obj(obj), "allow"):
+        if _edit_rule(r, ctx) == "main":
+            out.append(("deny", "permissions.allow", "an Edit or Write rule over the refs of main"))
     return out
 
 

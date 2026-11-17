@@ -1,5 +1,7 @@
+import atexit
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -7,6 +9,9 @@ import unittest
 from _helpers import PLUGIN, clean_env
 
 BIN = os.path.join(PLUGIN, "bin")
+# vc-sandbox reads ~/.claude/settings.json (audit P2-4): the tools run with an empty home, never the developer's own
+EMPTY_HOME = tempfile.mkdtemp(prefix="vc-test-home-")
+atexit.register(shutil.rmtree, EMPTY_HOME, True)
 
 
 def git(cwd, *args):
@@ -19,7 +24,7 @@ def git(cwd, *args):
 
 def tool(name, args, cwd=None):
     p = subprocess.run(["sh", os.path.join(BIN, name)] + list(args), capture_output=True, text=True,
-                       cwd=cwd, env=clean_env())
+                       cwd=cwd, env=clean_env(HOME=EMPTY_HOME))
     return p.returncode, p.stdout, p.stderr
 
 

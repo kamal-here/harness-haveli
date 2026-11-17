@@ -18,10 +18,12 @@ The command guard blocks git commands. The sandbox adds an OS layer: the shell c
 2. Run `vc-sandbox show --plugin-root "${CLAUDE_PLUGIN_ROOT}" --data-dir "${CLAUDE_PLUGIN_DATA}"`.
    Done when: it prints JSON with `sandbox.enabled`, `allowUnsandboxedCommands: false`, `failIfUnavailable: true` and absolute `denyWrite` paths: `refs/heads/<name>` and `logs/refs/heads/<name>` under the git common dir for `main`, `master`, each `vc.protected` value and the remote HEAD branch, then `packed-refs`, the data folder and the plugin folder.
    If stderr has `note: the plugin root ... is inside the project`, this is a development checkout. The plugin folder is left out on purpose so sandboxed tools such as `sync_shared.py` can still write there. Tell the user.
+   If stderr has `warning:` lines, a settings file keeps the sandbox weak (a git, gh or shell `excludedCommands`, an `allowWrite` over protected refs, a weak flag). Pass each line on to the user.
 3. Show that exact JSON to the user.
 4. Ask a multiple-choice question, recommended option first: write it to `.claude/settings.local.json` (machine-local, recommended), to `.claude/settings.json` (shared), or do not write.
 5. After the answer, run `vc-sandbox apply <file> --plugin-root "${CLAUDE_PLUGIN_ROOT}" --data-dir "${CLAUDE_PLUGIN_DATA}"`. It merges into existing JSON and keeps other keys.
    Done when: it prints `vc-sandbox: merged into <file>`.
+   If it fails with exit 3 and prints `vc-sandbox: refused:` lines, a settings file still holds entries that keep the sandbox weak, and nothing was written. Show the lines to the user and stop with `BLOCKED`. Do not edit those settings yourself; the user removes the entries, then you run apply again.
 6. State these costs:
    - Claude cannot run `git gc` or `git pack-refs`.
    - A tool that writes outside the project may need `allowWrite`.

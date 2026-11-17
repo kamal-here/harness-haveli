@@ -39,7 +39,7 @@ Claude never merges into `main` and never pushes. The skills prepare work and pr
 | `repo-bootstrap` | `/version-control:repo-bootstrap` | `git init -b main`, `.gitignore`, bootstrap commit, first branch |
 | `vc-setup` | `/version-control:vc-setup` | proposes the sandbox that blocks writes to the refs and reflogs of `main`, `master` and every `vc.protected` branch, to `packed-refs`, the guard's data folder and the plugin folder; writes only after you choose a file |
 
-Helpers in `bin/`: `vc-msglint`, `vc-prbody`, `vc-gone`, `vc-sandbox` (Python 3.9 stdlib, tests in `tests/test_bin_*.py`). `vc-sandbox show` and `apply` print a warning when `git config extensions.refStorage` is `reftable`: refs then live in `.git/reftable`, the file-path denies cannot protect them and only the command guard applies (`apply` still writes the other entries).
+Helpers in `bin/`: `vc-msglint`, `vc-prbody`, `vc-gone`, `vc-sandbox` (Python 3.9 stdlib, tests in `tests/test_bin_*.py`). `vc-sandbox show` and `apply` print a warning when `git config extensions.refStorage` is `reftable`: refs then live in `.git/reftable`, the file-path denies cannot protect them and only the command guard applies (`apply` still writes the other entries). `vc-sandbox` also reads the user, project and local settings files (and the managed file): `apply` refuses, prints each entry and exits 3 without writing when one keeps the sandbox weak (`excludedCommands` for git, gh, a shell or a runner; `allowWrite` over a denied path; `filesystem.disabled`; `enabled` false or `allowUnsandboxedCommands` true in a scope that outranks the target; an unreadable scope). `show` prints the same findings as `warning:` lines.
 
 ## Settings (git config)
 | Key | Meaning |

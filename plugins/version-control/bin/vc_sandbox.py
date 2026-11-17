@@ -7,6 +7,18 @@ Contract:
   vc-sandbox apply FILE [--repo DIR] [--data-dir DIR] [--plugin-root DIR]
       show prints the config JSON (no write); apply merges it into FILE (created if missing) and keeps
       other keys. Notes go to stderr so stdout stays valid JSON. Exit 2 outside a repo or on unreadable JSON.
+  Weak entries (audit P2-4). The sandbox is only as strong as the weakest scope Claude Code reads, so both commands
+  read the user (~/.claude/settings.json), project (.claude/settings.json) and local (.claude/settings.local.json)
+  files, and the managed file when one exists. These keep the sandbox weak: `excludedCommands` that cover git, gh, a
+  shell, an interpreter or a runner; `filesystem.allowWrite` over a path the sandbox denies (the refs of every protected
+  branch, packed-refs, the data folder, the plugin folder, the git dir or the repo); `filesystem.disabled`,
+  `allowAppleEvents`, `allowNestedUserNamespaces`; an Edit or Write allow rule over the refs of main; `enabled` false,
+  `allowUnsandboxedCommands` true or `failIfUnavailable` false in a scope that outranks FILE (precedence: managed, local,
+  project, user); a scope file that cannot be read as JSON. `apply` REFUSES instead of editing: it prints each entry
+  with its scope and file, writes nothing and exits 3 (the choice: a refusal never deletes something the user wrote).
+  `enabled`, `allowUnsandboxedCommands` and `failIfUnavailable` inside FILE itself are set to the strong value and
+  each change is printed. `excludedCommands` for other programs (docker ...) only print a note. `show` prints the same
+  findings as `warning:` lines and still exits 0 (it writes nothing).
   denyWrite holds absolute paths built from the full protected set: main, master, every `vc.protected`
   value (globs stay globs) and the branch each refs/remotes/<r>/HEAD points to. Each name gives
   <git-common-dir>/refs/heads/<name> and <git-common-dir>/logs/refs/heads/<name>; then
@@ -34,6 +46,9 @@ DEFAULT_PROTECTED = ("main", "master")
 REFTABLE_WARNING = ("warning: this repository stores its refs in the reftable format (extensions.refStorage=reftable), "
                     "so the file-path denies cannot protect its refs; only the command guard applies here")
 OPTIONS = ("--repo", "--data-dir", "--plugin-root")
+EXIT_REFUSED = 3
+SCOPE_RANK = {"user": 0, "project": 1, "local": 2, "managed": 3}      # higher overrides lower
+MANAGED_FILES = ("/Library/Application Support/ClaudeCode/managed-settings.json", "/etc/claude-code/managed-settings.json")
 
 
 def _git(repo, *args):
@@ -154,7 +169,7 @@ def merge(existing, fragment):
     return out
 
 
-def apply(path, fragment):
+def _load(path):
     existing = {}
     if os.path.exists(path):
         with open(path, encoding="utf-8") as fh:
@@ -163,12 +178,127 @@ def apply(path, fragment):
             existing = json.loads(text)
             if not isinstance(existing, dict):
                 raise ValueError("%s is not a JSON object" % path)
-    merged = merge(existing, fragment)
+    return existing
+
+
+def _write(path, merged):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(merged, fh, indent=2)
         fh.write("\n")
+
+
+def apply(path, fragment):
+    merged = merge(_load(path), fragment)
+    _write(path, merged)
     return merged
+
+
+def _fold(path):
+    return path.lower() if os.name == "nt" or sys.platform == "darwin" else path
+
+
+def settings_files(repo):
+    """[(scope, path)]: the user, project and local files and the managed file(s)."""
+    files = [("user", os.path.join(os.path.expanduser("~"), ".claude", "settings.json"))]
+    top = toplevel(repo)
+    if top:
+        files.append(("project", os.path.join(top, ".claude", "settings.json")))
+        files.append(("local", os.path.join(top, ".claude", "settings.local.json")))
+    files.extend(("managed", p) for p in MANAGED_FILES)
+    return files
+
+
+def _read_scope(path):
+    """(object | None, 'ok' | 'missing' | 'unreadable'); the file is read as Claude Code reads it (comments and
+    trailing commas allowed)."""
+    import vc_settings
+    if not os.path.exists(path):
+        return None, "missing"
+    text = vc_settings.read_text(path)
+    if text is None:
+        return None, "unreadable"
+    if not text.strip():
+        return {}, "ok"
+    obj = vc_settings.parse_lenient(text)
+    return (obj, "ok") if obj is not None else (None, "unreadable")
+
+
+def _ctx(scope, top, repo, common, data_dir, plugin_root):
+    import vc_engine
+    import vc_settings
+    home = os.path.expanduser("~")
+    bases = [os.path.join(home, ".claude")] if scope == "user" else ([top] if top else [])
+    roots = [r for r in (top, os.path.realpath(repo)) if r]
+    guard = [os.path.realpath(p) for p in (data_dir, plugin_root) if p]
+    return vc_settings.Ctx(home, bases, roots, [common], guard,
+                           lambda n: vc_engine.is_runner_name(n) or n in vc_engine.Engine._WRAPPERS,
+                           os.name == "nt" or sys.platform == "darwin")
+
+
+def scope_report(repo, frag, common, dest=None, merged=None, data_dir=None, plugin_root=None):
+    """(weak, notes), each [(scope, path, key, detail)]. `merged` is what `dest` will hold after the merge; the other
+    scope files are read from disk. An unreadable file has key 'unreadable'."""
+    import vc_settings
+    top = toplevel(repo)
+    protected = frag["sandbox"]["filesystem"]["denyWrite"]
+    dest_real = _fold(os.path.realpath(dest)) if dest else None
+    files = settings_files(repo)
+    dest_rank = None
+    for scope, path in files:
+        if dest_real and _fold(os.path.realpath(path)) == dest_real:
+            dest_rank = SCOPE_RANK[scope]
+    weak, notes = [], []
+    matched = False
+    for scope, path in files:
+        if dest_real and _fold(os.path.realpath(path)) == dest_real:
+            obj, matched = merged, True
+        else:
+            obj, state = _read_scope(path)
+            if state == "missing":
+                continue
+            if state == "unreadable":
+                (notes if scope == "managed" else weak).append((scope, path, "unreadable", None))
+                continue
+        # a scalar in a scope below FILE is overridden by FILE; arrays merge across every scope
+        scalars = dest_rank is None or SCOPE_RANK[scope] >= dest_rank
+        ctx = _ctx(scope, top, repo, common, data_dir, plugin_root)
+        for level, key, detail in vc_settings.weak_sandbox_entries(obj, ctx, protected, scalars):
+            (weak if level == "deny" else notes).append((scope, path, key, detail))
+    if dest_real and not matched:
+        ctx = _ctx("project", top, repo, common, data_dir, plugin_root)
+        for level, key, detail in vc_settings.weak_sandbox_entries(merged, ctx, protected, True):
+            (weak if level == "deny" else notes).append(("target", dest, key, detail))
+    return weak, notes
+
+
+def _describe(key, detail):
+    if key == "unreadable":
+        return "cannot be read as JSON, so it cannot be checked"
+    if key == "sandbox.excludedCommands":
+        return "%s runs `%s` outside the sandbox" % (key, detail)
+    if key == "sandbox.filesystem.allowWrite":
+        return "%s covers a path the sandbox denies (%s)" % (key, detail)
+    if key == "permissions.allow":
+        return "%s holds %s" % (key, detail)
+    if key in ("sandbox.enabled", "sandbox.allowUnsandboxedCommands", "sandbox.failIfUnavailable"):
+        return "%s is set to the weak value and overrides this file" % key
+    return "%s is on" % key
+
+
+def _lines(prefix, items):
+    return ["vc-sandbox: %s %s settings (%s): %s" % (prefix, scope, path, _describe(key, detail))
+            for scope, path, key, detail in items]
+
+
+def _tightened(existing, frag):
+    sb = existing.get("sandbox") if isinstance(existing.get("sandbox"), dict) else {}
+    out = []
+    for key in ("enabled", "allowUnsandboxedCommands", "failIfUnavailable"):
+        new = frag["sandbox"][key]
+        if key in sb and sb[key] is not new:
+            out.append("vc-sandbox: set sandbox.%s to %s (was %s)" % (key, json.dumps(new), json.dumps(sb[key])[:40]))
+    return out
 
 
 def _options(args):
@@ -197,22 +327,34 @@ def main(argv):
         print(__doc__)
         return 0 if args and args[0] in ("-h", "--help") else 2
     repo = opts.get("--repo") or "."
+    data_dir, plugin_root = opts.get("--data-dir") or None, opts.get("--plugin-root") or None
     try:
         cd = common_dir(repo)
-        frag, notes = build(cd, protected_names(repo), opts.get("--data-dir") or None, opts.get("--plugin-root") or None,
-                            toplevel(repo))
+        frag, notes = build(cd, protected_names(repo), data_dir, plugin_root, toplevel(repo))
         if uses_reftable(repo):
             notes.insert(0, REFTABLE_WARNING)
         if args[0] == "show":
             print(json.dumps(frag, indent=2))
+            weak, wnotes = scope_report(repo, frag, cd, None, None, data_dir, plugin_root)
+            notes += _lines("warning:", weak) + _lines("note:", wnotes)
         else:
             if len(args) < 2:
                 print("vc-sandbox: apply needs a FILE", file=sys.stderr)
                 return 2
-            apply(args[1], frag)
+            existing = _load(args[1])
+            merged = merge(existing, frag)
+            weak, wnotes = scope_report(repo, frag, cd, args[1], merged, data_dir, plugin_root)
+            if weak:
+                for line in _lines("refused:", weak):
+                    print(line, file=sys.stderr)
+                print("vc-sandbox: refused: nothing was written. Remove or fix these entries by hand, then run apply again; "
+                      "apply never deletes an entry you wrote.", file=sys.stderr)
+                return EXIT_REFUSED
+            _write(args[1], merged)
+            notes = _tightened(existing, frag) + notes + _lines("note:", wnotes)
             print("vc-sandbox: merged into %s" % args[1])
         for n in notes:
-            print("vc-sandbox: " + n, file=sys.stderr)
+            print(n if n.startswith("vc-sandbox: ") else "vc-sandbox: " + n, file=sys.stderr)
         return 0
     except (RuntimeError, ValueError, OSError) as exc:
         print("vc-sandbox: %s" % exc, file=sys.stderr)
