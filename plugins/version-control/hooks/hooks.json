@@ -35,7 +35,7 @@
             "onFailure": "block"
           }
         ],
-        "matcher": "Edit|Write|NotebookEdit"
+        "matcher": "Edit|Write|NotebookEdit|MultiEdit"
       }
     ]
   }

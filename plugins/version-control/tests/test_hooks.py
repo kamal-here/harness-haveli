@@ -141,6 +141,10 @@ class HookEndToEnd(unittest.TestCase):
         rc, out, err = run_hook("file_guard.py", {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": os.path.join(self.root, ".git", "HEAD")},
                                                   "cwd": self.root}, data=self.data)
         self.assertEqual(decision(out), "deny")
+        rc, out, err = run_hook("file_guard.py", {"tool_name": "MultiEdit", "cwd": self.root, "tool_input": {
+            "file_path": os.path.join(self.root, ".git", "HEAD"), "edits": [{"old_string": "a", "new_string": "b"}]}},
+            data=self.data)
+        self.assertEqual(decision(out), "deny")
         rc, out, err = run_hook("file_guard.py", {"tool_name": "Write", "tool_input": "nope", "cwd": self.root}, data=self.data)
         self.assertEqual(decision(out), "ask")
         rc, out, err = run_hook("file_guard.py", {"tool_name": "Bash", "tool_input": {}, "cwd": self.root}, data=self.data)
@@ -150,9 +154,10 @@ class HookEndToEnd(unittest.TestCase):
         with open(os.path.join(PLUGIN, "hooks", "hooks.json")) as fh:
             groups = json.load(fh)["hooks"]["PreToolUse"]
         by_matcher = {g["matcher"]: g["hooks"][0] for g in groups}
-        self.assertEqual(set(by_matcher), {"Bash|Monitor|PowerShell", "Edit|Write|NotebookEdit"})
+        file_matcher = "Edit|Write|NotebookEdit|MultiEdit"  # file_guard.FILE_TOOLS: every one must reach the hook
+        self.assertEqual(set(by_matcher), {"Bash|Monitor|PowerShell", file_matcher})
         self.assertTrue(by_matcher["Bash|Monitor|PowerShell"]["args"][-3].endswith("hooks/vc_guard.py"))
-        self.assertTrue(by_matcher["Edit|Write|NotebookEdit"]["args"][-3].endswith("hooks/file_guard.py"))
+        self.assertTrue(by_matcher[file_matcher]["args"][-3].endswith("hooks/file_guard.py"))
         for h in by_matcher.values():
             self.assertEqual(h["command"], "sh")
             self.assertTrue(h["args"][0].startswith("${CLAUDE_PLUGIN_ROOT}/bin/pyrun"))
