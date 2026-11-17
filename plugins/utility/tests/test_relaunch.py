@@ -356,6 +356,34 @@ class SandboxArmTests(unittest.TestCase):
             self.assertNotIn(".local", body(fn), fn)
 
 
+    def test_arm_defers_launcher_check_when_ps_cannot_run(self):
+        if os.access(self.ro, os.W_OK):
+            self.skipTest("cannot make a directory read-only (running as root?)")
+        fake = os.path.join(os.path.dirname(self.root), "fakebin")
+        os.makedirs(fake)
+        with open(os.path.join(fake, "ps"), "w") as fh:
+            fh.write("#!/bin/sh\necho 'ps: Operation not permitted' >&2\nexit 126\n")
+        os.chmod(os.path.join(fake, "ps"), 0o755)
+        env = arm_env(CLAUDE_PID=str(FAKE_PID), CLAUDE_UTILITY_WRAPPER="1",
+                      CLAUDE_UTILITY_LAUNCHER_PID=str(os.getpid()), HOME=self.ro,
+                      PATH=fake + os.pathsep + os.environ["PATH"])
+        rc, out, err = run_cli(["arm", "--mode", "refresh"], env, self.root)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("armed (launcher check deferred to the restart hook)", out)
+        rec = ur.load_arm(self.root, "sess1")
+        self.assertEqual((rec["launcher_pid"], rec["claude_pid"], rec["runner"]),
+                         (os.getpid(), FAKE_PID, "wrapper"))
+
+    def test_real_mismatch_keeps_stale_wrapper_message(self):
+        env = {"CLAUDE_CODE_SESSION_ID": "s", "CLAUDE_PID": str(FAKE_PID), "CLAUDE_UTILITY_WRAPPER": "1",
+               "CLAUDE_UTILITY_LAUNCHER_PID": str(FAKE_LAUNCHER)}
+        with mock.patch.object(ur, "_alive", return_value=True), \
+                mock.patch.object(ur, "_ppid", return_value=4):
+            d = ur.detect(env)
+        self.assertEqual(d["mode"], "none")
+        self.assertIn("stale wrapper", d["why"])
+
+
 class ExecutorTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -420,6 +448,15 @@ class ExecutorTests(unittest.TestCase):
         with mock.patch.object(ur, "_ppid", return_value=1234):
             self.assertIn("not the parent", self.run_exec())
         self.assertEqual(self.killed, [])
+        self.assertFalse(os.path.exists(self.req_file()))  # no argv request written
+        self.assertIsNone(ur.load_arm(self.root, "s1", self.data))  # disarmed
+        self.assertIn("not the parent", open(ur.log_path(self.data)).read())  # and logged
+
+    def test_launcher_is_parent_proceeds(self):
+        write_arm(self.root)
+        self.assertTrue(self.run_exec().startswith("ok"))
+        self.assertEqual(self.killed, [FAKE_PID])
+        self.assertTrue(os.path.exists(self.req_file()))
 
     def test_expired_arm_aborts(self):
         write_arm(self.root, expires=time.time() - 5)

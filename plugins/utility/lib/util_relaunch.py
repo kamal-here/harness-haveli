@@ -219,7 +219,8 @@ def detect(env=None):
     """-> dict(mode, why, claude_pid, launcher_pid, job_id)."""
     env = os.environ if env is None else env
     sid = env.get("CLAUDE_CODE_SESSION_ID")
-    out = {"mode": "none", "why": "", "claude_pid": None, "launcher_pid": None, "job_id": None}
+    out = {"mode": "none", "why": "", "claude_pid": None, "launcher_pid": None, "job_id": None,
+           "deferred": False}
     pid = env.get("CLAUDE_PID", "")
     out["claude_pid"] = int(pid) if pid.isdigit() else _find_claude_ancestor()
     job = env.get("CLAUDE_JOB_DIR")
@@ -234,6 +235,11 @@ def detect(env=None):
             out["why"] = "launcher pid %s is not running" % lp
         elif not out["claude_pid"]:
             out["why"] = "claude process not found"
+        elif _ppid(out["claude_pid"]) is None:
+            # ps could not run (e.g. the sandbox forbids it): unknown, not a mismatch. The Stop hook,
+            # which runs outside the sandbox, verifies parentage before it signals anything.
+            out.update(mode="wrapper", deferred=True,
+                       why="launcher pid %s recorded; parentage check deferred to the restart hook" % lp)
         elif _ppid(out["claude_pid"]) != int(lp):
             out["why"] = "launcher %s is not the parent of claude %s (stale wrapper variable)" % (lp, out["claude_pid"])
         else:
@@ -306,6 +312,8 @@ def cmd_arm(args):
         print("util-relaunch: cannot write the arm file under %s: %s" % (arm_dir(root), exc), file=sys.stderr)
         return 2
     _log_root(root, "armed session=%s mode=%s runner=%s" % (sid, args.mode, d["mode"]))
+    if d.get("deferred"):
+        print("armed (launcher check deferred to the restart hook)")
     print("armed %s via %s - restarts when this turn ends" % (args.mode, d["mode"]))
     if rec["dirty"] and not rec["force"]:
         print("risk: uncommitted changes")
