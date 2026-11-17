@@ -21,6 +21,8 @@ fallback). The regex scan always runs as well, because a repo's own `.gitleaks.t
 `.gitleaksignore` can allow-list findings: a clean gitleaks run never hides a regex finding.
 The hook runs outside the sandbox, so a `gitleaks` found inside the repo or the session dir (a PATH
 entry such as `<repo>/.venv/bin` that a sandboxed command can write) is never run: the regex scan is used.
+It starts with the locked-down environment of lib/vc_exec.py (trusted PATH, so the git it starts is not a planted
+one; no system config, empty attribute source, filter drivers of the repo emptied).
 
 adapted-from: none (original implementation)
 """
@@ -29,6 +31,8 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+
+import vc_exec
 
 __all__ = ["commit_gate", "add_filename_gate", "MAX_FILES", "MAX_BYTES", "GITLEAKS_TIMEOUT", "GITLEAKS_RESERVE"]
 
@@ -53,20 +57,6 @@ def _max_mb(cfg):
         return 5.0
 
 
-def _which(name):
-    """First executable `name` in an absolute PATH entry (a relative or empty entry would run a file
-    from the repo Claude can write to)."""
-    exts = [""] if os.name != "nt" else ["", ".exe", ".cmd", ".bat"]
-    for d in os.environ.get("PATH", "").split(os.pathsep):
-        if not d or not os.path.isabs(d):
-            continue
-        for ext in exts:
-            p = os.path.join(d, name + ext)
-            if os.path.isfile(p) and os.access(p, os.X_OK):
-                return p
-    return None
-
-
 def _safe(text, limit):
     return re.sub(r"[^A-Za-z0-9._/@:+=~,-]", "?", str(text))[:limit]
 
@@ -88,18 +78,13 @@ def _findings_from_report(raw):
     return out
 
 
-def _run_gitleaks(eng, top):
+def _run_gitleaks(eng, top, repo=None):
     """('off', None) | ('clean', None) | ('found', [(rule, file, line)]) | ('fallback', why)."""
-    exe = _which("gitleaks")
+    exe, refused = vc_exec.resolve("gitleaks", (top, eng.root_cwd))
     if exe is None:
+        if refused:
+            return "fallback", "a gitleaks inside the project was not run"
         return "off", None
-    real = os.path.realpath(exe)
-    for d in (top, eng.root_cwd):
-        if d:
-            d = os.path.realpath(d).rstrip("/")
-            if real == d or real.startswith(d + "/"):
-                return "fallback", "a gitleaks inside the project was not run"
-    import subprocess
     import time
     st = eng.state
     try:
@@ -109,45 +94,22 @@ def _run_gitleaks(eng, top):
     limit = min(cap, st.budget_left() - GITLEAKS_RESERVE)
     if limit < 0.2:
         return "fallback", "gitleaks was skipped because the time budget is spent"
-    from vc_state import _LOCATION_ENV
-    env = {k: v for k, v in os.environ.items() if k not in _LOCATION_ENV}
-    env.update({"GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.fsmonitor",
-                "GIT_CONFIG_VALUE_0": "false"})
-    kw = {"start_new_session": True} if os.name != "nt" else {}
+    lock = st.neutral_config(repo, True) if repo is not None else ([], None)
+    if lock is None:
+        return "fallback", "the repo config could not be read, so gitleaks was not run"
+    env = vc_exec.tool_env((top, eng.root_cwd), lock[0], lock[1])
     t0 = time.time()
-    try:
-        proc = subprocess.Popen([exe] + GITLEAKS_ARGV, cwd=top, env=env, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **kw)
-    except (OSError, ValueError):
-        return "fallback", "gitleaks failed to start"
-    try:
-        out, _ = proc.communicate(timeout=limit)
-    except subprocess.TimeoutExpired:
-        _kill(proc)
-        st.spend(time.time() - t0)
-        return "fallback", "gitleaks timed out"
+    status, rc, out = vc_exec.run_tool(exe, GITLEAKS_ARGV, top, env, limit)
     st.spend(time.time() - t0)
-    if proc.returncode == 0:
+    if status == "error":
+        return "fallback", "gitleaks failed to start"
+    if status == "timeout":
+        return "fallback", "gitleaks timed out"
+    if rc == 0:
         return "clean", None
-    if proc.returncode == 3:
+    if rc == 3:
         return "found", _findings_from_report(out or b"")
-    return "fallback", "gitleaks failed (exit %s)" % proc.returncode
-
-
-def _kill(proc):
-    """Stop gitleaks and anything it started (its own process group)."""
-    try:
-        if hasattr(os, "killpg"):
-            import signal
-            os.killpg(proc.pid, signal.SIGKILL)
-        else:
-            proc.kill()
-    except (OSError, ProcessLookupError):
-        pass
-    try:
-        proc.communicate(timeout=1)
-    except Exception:  # noqa: BLE001
-        pass
+    return "fallback", "gitleaks failed (exit %s)" % rc
 
 
 def add_filename_gate(eng, paths):
@@ -270,7 +232,7 @@ def commit_gate(eng, repo, cfg, specs, specs_unknown, use_all, scope):
     # gitleaks on the index, when it is installed
     note = ""
     if top and staged:
-        status, detail = _run_gitleaks(eng, top)
+        status, detail = _run_gitleaks(eng, top, repo)
         if status == "found":
             if detail:
                 rule, fpath, line = detail[0]

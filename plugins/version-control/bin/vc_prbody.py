@@ -11,8 +11,12 @@ Contract:
   Exit 2 on a missing option or an unknown branch. Reads git only (log, diff --stat).
 """
 import argparse
-import subprocess
+import os
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+
+import vc_exec  # noqa: E402  (the only place that starts a program; resolves git outside the project)
 
 ONE_WAY = ("One-way door: hard to undo once merged. Run the Opus reviewer and the security-auditor "
            "before you merge.")
@@ -20,11 +24,12 @@ TWO_WAY = "Two-way door: `git revert -m 1 <merge-commit>` undoes it."
 
 
 def _git(repo, *args):
-    p = subprocess.run(["git", "-C", repo] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       universal_newlines=True)
-    if p.returncode != 0:
-        raise RuntimeError(p.stderr.strip() or "git %s failed" % args[0])
-    return p.stdout
+    res = vc_exec.run_git(list(args), repo_dir=repo, text=True, capture_err=True, timeout=30)
+    if res.rc is None:
+        raise RuntimeError("git could not be run (none found outside the project, or it timed out)")
+    if res.rc != 0:
+        raise RuntimeError(res.err.strip() or "git %s failed" % args[0])
+    return res.out
 
 
 def _section(title, lines):
@@ -35,7 +40,7 @@ def render(branch, base, door, blast, what, evidence, title, repo="."):
     """Return the merge message text."""
     rng = "%s..%s" % (base, branch)
     log = _git(repo, "log", "--reverse", "--format=%h %s", rng).splitlines()
-    stat = _git(repo, "diff", "--stat", "%s...%s" % (base, branch)).rstrip().splitlines()
+    stat = _git(repo, "diff", "--stat", "--no-ext-diff", "--no-textconv", "%s...%s" % (base, branch)).rstrip().splitlines()
     out = [title or "Merge branch '%s'" % branch, ""]
     out += _section("What changed", what or ["(write the change as pseudocode or a small diagram)"])
     out += _section("Commits", ["- " + l for l in log] or ["(none)"])

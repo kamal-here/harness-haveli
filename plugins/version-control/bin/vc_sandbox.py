@@ -24,8 +24,11 @@ Contract:
 import json
 import os
 import re
-import subprocess
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+
+import vc_exec  # noqa: E402  (the only place that starts a program; resolves git outside the project)
 
 DEFAULT_PROTECTED = ("main", "master")
 REFTABLE_WARNING = ("warning: this repository stores its refs in the reftable format (extensions.refStorage=reftable), "
@@ -34,9 +37,10 @@ OPTIONS = ("--repo", "--data-dir", "--plugin-root")
 
 
 def _git(repo, *args):
-    p = subprocess.run(["git", "-C", repo] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       universal_newlines=True)
-    return p.returncode, p.stdout
+    res = vc_exec.run_git(list(args), repo_dir=repo, text=True, capture_err=True, timeout=30)
+    if res.rc is None:
+        raise RuntimeError("git could not be run (none found outside the project, or it timed out)")
+    return res.rc, res.out
 
 
 def common_dir(repo="."):
