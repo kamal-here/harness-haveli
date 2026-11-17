@@ -121,10 +121,20 @@ def _log_root(root, msg):
 
 # ------------------------------------------------------------------ process probes (patched in tests)
 
+def _bin(name):
+    """Absolute path of the system binary `name`, or None. Never one from inside the project or this plugin, never
+    from a relative PATH entry: the hook and the executor run outside the sandbox (audit P2-2, safefs.safe_which)."""
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or project_root()
+    return safefs.safe_which(name, root, PLUGIN_ROOT)
+
+
 def _ps(field, pid):
+    exe = _bin("ps")
+    if not exe:
+        return ""
     try:
         env = dict(os.environ, LC_ALL="C")
-        p = subprocess.run(["ps", "-o", field + "=", "-p", str(pid)], capture_output=True, text=True,
+        p = subprocess.run([exe, "-o", field + "=", "-p", str(pid)], capture_output=True, text=True,
                            timeout=5, env=env)
         return p.stdout.strip() if p.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
@@ -200,8 +210,11 @@ def _find_claude_ancestor(start=None, limit=12):
 
 
 def _dirty(cwd):
+    exe = _bin("git")
+    if not exe:
+        return False
     try:
-        p = subprocess.run(["git", "status", "--porcelain"], cwd=cwd or None, capture_output=True,
+        p = subprocess.run([exe, "status", "--porcelain"], cwd=cwd or None, capture_output=True,
                            text=True, timeout=5)
         return p.returncode == 0 and bool(p.stdout.strip())
     except (OSError, subprocess.SubprocessError):
@@ -559,7 +572,7 @@ def handle_stop(event, data, spawn=spawn_detached, root=None):
 # ------------------------------------------------------------------ executor
 
 def _claude_bin():
-    return shutil.which("claude") or "claude"
+    return _bin("claude")  # None when there is no claude outside the project and the plugin: callers must not guess
 
 
 def _run(cmd, env=None, cwd=None):
@@ -665,6 +678,8 @@ def _exec_wrapper(sid, mode, name, handoff, lp, pid, pid_start, sleep):
 
 def _exec_background(sid, mode, name, handoff, job, cwd):
     claude = _claude_bin()
+    if not claude:
+        return "abort: no claude binary outside the project and the plugin was found on PATH"
     if mode == "refresh":
         rc, out = _run([claude, "respawn", job], cwd=cwd)
         return "%s: claude respawn %s rc=%s %s" % ("ok" if rc == 0 else "fail", job, rc, out)

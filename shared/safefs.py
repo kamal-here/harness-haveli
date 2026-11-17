@@ -17,6 +17,8 @@ Contract:
   remove_file(root, path)              -> bool   False when missing
   make_dirs(root, path)                -> path   creates missing dirs under root, link-safe
   inside(root, path)                   -> bool   True when path's real location is root or below it
+  safe_which(name, project_root=None, plugin_root=None, path=None) -> abs path | None
+                                                 the binary `name`, never one a sandboxed process could have planted
   warn(what, exc)                                one escaped line on stderr, never file contents
 Every function except `inside` and `warn` raises SafeFsError, and touches nothing, when
   - the file's parent dir (after resolving links and `..`) is outside realpath(root),
@@ -29,6 +31,15 @@ link after the check is refused too. Where dir_fd is unavailable (Windows) the p
 then opens, which leaves a small race.
 Callers decide what a refusal means: a hook skips the step and logs with warn(); a CLI exits non-zero.
 
+safe_which (audit P2-2). A hook that runs `git`, `ps`, `claude` or `python3` by bare name takes whatever PATH names
+first, and the user's PATH can hold a directory inside the project (an activated .venv, direnv, node_modules/.bin,
+the in-place marketplace's plugins/<p>/bin), which a sandboxed process can write. safe_which looks in /usr/bin and
+/bin first, then in the PATH entries, skipping empty and relative entries and any entry, or any file after
+resolving symlinks, whose real location is inside the project root (project_root, else $CLAUDE_PROJECT_DIR, else
+the current directory) or the plugin root (plugin_root, else $CLAUDE_PLUGIN_ROOT). It returns an absolute path or
+None; callers must not fall back to the bare name. When the project root is your home directory, everything under
+it is skipped, so a claude installed in ~/.local/bin is not found.
+
 adapted-from: none (original implementation)
 """
 from __future__ import annotations
@@ -40,7 +51,7 @@ import sys
 import tempfile
 
 __all__ = ["SafeFsError", "write_text_atomic", "append_text", "open_append_fd", "read_text", "read_bytes",
-           "remove_file", "make_dirs", "inside", "warn", "DEFAULT_LIMIT"]
+           "remove_file", "make_dirs", "inside", "safe_which", "warn", "DEFAULT_LIMIT"]
 
 DEFAULT_LIMIT = 1048576
 
@@ -382,3 +393,51 @@ def make_dirs(root, path):
         raise SafeFsError("outside the root", p)
     _close(_parent(rr, pr, True))
     return pr
+
+
+# ---------------------------------------------------------------- safe_which
+
+_SYSTEM_BIN_DIRS = ("/usr/bin", "/bin")
+
+
+def _candidate_ok(path, exclude):
+    try:
+        if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+            return False
+        real = os.path.realpath(path)
+    except (OSError, ValueError):
+        return False
+    return not any(_within(root, real) for root in exclude)
+
+
+def safe_which(name, project_root=None, plugin_root=None, path=None):
+    if not isinstance(name, str) or not name or name in (".", "..") or "\0" in name or "/" in name \
+            or (os.altsep and os.altsep in name) or os.sep in name:
+        return None
+    roots = []
+    for r in (project_root or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(),
+              plugin_root or os.environ.get("CLAUDE_PLUGIN_ROOT")):
+        if r:
+            try:
+                roots.append(os.path.realpath(r))
+            except (OSError, ValueError):
+                pass
+    names = [name]
+    if os.name == "nt":
+        names += [name + e.lower() for e in os.environ.get("PATHEXT", ".EXE;.CMD;.BAT").split(os.pathsep) if e]
+    dirs = [d for d in _SYSTEM_BIN_DIRS if os.path.isabs(d)]
+    for entry in (os.environ.get("PATH", "") if path is None else path).split(os.pathsep):
+        if not entry or not os.path.isabs(entry):
+            continue  # an empty entry means the current directory; a relative one depends on it
+        try:
+            real_dir = os.path.realpath(entry)
+        except (OSError, ValueError):
+            continue
+        if not any(_within(root, real_dir) for root in roots):
+            dirs.append(entry)
+    for d in dirs:
+        for n in names:
+            cand = os.path.join(d, n)
+            if _candidate_ok(cand, roots):
+                return cand
+    return None

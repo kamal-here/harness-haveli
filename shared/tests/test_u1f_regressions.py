@@ -633,7 +633,7 @@ class SyncFindings(unittest.TestCase):
 
 class PyrunFindings(unittest.TestCase):
     def test_M17_on_missing_ask_prints_ask_json(self):
-        env = {"PATH": "/nonexistent", "PYRUN_ON_MISSING": "ask"}
+        env = {"PATH": "/nonexistent", "PYRUN_SYSTEM_DIRS": "/nonexistent", "PYRUN_ON_MISSING": "ask"}
         r = subprocess.run(["/bin/sh", PYRUN, "-c", "1"], capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0)
         out = json.loads(r.stdout)["hookSpecificOutput"]
@@ -642,7 +642,8 @@ class PyrunFindings(unittest.TestCase):
         self.assertIn("Python 3.9+ not found", out["permissionDecisionReason"])
 
     def test_M17_default_still_silent_exit_zero(self):
-        r = subprocess.run(["/bin/sh", PYRUN, "-c", "1"], capture_output=True, text=True, env={"PATH": "/nonexistent"})
+        r = subprocess.run(["/bin/sh", PYRUN, "-c", "1"], capture_output=True, text=True,
+                           env={"PATH": "/nonexistent", "PYRUN_SYSTEM_DIRS": "/nonexistent"})
         self.assertEqual((r.returncode, r.stdout), (0, ""))
 
 

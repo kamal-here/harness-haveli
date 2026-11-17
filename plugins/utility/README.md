@@ -9,6 +9,7 @@ The base plugin of value-harness. Install it first; the other plugins are writte
 - **Work folders**: `/utility:work new|switch|list|close` manages `WORKDIR/<YYYY-MM-DD-slug>/`.
 - **Restart**: `/utility:fresh` (new session + handoff) and `/utility:refresh` (restart + resume).
 - **Link-safe hooks**: hooks run outside the sandbox, and everything under the project can be written by a sandboxed Claude or shipped by a hostile repo. So the hooks never follow a symlink or `..` out of the project. A STATE, INDEX, session binding, handoff pointer, log or arm file that links outside the project is skipped, and one line goes to stderr. This includes a `WORKDIR/` that is itself a symlink to a folder outside the project: keep `WORKDIR/` inside the project.
+- **Binaries from outside the project only**: the hooks run `python3`, `ps`, `git` and `claude` by absolute path. `bin/pyrun` and the restart code try `/usr/bin` and `/bin` first, then the entries of your PATH, and skip empty and relative entries and anything inside the project or the plugin folder (an activated `.venv`, `node_modules/.bin`, the in-place `plugins/utility/bin`). If the only Python 3.9+ on your PATH is inside the project, hooks do nothing and say "Python 3.9+ not found". When your project folder is your home folder, everything under it is skipped, including a `claude` in `~/.local/bin`.
 
 ## Install
 ```sh
