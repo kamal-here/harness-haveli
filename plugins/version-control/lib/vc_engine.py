@@ -53,6 +53,7 @@ HINTS = {
     "11": "Make a branch: git switch -c <type>/<user>/<area>/<slug>.",
     "17": "Commit or git stash -u, then git reset --keep <commit>.",
     "25u": "Run git add and git commit as separate calls.",
+    "25s": "It is too large to scan; stage and commit in smaller parts.",
     "39a": "The sandbox is what keeps main safe.",
     "39b": "The sandbox is what keeps main safe.",
     "39c": "Outside the sandbox a command can move main.",

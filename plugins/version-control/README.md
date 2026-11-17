@@ -22,6 +22,7 @@ It asks before rare, riskier things: `--no-verify`, tag pushes, pushes to a URL 
 - **Fast path**: a string-only check skips calls that cannot match any row (median about 23 ms per call, mostly Python start-up). The hook has no `if` filter.
 - **Fails closed**: unreadable input or an error asks, a timeout or a missing Python blocks (`pyrun --strict` exits 2, `onFailure: "block"`, `timeout: 10`).
 - **Nothing from the repo runs** (`lib/vc_exec.py` is the only place that starts a program). The guard runs outside the sandbox, so `git`, `gitleaks` and the Python that `pyrun` picks are resolved to an absolute path that is not inside the project or the plugin root; empty and relative PATH entries are skipped (a `python3` planted in `.venv/bin` never runs). A git call that reads worktree files runs with `safe.bareRepository=explicit`, no system config, an empty attribute source and every `filter.*` driver of the repo emptied, so a nested or embedded repo cannot run a clean filter, textconv or external diff. If the files cannot be read safely the commit is denied as not knowable.
+- **Commit scan limits**: `git commit -a` and `git commit <paths>` scan the worktree bytes they take, up to 400 files and 2 MiB each. Above that the commit is denied as too large to scan (stage and commit in smaller parts); a plain staged commit keeps its complete scan of the staged diff.
 
 ## Skills
 Claude never merges into `main` and never pushes. The skills prepare work and print the exact command for you to run.

@@ -10,7 +10,10 @@ Contract:
   commit_gate(eng, repo, opts_a, path_specs, path_unknown) -> None   adds findings to `eng`
   add_filename_gate(eng, repo, scope, paths) -> None                 row 24 for `git add`
 Never prints or stores a secret value: findings carry the rule id and the path only.
-Scanning is bounded: at most MAX_FILES files, MAX_BYTES bytes read per file.
+Scanning is bounded: at most MAX_FILES files and MAX_BYTES bytes per file are read. A commit that reads
+worktree files (`commit -a`, `commit <paths>`, paths added earlier in the chain) and goes over either bound is
+denied as "too large to scan; stage and commit in smaller parts" (hint 25s), never passed unscanned (audit
+P2-3). A plain staged commit keeps its complete scan of the staged diff, so it has no such limit.
 
 gitleaks (user choice R5.4): when `gitleaks` is on PATH and the index has changes, the gate runs
 `gitleaks git --staged --redact --no-banner --exit-code 3` (with a JSON report on stdout) in the
@@ -121,7 +124,13 @@ def add_filename_gate(eng, paths):
             return
 
 
-def _scan_file(eng, ss, full, rel, max_bytes_total, note=""):
+def _too_large(eng, what):
+    eng.deny("25", what, hint="25s")
+
+
+def _scan_file(eng, ss, full, rel, max_bytes_total, note="", worktree=False):
+    """`worktree`: these bytes are what the commit takes (`-a`, `<paths>`); nothing else scans them, so a file the
+    scan cannot read whole is denied. A file that is only staged is covered by the staged diff as well."""
     try:
         size = os.path.getsize(full)
     except OSError:
@@ -131,9 +140,14 @@ def _scan_file(eng, ss, full, rel, max_bytes_total, note=""):
         return
     try:
         with open(full, "rb") as fh:
-            data = fh.read(MAX_BYTES)
+            data = fh.read(MAX_BYTES + 1)
     except OSError:
         return
+    if len(data) > MAX_BYTES:
+        if worktree:
+            _too_large(eng, "the file %s is over %d MiB" % (rel, MAX_BYTES // (1024 * 1024)))
+            return
+        data = data[:MAX_BYTES]
     text = data.decode("utf-8", "replace")
     found = ss.scan_text(text, rel)
     if found:
@@ -152,6 +166,7 @@ def commit_gate(eng, repo, cfg, specs, specs_unknown, use_all, scope):
     if specs_unknown or chain.add_unknown or chain.glob_unknown:
         unknown = True
     rels = []
+    wt = []          # paths whose worktree bytes the commit takes: nothing but this gate scans those
     # 1. the index
     staged = st.staged_names(repo)
     if staged is None:
@@ -165,6 +180,7 @@ def commit_gate(eng, repo, cfg, specs, specs_unknown, use_all, scope):
             unknown = True
         else:
             rels.extend(ch)
+            wt.extend(ch)
     # 3. -a
     if use_all:
         tc = st.tracked_changed_names(repo)
@@ -172,6 +188,7 @@ def commit_gate(eng, repo, cfg, specs, specs_unknown, use_all, scope):
             unknown = True
         else:
             rels.extend(tc)
+            wt.extend(tc)
     # 4. staged earlier in the chain
     rk = eng.repo_key(repo)
     for key, spec in chain.staged:
@@ -179,21 +196,19 @@ def commit_gate(eng, repo, cfg, specs, specs_unknown, use_all, scope):
             continue
         if isinstance(spec, tuple):
             ch = st.changes(repo, None, untracked=spec[1])
-            if ch is None:
-                unknown = True
-            else:
-                rels.extend(ch)
         else:
             ch = st.changes(repo, [spec], untracked=True)
-            if ch is None:
-                unknown = True
-            else:
-                rels.extend(ch)
+        if ch is None:
+            unknown = True
+        else:
+            rels.extend(ch)
+            wt.extend(ch)
     seen = []
     for r in rels:
         if r not in seen:
             seen.append(r)
     rels = seen
+    wt = set(wt)
     # filenames (row 24)
     for r in rels:
         rid = ss.risky_filename(r)
@@ -229,6 +244,9 @@ def commit_gate(eng, repo, cfg, specs, specs_unknown, use_all, scope):
     if unknown:
         eng.deny("25", "the commit content is not knowable before this command runs", hint="25u")
         return
+    if len(wt) > MAX_FILES:
+        _too_large(eng, "this commit takes more than %d files from the worktree" % MAX_FILES)
+        return
     # gitleaks on the index, when it is installed
     note = ""
     if top and staged:
@@ -243,12 +261,12 @@ def commit_gate(eng, repo, cfg, specs, specs_unknown, use_all, scope):
             return
         if status == "fallback":
             note = " (%s, so the built-in scan was used)" % detail
-    # content: worktree files
-    for r in rels[:MAX_FILES]:
+    # content: worktree files (every file the commit takes from the worktree, then staged ones up to MAX_FILES)
+    for r in [x for x in rels if x in wt] + [x for x in rels if x not in wt][:MAX_FILES]:
         if top:
             full = os.path.join(top, r)
             if os.path.isfile(full):
-                _scan_file(eng, ss, full, r, max_bytes, note)
+                _scan_file(eng, ss, full, r, max_bytes, note, worktree=r in wt)
                 if any(f.level == "deny" and f.row in ("25", "24") for f in eng.findings):
                     return
     # content: the index (added lines)
