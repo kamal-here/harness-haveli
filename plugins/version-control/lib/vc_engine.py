@@ -954,6 +954,7 @@ class Engine(object):
                         self.check_remove_target(self.paths.norm(p, scope.cwd), "mv", True, scope)
             for d in dests:
                 self.check_write_arg(d, "write", scope)
+                self.settings_into_dir(srcs, d, scope)                  # row 39b, as for Bash cp/mv into .claude/
                 for child in self.children_in_dir(srcs, d, scope):      # row 39f: `Copy-Item x.sh hooks\`
                     self.check_exec_target(child, "write")
             return ("opaque", None)
