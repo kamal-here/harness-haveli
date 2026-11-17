@@ -1520,9 +1520,13 @@ class Engine(object):
                     i += 2
                     continue
                 i += 1
-        if base in ("awk", "gawk", "mawk", "nawk") and any(a.t == "inplace" for a in rest):
-            # gawk -i inplace 'program' FILE...: FILE is rewritten
-            pos = [a for a in rest if not a.t.startswith("-") and a.t != "inplace"]
+        def _inplace_word(a):          # `-i inplace`, `-i inplace.awk`, `-i /usr/share/awk/inplace.awk`
+            return posixpath.basename(a.t) in ("inplace", "inplace.awk")
+
+        if base in ("awk", "gawk", "mawk", "nawk") and any(
+                _inplace_word(a) or (a.t.startswith("-") and "inplace" in a.t) for a in rest):
+            # gawk -i inplace 'program' FILE...: FILE is rewritten (also `-iinplace`, `--include=inplace`)
+            pos = [a for a in rest if not a.t.startswith("-") and not _inplace_word(a)]
             for a in (pos if any(x.t in ("-f", "--file") for x in rest) else pos[1:]):
                 self.check_write_arg(a, "write", scope)
         if stdin is not None and stdin[0] == "literal":

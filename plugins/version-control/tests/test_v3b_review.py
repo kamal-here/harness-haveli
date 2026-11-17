@@ -101,5 +101,23 @@ class F2Download(Base):
         self.ask39f("wget -nvO .mcp.json https://example.invalid/x")
 
 
+# ================================================================= F3
+class F3InPlace(Base):
+    def test_REV3B_F3_fast_path_does_not_skip_an_in_place_rewrite(self):
+        for cmd in ("gawk -i inplace '/x/' scripts/guard.py", "awk -i inplace NR==1 scripts/guard.py",
+                    "gawk -iinplace NR==1 scripts/guard.py", "ruby -i -n prog.rb scripts/guard.py",
+                    "ruby -i.bak -n prog.rb scripts/guard.py"):
+            self.ask39f(cmd)
+
+    def test_REV3B_F3_every_gawk_in_place_form_is_read(self):
+        for cmd in ("gawk -iinplace NR==1 scripts/guard.py", "gawk --include=inplace NR==1 scripts/guard.py",
+                    "gawk -i inplace.awk NR==1 scripts/guard.py", "gawk -f prog.awk -iinplace scripts/guard.py"):
+            self.ask39f(cmd)
+
+    def test_still_none_for_awk_and_ruby_that_only_read(self):
+        for cmd in ("awk NR==1 scripts/guard.py", "gawk -F: NR==1 scripts/guard.py", "ruby prog.rb scripts/guard.py"):
+            self.none(cmd)
+
+
 if __name__ == "__main__":
     unittest.main()

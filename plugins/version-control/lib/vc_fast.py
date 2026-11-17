@@ -13,7 +13,8 @@ The test errs on the side of True: any word that could name git, gh, hub, claude
 switch, a `.mcp.json` or a file-writing / deleting / shell-running tool (row 39f: a hook script can have any
 name, so the writers are listed, not the file names; `curl` and `wget` only with an output option), any
 character that can hide a word (backslash, quote inside a word, `$`, backtick, glob, brace, `[`), a
-heredoc, a redirect to a file, and a command spanning several lines. tests/test_fast.py checks that every command the
+heredoc, a redirect to a file, an interpreter that rewrites a file in place (gawk `inplace`, `ruby -i`), and a
+command spanning several lines. tests/test_fast.py checks that every command the
 engine flags is also flagged here.
 
 adapted-from: none (original implementation)
@@ -109,11 +110,18 @@ def looks_risky(command, ps=False):
             return True
     for t in tokens:
         if t.startswith(_INTERP_PREFIX):
+            # a file rewritten in place (row 39f: any file can be a hook script): gawk's inplace extension,
+            # `ruby -i`
+            low = command.lower()
+            if "inplace" in low:
+                return True
             # inline code or code on stdin: -c, -e, -E, -r, -p, or a bare `-`
-            for w in command.lower().split():
+            for w in low.split():
                 if w.startswith("-") and not w.startswith("--"):
                     letters = w[1:]
                     if letters == "" or any(ch in "cerp" for ch in letters):
+                        return True
+                    if "i" in letters and any(x.startswith("ruby") for x in tokens):
                         return True
             break
     return False
