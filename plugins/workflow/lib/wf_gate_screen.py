@@ -415,6 +415,76 @@ def _parse(toks):
     return cmds
 
 
+# ---------------------------------------------------------------- python -c code
+
+_PY_NO_NODES = ("Global", "Nonlocal", "ClassDef", "FunctionDef", "AsyncFunctionDef", "Await", "Yield", "YieldFrom",
+                "AsyncFor", "AsyncWith", "Delete")
+
+
+def _python_inline(code, spec):
+    """None when `python -c` code stays inside a small allow-list, else the reason. Patterns alone are not enough
+    (`getattr(__builtins__, '__imp' + 'ort__')`), so the code is parsed: only listed modules, listed attributes of
+    them, listed builtins and names the code binds itself; no underscore or frame attribute; no def, class or del."""
+    import ast
+    import builtins
+    try:
+        tree = ast.parse(code, mode="exec")
+    except (SyntaxError, ValueError, MemoryError, RecursionError):
+        return "the code does not parse"
+    imports = spec["inline_imports"]
+    allowed_builtins = set(spec.get("inline_builtins", []))
+    bad_prefix = tuple(spec.get("inline_bad_attr_prefixes", ["_"]))
+    risky = set(dir(builtins)) - allowed_builtins
+    modules, bound, parents = {}, set(), {}
+
+    def bind(nm):
+        if nm.startswith("__") or nm in risky:
+            return "binding the name %s is not allowed" % nm
+        bound.add(nm)
+        return None
+
+    for node in ast.walk(tree):
+        for ch in ast.iter_child_nodes(node):
+            parents[ch] = node
+    for node in ast.walk(tree):
+        why = None
+        if type(node).__name__ in _PY_NO_NODES:
+            return "%s is not allowed in inline code" % type(node).__name__
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name not in imports:
+                    return "import %s is not allowed (allowed: %s)" % (a.name, ", ".join(imports))
+                modules[a.asname or a.name] = a.name
+        elif isinstance(node, ast.ImportFrom):
+            return "from-imports are not allowed; write import MODULE and MODULE.name"
+        elif isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            why = bind(node.id)
+        elif isinstance(node, ast.arg):
+            why = bind(node.arg)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            why = bind(node.name)
+        if why:
+            return why
+    if set(modules) & bound:
+        return "a module name is rebound"
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            if node.attr.startswith(bad_prefix):
+                return "the attribute %s is not allowed" % node.attr
+            if isinstance(node.value, ast.Name) and node.value.id in modules:
+                allowed = imports[modules[node.value.id]]
+                if allowed != "*" and node.attr not in allowed:
+                    return "%s.%s is not allowed" % (modules[node.value.id], node.attr)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            if node.id in modules:
+                p = parents.get(node)
+                if not (isinstance(p, ast.Attribute) and p.value is node):
+                    return "the module %s may only be used as %s.name" % (node.id, node.id)
+            elif node.id not in bound and node.id not in allowed_builtins:
+                return "the name %s is not allowed" % node.id
+    return None
+
+
 # ---------------------------------------------------------------- screening
 
 def _base(text):
@@ -857,6 +927,72 @@ class _Screener(object):
                     self.words(sub[kk:], depth + 1, True)
 
     # -- interpreters
+    def interp_args(self, name, spec, args):
+        """Read options the way CPython and node do: a code or module flag takes the rest of its cluster or the next
+        word and ends option parsing; the first plain word is the script and ends it too."""
+        code_flags = set(spec.get("code_flags", []))
+        long_code = list(spec.get("code_long_flags", []))
+        val_flags = set(spec.get("value_flags", []))
+        val_long = list(spec.get("value_long_flags", []))
+        mflag = spec.get("module_flag")
+        codes, module, script, info = [], None, False, False
+        i, n = 0, len(args)
+        while i < n:
+            w = args[i]
+            t = w.text
+            if t == "-":
+                _refuse("%s reading its program from stdin is not screened (stdin)" % name)
+            if t in ("--version", "-V", "-version", "--help", "-h"):
+                info = True
+                i += 1
+                continue
+            if t == "--":
+                script = i + 1 < n
+                break
+            if t.startswith("--"):
+                base = t.split("=", 1)[0]
+                if _abbrev_of(base, long_code):
+                    if "=" in t:
+                        codes.append(_Word(t.split("=", 1)[1], w.dyn, w.glob))
+                    elif i + 1 < n:
+                        codes.append(args[i + 1])
+                    else:
+                        _refuse("%s %s needs code" % (name, t))
+                    break
+                if _abbrev_of(base, val_long) and "=" not in t:
+                    i += 1
+                i += 1
+                continue
+            if t.startswith("-") and len(t) > 1:
+                letters, stop = t[1:], False
+                for pos, ch in enumerate(letters):
+                    rest = letters[pos + 1:]
+                    if ch in code_flags or ch == mflag:
+                        if rest:
+                            val = _Word(rest, w.dyn, w.glob)
+                        elif i + 1 < n:
+                            val = args[i + 1]
+                            i += 1
+                        else:
+                            _refuse("%s -%s needs a value" % (name, ch))
+                        if ch == mflag:
+                            module = val
+                        else:
+                            codes.append(val)
+                        stop = True
+                        break
+                    if ch in val_flags:
+                        if not rest:
+                            i += 1
+                        break
+                i += 1
+                if stop:
+                    break
+                continue
+            script = True
+            break
+        return codes, module, script, info
+
     def interpreter(self, name, spec, args):
         r = self.r
         if spec.get("program"):
@@ -873,57 +1009,24 @@ class _Screener(object):
                     if rx.search(w.text):
                         _refuse("%s program matches a denied pattern (%s)" % (name, rx.pattern))
             return
-        code_flags = set(spec.get("code_flags", []))
-        long_code = set(spec.get("code_long_flags", []))
-        val_flags = set(spec.get("value_flags", []))
-        val_long = set(spec.get("value_long_flags", []))
-        mflag = spec.get("module_flag")
-        codes, module, script, info = [], None, False, False
-        i, n = 0, len(args)
-        while i < n:
-            t = args[i].text
-            if t == "-":
-                _refuse("%s reading its program from stdin is not screened (stdin)" % name)
-            if t in ("--version", "-V", "-version", "--help", "-h"):
-                info = True
-                i += 1
-            elif t.startswith("--"):
-                base = t.split("=", 1)[0]
-                if base in long_code:
-                    if "=" in t:
-                        codes.append(args[i])
-                    elif i + 1 < n:
-                        codes.append(args[i + 1])
-                        i += 1
-                elif base in val_long and "=" not in t:
-                    i += 1
-                i += 1
-            elif t.startswith("-") and len(t) > 1:
-                letters = t[1:]
-                took = False
-                if mflag and letters.endswith(mflag) and i + 1 < n:
-                    module, took = args[i + 1].text, True
-                for ch in letters:
-                    if ch in code_flags:
-                        if i + 1 < n:
-                            codes.append(args[i + 1])
-                        took = True
-                        break
-                if not took and t in ["-" + f for f in val_flags]:
-                    took = True
-                i += 2 if took else 1
-            else:
-                script = True
-                i += 1
+        codes, module, script, info = self.interp_args(name, spec, args)
         for w in codes:
             if _unsure(w):
                 _refuse("%s: dynamic code is not screened" % name)
             for rx in r["_code"]:
                 if rx.search(w.text):
                     _refuse("%s code matches a denied pattern (%s)" % (name, rx.pattern))
+            if not spec.get("inline_imports"):
+                _refuse("%s: inline code is not screened; put it in a script file" % name)
+            why = _python_inline(w.text, spec)
+            if why:
+                _refuse("%s -c code: %s" % (name, why))
         if module is not None:
+            if _unsure(module):
+                _refuse("%s: a dynamic module name is not screened" % name)
             bad = spec.get("denied_modules", [])
-            if module.split(".")[0] in bad:
-                _refuse("%s -m %s is refused" % (name.rstrip("0123456789."), module))
+            if module.text.split(".")[0] in bad:
+                _refuse("%s -m %s is refused: it installs, serves or runs code from its arguments"
+                        % (name.rstrip("0123456789."), module.text))
         if not (codes or script or module is not None or info):
             _refuse("%s without a script reads its program from stdin (stdin is not screened)" % name)

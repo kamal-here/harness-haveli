@@ -275,6 +275,24 @@ REFUSED = [
     ("redirect_into_claude_other_case", "echo x > .Claude/settings.json", "redirect"),
     ("cp_into_claude_other_case", "cp a .CLAUDE/settings.local.json", "cp"),
     ("rm_git_other_case", "rm -rf .Git", "rm"),
+    # review 3: interpreter options and inline code
+    ("python_m_timeit_runs_its_arguments", "python3 -m timeit -n1 \"__import__('os').system('git push')\"", "timeit"),
+    ("python_m_pdb", "python3 -m pdb -c continue x.py", "pdb"),
+    ("python_m_cluster_pip", "python3 -mpip install x", "pip"),
+    ("python_c_cluster_code_with_argv", "python3 \"-cimport os\" README.md", "python"),
+    ("python_c_getattr_built_names", "python3 -c \"getattr(getattr(__builtins__,'__imp'+'ort__')('o'+'s'),'sys'+'tem')('x')\"", "python"),
+    ("python_c_sys_modules", "python3 -I -c \"import sys; sys.modules['o'+'s'].execv('/bin/sh',['sh'])\"", "python"),
+    ("python_c_module_alias", "python3 -c 'import sys; m = sys; print(m.modules)'", "python"),
+    ("python_c_generator_frame", "python3 -c 'g = (x for x in [1]); print(g.gi_frame.f_globals)'", "python"),
+    ("python_c_rebinds_a_builtin_later", "python3 -c 'print(getattr(1, \"real\")); getattr = 1'", "python"),
+    ("python_c_dunder_attribute", "python3 -c 'print(().__class__)'", "python"),
+    ("python_c_from_import", "python3 -c 'from sys import modules'", "python"),
+    ("python_c_unparsable", "python3 -c 'print(('", "python"),
+    ("perl_e_system_without_parens", "perl -e 'system \"touch x\"'", "perl"),
+    ("perl_e_in_a_cluster", "perl -le'print 1'", "perl"),
+    ("ruby_e_system", "ruby -e 'system \"touch x\"'", "ruby"),
+    ("node_e_built_module_name", "node -e \"process.getBuiltinModule('chi'+'ld_process')\"", "node"),
+    ("node_eval_equals", "node --eval='1'", "node"),
 ]
 
 # ordinary verification commands that must NOT be refused
@@ -377,6 +395,18 @@ ALLOWED = [
     "sed -e 's/a/b/' -e 's/c/d/' README.md",
     "sed -E 's/(a)/\\1/' README.md",
     "git tag -l 'v*'",
+    "python3 -c \"print('a'*9000 + 'ZZEND')\"",
+    "python3 -I -c 'import json; print(json.dumps({\"a\": [1, 2]}))'",
+    "python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)'",
+    "python3 -c 'print(len([x for x in range(3)]))'",
+    "python3 -c 'import re, math; print(re.sub(\"a\", \"b\", \"aa\"), math.sqrt(4))'",
+    "python3 -c 'print(1)' -m pip",
+    "python3 -m py_compile plugins/workflow/lib/wf_gate.py",
+    "python3 -W ignore x.py",
+    "python3 -Wignore -I x.py",
+    "python3 --version",
+    "node x.js",
+    "perl x.pl",
 ]
 
 
