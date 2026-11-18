@@ -229,6 +229,17 @@ class Cwd(GateBase):
         rc, out, err = self.run_gate(["`ls` exits 0"], cwd=os.path.join(self.sc.repo, "sub"))
         self.assertEqual(rc, 2, out + err)
 
+    def test_crafted_git_file_in_the_main_checkout_exits_2(self):
+        # a .git file that points at a real linked worktree's admin folder must not pass as that worktree
+        sub = os.path.join(self.sc.repo, "sub")
+        os.makedirs(sub)
+        with open(os.path.join(sub, ".git"), "w") as fh:
+            fh.write("gitdir: ../.git/worktrees/wt-gate\n")
+        rc, out, err = self.run_gate(["`touch ran.txt` exits 0"], cwd=sub)
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn("worktree", err + out)
+        self.assertFalse(os.path.exists(os.path.join(sub, "ran.txt")))
+
     def test_subdirectory_of_linked_worktree_is_fine(self):
         os.makedirs(os.path.join(self.sc.wt, "sub"))
         rc, out, err = self.run_gate(["`ls` exits 0"], cwd=os.path.join(self.sc.wt, "sub"))

@@ -99,7 +99,7 @@ def check_worktree(cwd):
         return "git was not found in a trusted place"
     try:
         out = []
-        for flag in ("--absolute-git-dir", "--git-common-dir"):
+        for flag in ("--absolute-git-dir", "--git-common-dir", "--show-toplevel"):
             p = subprocess.run([git, "-C", cwd, "rev-parse", flag], capture_output=True, text=True, env=child_env(),
                                stdin=subprocess.DEVNULL, timeout=20)
             if p.returncode != 0:
@@ -109,9 +109,19 @@ def check_worktree(cwd):
         return "git rev-parse failed: %s" % exc
     gitdir = os.path.realpath(out[0])
     common = os.path.realpath(os.path.join(cwd, out[1]))
-    if gitdir != common and os.path.dirname(gitdir) == os.path.join(common, "worktrees"):
-        return None
-    return "%s is the main checkout, not a linked worktree" % cwd
+    top = os.path.realpath(os.path.join(cwd, out[2]))
+    if gitdir == common or os.path.dirname(gitdir) != os.path.join(common, "worktrees"):
+        return "%s is the main checkout, not a linked worktree" % cwd
+    # A `.git` file anywhere can point at a worktree's admin folder. Git records the real worktree in
+    # <admin>/gitdir; it must name this top level's .git, or cwd is not that worktree.
+    try:
+        with open(os.path.join(gitdir, "gitdir"), encoding="utf-8") as fh:
+            back = fh.read().strip()
+    except OSError:
+        return "%s: the worktree record %s/gitdir cannot be read" % (cwd, gitdir)
+    if os.path.realpath(os.path.dirname(back)) != top:
+        return "%s is not the linked worktree that %s records (%s)" % (cwd, gitdir, back)
+    return None
 
 
 def _drain(stream, sink, cap):
