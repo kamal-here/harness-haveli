@@ -8,12 +8,14 @@
     {
       "name": "utility",
       "source": "./plugins/utility",
-      "description": "Author skills, agents, hooks and rules with skill-manager; route subagents by model and effort; keep sessions grounded with a sourced STATE; restart with /fresh and /refresh."
+      "description": "Author skills, agents, hooks and rules with skill-manager; route subagents by model and effort; keep sessions grounded with a sourced STATE; restart with /fresh and /refresh.",
+      "version": "0.1.0"
     },
     {
       "name": "version-control",
       "source": "./plugins/version-control",
-      "description": "Guard git and gh for Claude Code: no pushes to main, no history rewrites or work loss, no .git edits, a commit-time secret gate, and clear asks for risky config and remote changes."
+      "description": "Guard git and gh for Claude Code: no pushes to main, no history rewrites or work loss, no .git edits, a commit-time secret gate, and clear asks for risky config and remote changes.",
+      "version": "0.1.0"
     }
   ]
 }
