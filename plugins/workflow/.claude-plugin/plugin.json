@@ -1,0 +1,15 @@
+{
+  "name": "workflow",
+  "version": "0.1.0",
+  "description": "Plan, build and review work in vertical slices: grill an idea, write a slice plan with a dependency graph, run slices through a gate and a fresh reviewer, QA and retro.",
+  "author": {
+    "name": "value-harness"
+  },
+  "license": "MIT",
+  "keywords": [
+    "workflow",
+    "planning",
+    "slices",
+    "review"
+  ]
+}
