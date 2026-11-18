@@ -67,6 +67,29 @@ class V1Tests(unittest.TestCase):
         with tmp:
             self.assertNotIn("V1", codes(root))
 
+    def _plain(self, done_when_item=None):
+        text = slice_text("A").replace("Build the A part so a user can run it.", "Rename the helpers.") \
+            .replace("- [ ] `ls plugins/workflow` lists the A folder.", done_when_item or "- [ ] `ls plugins/workflow` lists the A folder.")
+        return text
+
+    def test_a_bin_command_in_done_when_clears_it(self):
+        text = self._plain("- [ ] `sh plugins/workflow/bin/wf-dag board DIR` exits 0.")
+        tmp, root = make_plan({"01-a.md": text})
+        with tmp:
+            self.assertNotIn("V1", codes(root))
+
+    def test_a_user_word_only_in_context_does_not_count(self):
+        text = self._plain().replace("- Read `README.md` first", "- The user asked for this. Read `README.md` first")
+        tmp, root = make_plan({"01-a.md": text})
+        with tmp:
+            self.assertEqual(codes(root), ["V1"])
+
+    def test_a_user_word_inside_a_code_fence_does_not_count(self):
+        text = self._plain().replace("Rename the helpers.", "Rename the helpers.\n```\nthe user runs it\n```")
+        tmp, root = make_plan({"01-a.md": text})
+        with tmp:
+            self.assertEqual(codes(root), ["V1"])
+
     def test_finished_slices_are_skipped(self):
         with open(os.path.join(self.PLAN, "slices", "01-refactor.md"), encoding="utf-8") as fh:
             text = fh.read().replace("status: ready", "status: done")
@@ -95,9 +118,22 @@ class V2Tests(unittest.TestCase):
             self.assertEqual(codes(root), [])
 
     def test_tests_do_not_count_as_a_layer(self):
-        tmp, root = make_plan({"01-a.md": slice_text("A", extra={"paths": "[db/schema/**, tests/db/**]"})})
+        # tests/api would be a second layer (logic) if test paths were judged by their folder names
+        tmp, root = make_plan({"01-a.md": slice_text("A", extra={"paths": "[db/schema/**, tests/api/**]"})})
         with tmp:
             self.assertEqual(codes(root), ["V2"])
+
+    def test_a_first_slice_with_only_test_paths_is_not_judged(self):
+        tmp, root = make_plan({"01-a.md": slice_text("A", extra={"paths": "[tests/**]"})})
+        with tmp:
+            self.assertEqual(codes(root), [])
+
+    def test_among_independent_slices_the_first_file_is_the_first_slice(self):
+        tmp, root = make_plan({"01-a.md": slice_text("A", extra={"paths": "[db/schema/**]"}),
+                               "02-b.md": slice_text("B", extra={"paths": "[db/x/**, src/ui/**]"})})
+        with tmp:
+            _, findings = wf_plan.lint(root, root_dir=EMPTY)
+            self.assertEqual([(f.code, f.msg.split()[0]) for f in findings], [("V2", "A")])
 
     def test_unclassified_or_wide_paths_are_not_judged(self):
         for paths in ("[src/**]", "[**]", "[db/schema/**, tools/x.py]", "[]"):
@@ -158,6 +194,23 @@ class V3Tests(unittest.TestCase):
         tmp, root = make_plan({"01-a.md": slice_text("A", status="done")})
         with tmp:
             self.assertEqual(codes(root, slice_tokens=10), [])
+
+    def test_default_root_is_the_folder_above_the_plan_that_holds_git(self):
+        repo = tempfile.TemporaryDirectory()
+        with repo:
+            top = os.path.realpath(repo.name)
+            os.makedirs(os.path.join(top, ".git"))
+            os.makedirs(os.path.join(top, "src", "big"))
+            with open(os.path.join(top, "src", "big", "a.txt"), "w") as fh:
+                fh.write("x" * 40000)
+            plan = os.path.join(top, "WORKDIR", "w", "WORK-PLAN")
+            os.makedirs(os.path.join(plan, "slices"))
+            with open(os.path.join(plan, "slices", "01-a.md"), "w", encoding="utf-8") as fh:
+                fh.write(slice_text("A", extra={"paths": "[src/big/**]"}))
+            _, out, _ = run_plan("lint", plan, "--slice-tokens", "5000", "--root", top)
+            self.assertIn("V3", out)
+            _, findings = wf_plan.lint(plan, slice_tokens=5000)  # no root given: found from the plan folder
+            self.assertEqual([f.code for f in findings], ["V3"])
 
     def test_bad_limit_exits_2(self):
         self.assertEqual(run_plan("lint", GOOD, "--slice-tokens", "0")[0], 2)

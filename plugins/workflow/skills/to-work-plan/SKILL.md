@@ -35,7 +35,7 @@ Write `WORKDIR/<work>/WORK-PLAN/{plan.md, slices/NN-slug.md, dag.json}` and show
    Done when: each slice you intend has its paths.
 4. Check for a plan. If `<DIR>/plan.md` or any `<DIR>/slices/*.md` exists, ask with AskUserQuestion: overwrite, keep and add slices, or stop. Overwrite `plan.md` only on an explicit yes.
    Done when: the user chose, or nothing existed.
-5. Write `plan.md`.
+5. Write `plan.md`. If the user chose to keep the existing one, skip this step.
    - Full lane (no `--small`): fill `${CLAUDE_PLUGIN_ROOT}/templates/plan.md`. Flag each deep module (small interface, much behaviour). Keep the board markers.
    - `--small`: write only the brief header (OBJECTIVE, CONTEXT, DONE-WHEN) and the board markers. Skip the other sections.
    Run `brief-lint --kind plan <DIR>/plan.md`.
