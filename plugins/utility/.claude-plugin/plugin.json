@@ -2,7 +2,16 @@
   "name": "utility",
   "version": "0.1.0",
   "description": "Author skills, agents, hooks and rules with skill-manager; route subagents by model and effort; keep a sourced STATE per work folder; restart with /fresh and /refresh.",
-  "author": { "name": "value-harness" },
+  "author": {
+    "name": "value-harness"
+  },
   "license": "MIT",
-  "keywords": ["skill-manager", "routing", "context", "state", "handoff", "restart"]
+  "keywords": [
+    "skill-manager",
+    "routing",
+    "context",
+    "state",
+    "handoff",
+    "restart"
+  ]
 }
