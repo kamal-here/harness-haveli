@@ -33,7 +33,19 @@ Placeholder: `/workflow:qa` (not built yet).
 Placeholder: `/workflow:retro` (not built yet).
 
 ## run
-Placeholder: `/workflow:run` (not built yet).
+`/workflow:run gate <slice id or file> [--cwd <worktree>] [--dry-run]` runs a slice's DONE-WHEN items through `wf-gate` and shows `pass`, `fail`, `manual` or `refused` for each. The script computes the verdict, not the agent. The other modes of `/workflow:run` (dispatch, review, sync) are not built yet.
+
+```sh
+sh plugins/workflow/bin/wf-gate WORKDIR/<work>/WORK-PLAN/slices/05-x.md --cwd .claude/worktrees/x   # run the checks
+sh plugins/workflow/bin/wf-gate WORKDIR/<work>/WORK-PLAN/slices/05-x.md --dry-run                   # list items, run none
+```
+
+- Checkable items are a backticked command followed by `exits N`, `passes` or `prints` and a second backticked text, or a backticked path followed by `exists` or `contains`. Anything else is `manual`. See `references/gate-grammar.md`.
+- Before anything runs, every command goes through the deny list in `data/gate-deny.json`: git push, merge and rebase, `gh`, `curl`, `ssh`, `sudo`, a nested `claude`, `rm` of absolute paths. It looks inside `sh -c`, `&&` chains and `env` prefixes. The screen refuses a command it cannot read. A refused item runs nothing.
+- `--cwd` must be a linked worktree, not the main checkout, unless you pass `--allow-main`.
+- 300 seconds per item (`--timeout`), a timeout is a fail. Output is cut at 4 KB and redacted through secretscan. The report goes to `WORKDIR/<work>/reports/gate/<id>.json`.
+- Exit codes: 0 all checkable items passed, 1 any `fail` or `refused`, 2 usage or an unsafe `--cwd`, 3 nothing checkable.
+- The gate runs commands outside the command guard of `version-control`, so it is a one-way door. Run it yourself or through `/workflow:run`, never from a hook. Not covered: the content of a script it calls (`sh x.sh`, `make`, `npm test`); the sandbox and the review cover that.
 
 ## to-work-plan
 Placeholder: `/workflow:to-work-plan` (not built yet).
