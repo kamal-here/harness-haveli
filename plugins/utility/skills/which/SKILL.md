@@ -38,3 +38,5 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/version-control:repo-bootstrap`: Start a new local git repo
 - `/version-control:vc-setup`: Set up the sandbox that stops Claude writing to main
 - `/version-control:worktree`: Add, list or remove a git worktree under .claude/worktrees/ for parallel work...
+
+## workflow

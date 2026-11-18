@@ -1,0 +1,67 @@
+{
+  "batches": [
+    [
+      "G2"
+    ],
+    [
+      "G3"
+    ]
+  ],
+  "slices": [
+    {
+      "batch": null,
+      "blocked_by": [],
+      "door": "two-way",
+      "file": "slices/01-core.md",
+      "id": "G1",
+      "kind": "tracer",
+      "model": "builder / sonnet-medium",
+      "needs": [],
+      "paths": [
+        "src/core/**"
+      ],
+      "status": "done",
+      "title": "core module",
+      "type": "AFK"
+    },
+    {
+      "batch": 1,
+      "blocked_by": [
+        "G1"
+      ],
+      "door": "two-way",
+      "file": "slices/02-cli.md",
+      "id": "G2",
+      "kind": "polish",
+      "model": "builder / sonnet-medium",
+      "needs": [],
+      "paths": [
+        "src/cli/**"
+      ],
+      "status": "ready",
+      "title": "command line front end",
+      "type": "AFK"
+    },
+    {
+      "batch": 2,
+      "blocked_by": [
+        "G1",
+        "G2"
+      ],
+      "door": "one-way",
+      "file": "slices/03-review.md",
+      "id": "G3",
+      "kind": null,
+      "model": "builder / sonnet-medium",
+      "needs": [
+        "network"
+      ],
+      "paths": [],
+      "status": "ready",
+      "title": "walk through the result",
+      "type": "HITL"
+    }
+  ],
+  "version": 1,
+  "width": 2
+}

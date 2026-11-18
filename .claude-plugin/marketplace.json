@@ -16,6 +16,12 @@
       "source": "./plugins/version-control",
       "description": "Guard git and gh for Claude Code: no pushes to main, no history rewrites or work loss, no .git edits, a commit-time secret gate, and clear asks for risky config and remote changes.",
       "version": "0.1.0"
+    },
+    {
+      "name": "workflow",
+      "source": "./plugins/workflow",
+      "description": "Plan and ship work in vertical slices: grill an idea, write a slice plan with a dependency graph, run slices through a gate and a fresh reviewer, then QA and retro.",
+      "version": "0.1.0"
     }
   ]
 }

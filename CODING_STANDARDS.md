@@ -7,6 +7,7 @@ The `reviewer` agent and `coding:standards-review` load this file. Implementers 
 - Self-learning promotion gate and anything that writes to `learned/` or agent memory.
 - The restart executor (it signals the Claude process).
 - Any money path in a user project: auth, payments, trading orders, broker keys.
+- Workflow gate (`wf-gate`), afk path allow-list, afk guard hook (`plugins/workflow/`).
 
 ## Runtime
 - Python 3.9 standard library only. No 3.10+ syntax. Why: the only interpreter on the main machine is 3.9.6.
