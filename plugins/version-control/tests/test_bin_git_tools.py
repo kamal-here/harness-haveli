@@ -79,6 +79,38 @@ class PrBodyTests(RepoCase):
         self.assertIn("security-auditor", text)
         self.assertIn("Blast radius: orders", text)
 
+    def _wide_feature(self, count, name="feat/t/x/wide"):
+        git(self.repo, "switch", "-q", "-c", name)
+        for i in range(count):
+            with open(os.path.join(self.repo, "f%03d.txt" % i), "w") as fh:
+                fh.write("x\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "feat(x): add many files")
+        git(self.repo, "switch", "-q", "main")
+        return name
+
+    def _files_section(self, text):
+        lines = text.split("\n")
+        start = lines.index("Files") + 2
+        end = lines.index("Evidence")
+        return [l for l in lines[start:end] if l]
+
+    def test_files_section_is_capped_on_a_wide_branch(self):
+        br = self._wide_feature(45)
+        rc, out, _ = tool("vc-prbody", ["--branch", br, "--door", "two-way", "--blast", "x"], self.repo)
+        self.assertEqual(rc, 0)
+        files = self._files_section(out)
+        self.assertLessEqual(len(files), 33)
+        self.assertTrue(any("45 files changed" in l for l in files))
+        self.assertTrue(any("15 more files" in l and "git diff --stat main...%s" % br in l for l in files))
+
+    def test_files_section_is_complete_on_a_small_branch(self):
+        br = self._wide_feature(5, "feat/t/x/small")
+        rc, out, _ = tool("vc-prbody", ["--branch", br, "--door", "two-way", "--blast", "x"], self.repo)
+        files = self._files_section(out)
+        self.assertEqual(len([l for l in files if "f00" in l]), 5)
+        self.assertFalse(any("more files" in l for l in files))
+
     def test_errors(self):
         self.assertEqual(tool("vc-prbody", ["--branch", "nope", "--door", "one-way", "--blast", "x"], self.repo)[0], 2)
         self.assertEqual(tool("vc-prbody", ["--branch", "main"], self.repo)[0], 2)
