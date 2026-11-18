@@ -59,7 +59,14 @@
     "alias": "alias hides what a later word runs (alias)",
     "unalias": "alias handling is not allowed (unalias)",
     "enable": "changes shell builtins (enable)",
-    "coproc": "coproc is control flow the screen does not model (control flow)"
+    "coproc": "coproc is control flow the screen does not model (control flow)",
+    "read": "read sets variables from text the screen cannot see (read)",
+    "mapfile": "mapfile sets variables from text the screen cannot see (mapfile)",
+    "readarray": "readarray sets variables from text the screen cannot see (readarray)",
+    "getopts": "getopts sets variables the screen cannot see (getopts)",
+    "hash": "hash -p rebinds a command name to another program (hash)",
+    "let": "let evaluates arithmetic, which can run command substitutions hidden in variables (let)",
+    "[[": "[[ evaluates arithmetic, which can run command substitutions hidden in variables ([[)"
   },
   "commands_sub": {
     "npm": [
@@ -271,7 +278,17 @@
     "declare",
     "typeset",
     "readonly",
-    "local"
+    "local",
+    "unset"
+  ],
+  "env_setter_option_letters": "xrpgvf",
+  "stdin_paths": [
+    "/dev/stdin",
+    "/dev/fd/",
+    "/dev/tty",
+    "/proc/self/fd",
+    "/proc/self/0",
+    "/dev/pts/"
   ],
   "git": {
     "global_options": [

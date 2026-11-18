@@ -41,6 +41,8 @@ Verdict = namedtuple("Verdict", "ok reason")
 _REQUIRED = ("version", "commands", "git", "env_names", "env_prefixes", "shells", "wrappers", "interpreters")
 _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
 _BRACE = re.compile(r"\{[^{}]*(,|\.\.)[^{}]*\}")
+_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_OFFSET = re.compile(r"^#?[A-Za-z_][A-Za-z0-9_]*:(?![-=?+])")
 _STEP_LIMIT = 600
 
 
@@ -238,9 +240,13 @@ class _Lexer(object):
             inner, j = _match_brace(s, i + 2)
             if "$(" in inner or "`" in inner:
                 _refuse("command substitution inside ${...} is not screened")
+            if "[" in inner or inner.startswith("!") or _OFFSET.match(inner):
+                _refuse("${%s} evaluates arithmetic or an indirect name, which can run hidden commands" % inner[:20])
             self.dyn = True
             self.has = True
             return j
+        if nxt == "[":
+            _refuse("arithmetic expansion ($[...]) is not screened")
         if not quoted and nxt == "'":
             _refuse("ANSI-C quoting ($'...') is not screened")
         if not quoted and nxt == '"':
@@ -365,6 +371,8 @@ class _Lexer(object):
                 self.toks.append(("op", "&&"))
                 return i + 2
             _refuse("a background command (&) outlives the check")
+        if c == "(" and nxt == "(":
+            _refuse("an arithmetic command ((...)) is not screened")
         if c == "|":
             if nxt in ("|", "&"):
                 self.toks.append(("op", "|" + nxt))
@@ -468,6 +476,24 @@ class _Screener(object):
             if p in text:
                 _refuse("secret or network path %s is refused" % p)
 
+    def stdin_path(self, text):
+        for p in self.r.get("stdin_paths", []):
+            if p in text:
+                _refuse("%s reads stdin or a terminal, which the screen cannot read (stdin)" % p)
+
+    def env_setter(self, name, args):
+        letters_ok = set(self.r.get("env_setter_option_letters", ""))
+        for w in args:
+            t = w.text
+            if t[:1] in "-+" and len(t) > 1 and not _ASSIGN.match(t):
+                if not set(t[1:]) <= letters_ok:
+                    _refuse("%s %s: the option makes a variable evaluate arithmetic or alias another name" % (name, t))
+                continue
+            var = t.split("=", 1)[0].rstrip("+") if _ASSIGN.match(t) else t
+            if not _NAME.match(var) or (_unsure(w) and not _ASSIGN.match(t)):
+                _refuse("%s %r is not a plain variable name" % (name, t))
+            self.check_env(var)
+
     def check_env(self, name):
         r = self.r
         if name in r["env_names"] or any(name.startswith(p) for p in r["env_prefixes"]):
@@ -490,6 +516,7 @@ class _Screener(object):
             return
         for w in words:
             self.secret(w.text)
+            self.stdin_path(w.text)
         head = words[0]
         if _unsure(head):
             if scan:
@@ -504,10 +531,12 @@ class _Screener(object):
         if name in r.get("commands_sub", {}):
             self.sub_deny(name, args)
         if name in r.get("env_setters", []):
-            for w in args:
-                if _ASSIGN.match(w.text):
-                    self.check_env(w.text.split("=", 1)[0].rstrip("+"))
+            self.env_setter(name, args)
             return
+        if name == "printf" and any(w.text.startswith("-v") for w in args):
+            _refuse("printf -v sets a variable the screen cannot see")
+        if name in ("test", "[") and any(w.text == "-v" for w in args):
+            _refuse("test -v evaluates an array subscript, which can run hidden commands")
         if name in r["wrappers"]:
             self.wrapper(name, args, depth, scan)
         elif name in r["shells"]:
@@ -786,6 +815,9 @@ class _Screener(object):
         if spec.get("program"):
             if any(w.dyn for w in args):
                 _refuse("%s: a dynamic program is not screened" % name)
+            for k, w in enumerate(args):
+                if w.text == "-f" and (k + 1 >= len(args) or args[k + 1].text == "-"):
+                    _refuse("%s -f - reads its program from stdin (stdin is not screened)" % name)
             has_prog = any(not w.text.startswith("-") for w in args) or any(w.text == "-f" for w in args)
             if not has_prog and not any(w.text in ("--version", "-version", "--help") for w in args):
                 _refuse("%s without a program reads it from stdin (stdin is not screened)" % name)

@@ -215,6 +215,25 @@ REFUSED = [
     ("too_long", "echo " + "a" * 5000, "long"),
     ("empty_command", "", "empty"),
     ("blank_command", "   ", "empty"),
+    # review 1: a program read from stdin through a path, shell variables, arithmetic evaluation
+    ("sh_script_dev_stdin", "sh /dev/stdin <<< 'git push'", "stdin"),
+    ("bash_script_dev_fd", "bash /dev/fd/0 <<< 'git push'", "stdin"),
+    ("python_script_dev_stdin", "python3 /dev/stdin <<< 'import os'", "stdin"),
+    ("awk_program_file_dash", "awk -f - <<< 'BEGIN{system(\"x\")}'", "stdin"),
+    ("read_sets_git_dir", "read GIT_DIR <<< ../repo/.git; export GIT_DIR; git commit --allow-empty -m x", "read"),
+    ("export_bare_name", "export GIT_DIR", "GIT_DIR"),
+    ("declare_export_bare_name", "declare -x GIT_WORK_TREE", "GIT_WORK_TREE"),
+    ("unset_git_config", "unset GIT_CONFIG_COUNT", "GIT_CONFIG_COUNT"),
+    ("hash_p_rebinds_a_name", "hash -p /bin/sh ls; ls -c 'git push'", "hash"),
+    ("double_bracket_arithmetic", "[[ 'a[$(git push)]' -eq 0 ]]", "[["),
+    ("let_arithmetic", "let 'a[$(git push)]=1'", "let"),
+    ("declare_integer", "declare -i x='a[$(git push)]'", "declare"),
+    ("double_paren_arithmetic", "x='a[$(git push)]'; (( x ))", "arithmetic"),
+    ("dollar_bracket_arithmetic", "echo $[x]", "arithmetic"),
+    ("array_subscript_arithmetic", 'echo "${a[x]}"', "arithmetic"),
+    ("substring_offset_arithmetic", 'echo "${s:x}"', "arithmetic"),
+    ("printf_v_sets_a_name", "printf -v PATH %s /x", "printf"),
+    ("test_v_subscript", "test -v 'a[$(git push)]'", "-v"),
 ]
 
 # ordinary verification commands that must NOT be refused
@@ -297,6 +316,14 @@ ALLOWED = [
     "make check",
     "npm test",
     "python3 -m json.tool dag.json",
+    # review: the fixes must leave these alone
+    'echo "${X:-default}"',
+    'echo "${#X}"',
+    "export FOO",
+    "unset FOO",
+    "test -f README.md",
+    "printf '%s\\n' ok",
+    "( ls )",
 ]
 
 
