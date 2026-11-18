@@ -293,6 +293,7 @@ REFUSED = [
     ("ruby_e_system", "ruby -e 'system \"touch x\"'", "ruby"),
     ("node_e_built_module_name", "node -e \"process.getBuiltinModule('chi'+'ld_process')\"", "node"),
     ("node_eval_equals", "node --eval='1'", "node"),
+    ("setsid_detaches_from_the_timeout", "setsid sleep 1000", "setsid"),
 ]
 
 # ordinary verification commands that must NOT be refused

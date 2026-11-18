@@ -61,14 +61,16 @@ The report goes to `<work>/reports/gate/<id>.json` when the slice sits in `<work
 `data/gate-deny.json` holds the rules. The screen reads each command the way a shell does and refuses it when any simple command inside matches. It looks inside `;`, `&&`, `||`, `|`, newlines, groups, `$(...)`, backticks, `sh -c` strings and wrappers (`env`, `command`, `exec`, `timeout`, `nice`, `nohup`, `time`, `xargs`, `find -exec`).
 
 - Commands: `gh`, `curl`, `wget`, `ssh`, `scp`, `nc`, `sudo`, a nested `claude`, `docker`, package installs, `kill`, `eval`, `source`, `trap`, `alias`.
+- Shell state and runners: `hash`, `read`, `let`, `[[` and `setsid`. Also programs that run a command string from their arguments: `vim`, `ed`, `sqlite3`, `expect`, `screen`, `tmux`, `lldb`, `gdb`, `dc`, `man`.
 - git, always refused: `push`, `merge`, `rebase`, `pull`, `fetch`, `clone`, `update-ref`, `symbolic-ref`, `cherry-pick`, `revert`, `gc`.
 - git, allowed only in a safe form: `reset --soft` or `--mixed`; `branch` to list or create; `clean` as a dry run; `stash list` or `show`; `-C` to a plain relative folder.
 - git `checkout` and `switch`: never to `main`, `master` or `-`, never with force; `checkout` only with `-b` or `--detach`.
-- A git subcommand the screen does not know is refused, since it could be an alias.
-- Files: `rm` and the writing commands (`cp`, `mv`, `tee`, `touch`, `mkdir`, `tar`, `sed -i` and more) refuse absolute, `~`, `..`, dynamic and `.git`, `.claude`, `.github` paths. Redirects follow the same rule. `cd` may not leave the worktree.
-- Environment: `PATH`, `HOME`, `GIT_*`, `LD_*`, `DYLD_*`, `BASH_ENV`, `PYTHON*` and similar names may not be set in a prefix, `export` or `env`.
-- Shells and interpreters: an `sh -c` string is screened. A shell or interpreter with no script, `-c` text or module would read stdin, so it is refused. `-c` code is matched against denied patterns (`subprocess`, `os`, `open(`, sockets and so on).
-- Text the screen cannot read: heredocs, `$((`, `$'`, process substitution, comments, background `&`, control flow (`if`, `for`, `while`, `case`), function definitions, dynamic command names, unbalanced quotes. These are refused, not guessed.
+- A git subcommand the screen does not know is refused, since it could be an alias. Long options match their abbreviations too (`--out` is `--output`), and `grep -O` is refused.
+- git `worktree add` may not use `-B` or `--force`, or check out main or master; `init` may not use `--separate-git-dir`.
+- Files: `rm` and the writing commands (`cp`, `mv`, `tee`, `touch`, `mkdir`, `tar`, `sed -i` and more) refuse absolute, `~`, `..`, dynamic and `.git`, `.claude`, `.github` paths, in any letter case. Redirects follow the same rule. `cd` may not leave the worktree. `tar` and `zip` options that run a program are refused, and so are `sed -f` and sed `w` or `e` scripts.
+- Environment: `PATH`, `HOME`, `GIT_*`, `LD_*`, `DYLD_*`, `BASH_ENV`, `PYTHON*` and similar names may not be set in a prefix, `export`, `declare` or `env`, or unset.
+- Shells and interpreters: an `sh -c` string is screened. A shell or interpreter with no script, `-c` text or module would read stdin, so it is refused. So is a script path such as `/dev/stdin`. `python3 -c` code is matched against denied patterns and then parsed. It may import only `sys`, `json`, `re` and `math`, and use listed names from them. It may not use an underscore attribute, `def`, `class` or `del`. Inline code for `perl`, `ruby`, `node`, `php` and `lua` is refused. `python3 -m` refuses modules that install, serve or run code from their arguments (`pip`, `http`, `timeit`, `pdb` and more).
+- Text the screen cannot read: heredocs, `$((`, `$[`, `((`, `${a[i]}`, `${s:n}`, `$'`, process substitution, comments, background `&`, control flow (`if`, `for`, `while`, `case`), function definitions, dynamic command names, unbalanced quotes. These are refused, not guessed.
 
 Refused items are never run. If an item must do something the screen forbids, move it into a script that a human reviews, or make it a manual item.
 
@@ -76,7 +78,8 @@ Refused items are never run. If an item must do something the screen forbids, mo
 The sandbox, the worktree rule and the review cover these:
 - The content of a script file (`sh x.sh`, `python3 x.py`, `make`, `npm test`) is not read.
 - A renamed or symlinked binary is not recognised.
-- Interpreter code is matched by patterns, not parsed.
+- A check may write a file that a later check runs (`printf ... > x.sh`, then `sh x.sh`). The screen does not follow data from one command to another.
+- A program that runs a command string and is not on the list is not recognised.
 - A script can still run any program it holds, whatever git is told.
 - Reads are not restricted, except a list of credential and network paths. Output is redacted through `secretscan`, so a secret that matches a known format never reaches the report.
 

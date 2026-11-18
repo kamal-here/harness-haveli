@@ -18,11 +18,13 @@ What is refused (details in data/gate-deny.json and references/gate-grammar.md):
        global options other than -C; any subcommand it does not know (it could be an alias)
   rm and write commands (cp mv tee ...): absolute, `~`, `..` or dynamic paths; redirects the same way
   env: PATH HOME GIT_* LD_* DYLD_* BASH_ENV PYTHON* ... set in a prefix, export or env
-  shells and interpreters: sh -c strings are screened too; `-c` code is matched against denied patterns;
-       a shell or interpreter that would read its program from stdin is refused
+  shells and interpreters: sh -c strings are screened too; python -c code is matched against denied patterns and
+       then parsed against an allow-list; other inline code is refused; a shell or interpreter that would read its
+       program from stdin (no script, `-`, /dev/stdin) is refused
+  shell state: read, hash, let, `[[`, arithmetic forms, and setting or unsetting protected names
 Known limits (the sandbox and the Opus review cover them): the content of a script file, `make`, `npm test` or
-`python3 file.py` is not read; a symlinked or renamed binary is not recognised; interpreter code is matched by
-patterns, not parsed.
+`python3 file.py` is not read, including a script an earlier check wrote; a symlinked or renamed binary, or a
+command runner that is not listed, is not recognised.
 
 adapted-from: none (original implementation)
 """

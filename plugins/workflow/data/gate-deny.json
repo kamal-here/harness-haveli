@@ -93,7 +93,8 @@
     "man": "man runs a shell command from its arguments or input, which the screen cannot read (man)",
     "uvx": "uvx downloads and runs a package over the network (uvx)",
     "bunx": "bunx downloads and runs a package over the network (bunx)",
-    "pnpx": "pnpx downloads and runs a package over the network (pnpx)"
+    "pnpx": "pnpx downloads and runs a package over the network (pnpx)",
+    "setsid": "setsid detaches into a new session that the timeout cannot kill, so it outlives the check (setsid)"
   },
   "commands_sub": {
     "npm": [
@@ -190,7 +191,6 @@
     "gtimeout",
     "time",
     "stdbuf",
-    "setsid",
     "xargs",
     "watch",
     "unbuffer",
