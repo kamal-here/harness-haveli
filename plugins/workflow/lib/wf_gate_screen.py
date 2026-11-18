@@ -423,11 +423,20 @@ def _base(text):
 
 
 def _outside(t, safe=(), protected=()):
-    """A path the gate must not write: absolute, `~`, above the worktree, or inside a protected folder."""
+    """A path the gate must not write: absolute, `~`, above the worktree, or inside a protected folder.
+    Folder names compare without case: macOS file systems usually ignore it, so `.Claude` is `.claude`."""
     if t in safe:
         return False
-    parts = t.split("/")
-    return t.startswith("/") or t.startswith("~") or ".." in parts or any(p in parts for p in protected)
+    parts = t.lower().split("/")
+    return t.startswith("/") or t.startswith("~") or ".." in parts or any(p.lower() in parts for p in protected)
+
+
+def _abbrev_of(name, flags):
+    """True when the long option `name` (no `=value`) is one of `flags` or a unique-prefix spelling of one, as git,
+    GNU tar and getopt_long accept (`--out` for `--output`)."""
+    if not name.startswith("--") or len(name) < 3:
+        return name in flags
+    return any(f.startswith("--") and f.startswith(name) for f in flags)
 
 
 class _Screener(object):
@@ -662,9 +671,15 @@ class _Screener(object):
             _refuse(g["denied"][sub])
         if sub not in g["known"]:
             _refuse("unknown git subcommand %r (it could be an alias or an external command)" % sub)
+        short_bad = g.get("short_denied", {}).get(sub, "")
         for w in rest:
-            if any(w.text == f or w.text.startswith(f + "=") for f in g.get("denied_flags", [])):
-                _refuse("git %s: option %s writes files or runs a program" % (sub, w.text))
+            t = w.text
+            if t == "--":
+                break
+            if t.startswith("--") and _abbrev_of(t.split("=", 1)[0], g.get("denied_flags", [])):
+                _refuse("git %s: option %s writes files or runs a program" % (sub, t))
+            if short_bad and t.startswith("-") and not t.startswith("--") and any(ch in t[1:] for ch in short_bad):
+                _refuse("git %s: option %s runs a program" % (sub, t))
         rule = g.get("rules", {}).get(sub)
         if rule:
             self.git_rule(sub, rule, rest, g)
@@ -706,7 +721,7 @@ class _Screener(object):
                     seen.add(c)
                     if allow is not None and c not in allow:
                         bad("option %s is not allowed" % t)
-                    if c in deny:
+                    if c in deny or _abbrev_of(c, deny):
                         bad("option %s is not allowed" % t)
                 continue
             has_operand = True
@@ -754,6 +769,17 @@ class _Screener(object):
 
     def writes(self, name, args):
         safe = self.r.get("write_safe_absolute", [])
+        spec = self.r.get("option_deny", {}).get(name)
+        if spec:
+            for k, w in enumerate(args):
+                t = w.text
+                if t.startswith("--") and _abbrev_of(t.split("=", 1)[0], spec.get("long", [])):
+                    _refuse("%s %s: %s" % (name, t, spec.get("why", "the option is refused")))
+                if any(t.startswith(p) for p in spec.get("prefix", [])):
+                    _refuse("%s %s: %s" % (name, t, spec.get("why", "the option is refused")))
+                cluster = t[1:] if t.startswith("-") and not t.startswith("--") else (t if k == 0 and name == "tar" else "")
+                if any(ch in cluster for ch in spec.get("short", "")):
+                    _refuse("%s %s: %s" % (name, t, spec.get("why", "the option is refused")))
         for w in args:
             if w.text.startswith("-") and len(w.text) > 1:
                 continue
@@ -770,12 +796,33 @@ class _Screener(object):
         scripts, k = [], 0
         while k < len(args):
             t = args[k].text
-            if t in ("-e", "--expression") and k + 1 < len(args):
-                scripts.append(args[k + 1].text)
-                k += 2
+            if t == "--":
+                break
+            if t.startswith("--"):
+                base = t.split("=", 1)[0]
+                if _abbrev_of(base, ["--file"]):
+                    _refuse("sed --file reads a script the screen cannot read")
+                if _abbrev_of(base, ["--expression"]):
+                    if "=" in t:
+                        scripts.append(t.split("=", 1)[1])
+                    elif k + 1 < len(args):
+                        scripts.append(args[k + 1].text)
+                        k += 1
+                k += 1
                 continue
-            if t.startswith("-e") and not t.startswith("--"):
-                scripts.append(t[2:])
+            if t.startswith("-") and len(t) > 1:
+                letters = t[1:]
+                for pos, ch in enumerate(letters):
+                    if ch == "f":
+                        _refuse("sed -f reads a script the screen cannot read")
+                    if ch == "e":
+                        rest = letters[pos + 1:]
+                        if rest:
+                            scripts.append(rest)
+                        elif k + 1 < len(args):
+                            scripts.append(args[k + 1].text)
+                            k += 1
+                        break
             k += 1
         if not scripts:
             for w in args:

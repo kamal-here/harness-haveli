@@ -66,7 +66,34 @@
     "getopts": "getopts sets variables the screen cannot see (getopts)",
     "hash": "hash -p rebinds a command name to another program (hash)",
     "let": "let evaluates arithmetic, which can run command substitutions hidden in variables (let)",
-    "[[": "[[ evaluates arithmetic, which can run command substitutions hidden in variables ([[)"
+    "[[": "[[ evaluates arithmetic, which can run command substitutions hidden in variables ([[)",
+    "sqlite3": "sqlite3 runs a shell command from its arguments or input, which the screen cannot read (sqlite3)",
+    "vim": "vim runs a shell command from its arguments or input, which the screen cannot read (vim)",
+    "vi": "vi runs a shell command from its arguments or input, which the screen cannot read (vi)",
+    "view": "view runs a shell command from its arguments or input, which the screen cannot read (view)",
+    "ex": "ex runs a shell command from its arguments or input, which the screen cannot read (ex)",
+    "rvim": "rvim runs a shell command from its arguments or input, which the screen cannot read (rvim)",
+    "rview": "rview runs a shell command from its arguments or input, which the screen cannot read (rview)",
+    "nvim": "nvim runs a shell command from its arguments or input, which the screen cannot read (nvim)",
+    "vimdiff": "vimdiff runs a shell command from its arguments or input, which the screen cannot read (vimdiff)",
+    "gvim": "gvim runs a shell command from its arguments or input, which the screen cannot read (gvim)",
+    "mvim": "mvim runs a shell command from its arguments or input, which the screen cannot read (mvim)",
+    "emacs": "emacs runs a shell command from its arguments or input, which the screen cannot read (emacs)",
+    "emacsclient": "emacsclient runs a shell command from its arguments or input, which the screen cannot read (emacsclient)",
+    "ed": "ed runs a shell command from its arguments or input, which the screen cannot read (ed)",
+    "red": "red runs a shell command from its arguments or input, which the screen cannot read (red)",
+    "expect": "expect runs a shell command from its arguments or input, which the screen cannot read (expect)",
+    "tclsh": "tclsh runs a shell command from its arguments or input, which the screen cannot read (tclsh)",
+    "wish": "wish runs a shell command from its arguments or input, which the screen cannot read (wish)",
+    "lldb": "lldb runs a shell command from its arguments or input, which the screen cannot read (lldb)",
+    "gdb": "gdb runs a shell command from its arguments or input, which the screen cannot read (gdb)",
+    "screen": "screen runs a shell command from its arguments or input, which the screen cannot read (screen)",
+    "tmux": "tmux runs a shell command from its arguments or input, which the screen cannot read (tmux)",
+    "dc": "dc runs a shell command from its arguments or input, which the screen cannot read (dc)",
+    "man": "man runs a shell command from its arguments or input, which the screen cannot read (man)",
+    "uvx": "uvx downloads and runs a package over the network (uvx)",
+    "bunx": "bunx downloads and runs a package over the network (bunx)",
+    "pnpx": "pnpx downloads and runs a package over the network (pnpx)"
   },
   "commands_sub": {
     "npm": [
@@ -179,7 +206,10 @@
     "dtruss",
     "perf",
     "chronic",
-    "reptyr"
+    "reptyr",
+    "xcrun",
+    "taskpolicy",
+    "ssh-agent"
   ],
   "wrapper_stdin_args": [
     "xargs",
@@ -528,7 +558,13 @@
           "list",
           "add"
         ],
-        "why": "only worktree list and add are allowed"
+        "why": "only worktree list and add are allowed; add may not reset a branch, force, or check out main or master",
+        "flags_deny": [
+          "-B",
+          "-f",
+          "--force"
+        ],
+        "operands_deny": "protected"
       },
       "config": {
         "unsure_refuse": true,
@@ -560,13 +596,24 @@
           "-r"
         ],
         "why": "git rm may not force or recurse"
+      },
+      "init": {
+        "unsure_refuse": true,
+        "flags_deny": [
+          "--separate-git-dir",
+          "--template"
+        ],
+        "why": "init may not move a git dir or copy a template"
       }
     },
     "denied_flags": [
       "--output",
       "--ext-diff",
       "--open-files-in-pager"
-    ]
+    ],
+    "short_denied": {
+      "grep": "O"
+    }
   },
   "rm": {
     "recursive_refuse_targets": [
@@ -761,5 +808,29 @@
     ".claude",
     ".github",
     ".husky"
-  ]
+  ],
+  "option_deny": {
+    "tar": {
+      "long": [
+        "--use-compress-program",
+        "--to-command",
+        "--checkpoint-action",
+        "--info-script",
+        "--new-volume-script",
+        "--rsh-command",
+        "--rmt-command"
+      ],
+      "short": "IF",
+      "why": "the option runs a program"
+    },
+    "zip": {
+      "long": [
+        "--unzip-command"
+      ],
+      "prefix": [
+        "-TT"
+      ],
+      "why": "the option runs a program"
+    }
+  }
 }
