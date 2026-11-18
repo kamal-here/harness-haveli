@@ -21,6 +21,7 @@ import vc_exec  # noqa: E402  (the only place that starts a program; resolves gi
 ONE_WAY = ("One-way door: hard to undo once merged. Run the Opus reviewer and the security-auditor "
            "before you merge.")
 TWO_WAY = "Two-way door: `git revert -m 1 <merge-commit>` undoes it."
+MAX_FILE_LINES = 30  # a wide branch must not turn the merge message into hundreds of stat lines
 
 
 def _git(repo, *args):
@@ -36,11 +37,22 @@ def _section(title, lines):
     return [title, "-" * len(title)] + list(lines) + [""]
 
 
+def _cap_stat(stat, base, branch):
+    """git's --stat is one line per file plus a summary line; keep the first MAX_FILE_LINES files and the summary."""
+    if len(stat) <= MAX_FILE_LINES + 1:
+        return stat
+    files, summary = stat[:-1], stat[-1]
+    hidden = len(files) - MAX_FILE_LINES
+    return files[:MAX_FILE_LINES] + [
+        "... %d more files: git diff --stat %s...%s" % (hidden, base, branch), summary]
+
+
 def render(branch, base, door, blast, what, evidence, title, repo="."):
     """Return the merge message text."""
     rng = "%s..%s" % (base, branch)
     log = _git(repo, "log", "--reverse", "--format=%h %s", rng).splitlines()
     stat = _git(repo, "diff", "--stat", "--no-ext-diff", "--no-textconv", "%s...%s" % (base, branch)).rstrip().splitlines()
+    stat = _cap_stat(stat, base, branch)
     out = [title or "Merge branch '%s'" % branch, ""]
     out += _section("What changed", what or ["(write the change as pseudocode or a small diagram)"])
     out += _section("Commits", ["- " + l for l in log] or ["(none)"])
