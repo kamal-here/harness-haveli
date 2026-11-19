@@ -5,7 +5,7 @@ disable-model-invocation: true
 argument-hint: "[<work>] [--dry-run] | sync [<work>] | gate <slice id or file> [--cwd <worktree>] [--dry-run]"
 model: sonnet
 effort: medium
-allowed-tools: Read Grep Glob Write Agent Bash(wf-gate *) Bash(wf-frontier *) Bash(wf-run *) Bash(wf-dag *) Bash(brief-lint *) Bash(util-work *) Bash(util-state add *) Bash(vc-prbody *) Bash(git worktree add *)
+allowed-tools: Read Grep Glob Write Agent Bash(wf-gate *) Bash(wf-frontier *) Bash(wf-run *) Bash(wf-dag *) Bash(brief-lint *) Bash(util-work *) Bash(util-state add *) Bash(vc-prbody *)
 metadata:
   created_by: skill-manager
   created: 2026-11-19
@@ -28,21 +28,20 @@ Pick the mode from the first word of `$ARGUMENTS`: `gate` is mode gate, `sync` i
    Done when: the output shows the sections `dispatch`, `hitl`, `waiting` and `merge-ready` that apply.
 3. With nothing under `dispatch`, list the `hitl` slices for the user to do, do step 8 for the `merge-ready` slices, then steps 9 and 10, and stop.
 4. For each slice under `dispatch`, in order, at most 2:
-   1. Run `wf-run start DIR <id>`. On exit 1 print the reason and skip the slice.
-   2. Run the `create:` command it prints (`git worktree add ...`). If the sandbox denies it, show the command, ask the user to run it in their own terminal, and wait for them to say it is done.
-   3. Run `wf-run brief DIR <id> --role build --out <work>/reports/briefs/<id>-r1-build.md`, then `brief-lint --kind agent <that file>` as the only command. `<work>` is the folder above `DIR`.
-   Done when: the lint reports 0 errors for each brief and each worktree exists.
-5. Launch one `Agent` per slice with `subagent_type: utility:<tier>` and the text of its brief file as the prompt. Launch both in one message so they run in parallel. A slice already running counts toward the cap of 2.
+   1. Run `wf-run start DIR <id>`. On exit 1 print the reason and skip the slice. Do not run the `create:` line it prints: a sandboxed session cannot commit in a worktree it did not create, so the builder gets its own (step 5).
+   2. Run `wf-run brief DIR <id> --role build --isolated --out <work>/reports/briefs/<id>-r1-build.md`, then `brief-lint --kind agent <that file>` as the only command. `<work>` is the folder above `DIR`.
+   Done when: the lint reports 0 errors for each brief.
+5. Launch one `Agent` per slice with `subagent_type: utility:<tier>`, `isolation: "worktree"` and the text of its brief file as the prompt. Launch both in one message so they run in parallel. A slice already running counts toward the cap of 2. The brief tells the builder to rename its branch first and, for a stacked slice, to fast-forward to the blocker's branch.
    Done when: each agent returned a report that ends in a status line.
-6. Treat each report as unverified. Run `wf-gate <slice file> --cwd <worktree>` with the `slice:` and `worktree:` values `wf-run start` printed. Then run `wf-run next DIR <id> --gate pass` when the gate exited 0, else `--gate fail`.
+6. Treat each report as unverified. The report starts with `worktree: <path>`. Run `wf-run adopt DIR <id> --worktree <path>`; it checks that the checkout is on the slice's branch and records the path. On exit 1 (no path, or the branch was not renamed) the round failed: run `wf-run next DIR <id> --gate fail` and go to step 7. Otherwise run `wf-gate <slice file> --cwd <path>` with the `slice:` value `wf-run start` printed. Then run `wf-run next DIR <id> --gate pass` when the gate exited 0, else `--gate fail`.
    Done when: `wf-run next` printed one action line.
 7. Follow the action line:
-   - `review`: run `wf-run brief DIR <id> --role review --out <work>/reports/briefs/<id>-review.md` and `brief-lint --kind agent` on it. Launch `utility:reviewer` with that text, plus `model: opus` when the brief's MODEL line says opus. When it returns, save its reply with Write to `<work>/reports/review/<id>-<n>.md`, run the gate again, then `wf-run next DIR <id> --gate pass|fail --review pass|fail`. The review passes when the reviewer ended with `DONE` or `DONE_WITH_CONCERNS`; any other status line fails it.
-   - `dispatch-same <tier>` and `dispatch-fresh <tier>`: run `wf-run brief DIR <id> --role build --note <work>/reports/gate/<id>.json --out <work>/reports/briefs/<id>-fix.md`. The brief counts the round itself. After a failed review pass the saved review file as `--note`. Lint it and launch `utility:<tier>` with it. A `dispatch-fresh` agent is new and remembers nothing. Then go back to step 6 for that slice.
+   - `review`: run `wf-run brief DIR <id> --role review --out <work>/reports/briefs/<id>-review.md` and `brief-lint --kind agent` on it. Launch `utility:reviewer` with that text, plus `model: opus` when the brief's MODEL line says opus. Its brief names the recorded worktree: launch it without `isolation`. When it returns, save its reply with Write to `<work>/reports/review/<id>-<n>.md`, run the gate again, then `wf-run next DIR <id> --gate pass|fail --review pass|fail`. The review passes when the reviewer ended with `DONE` or `DONE_WITH_CONCERNS`; any other status line fails it.
+   - `dispatch-same <tier>` and `dispatch-fresh <tier>`: run `wf-run brief DIR <id> --role build --note <work>/reports/gate/<id>.json --out <work>/reports/briefs/<id>-fix.md`. The brief counts the round itself. After a failed review pass the saved review file as `--note`. Lint it and launch `utility:<tier>` with it, without `isolation`: it works in the worktree already recorded. A `dispatch-fresh` agent is new and remembers nothing. When it returns, run `wf-gate <slice file> --cwd <recorded worktree>` and `wf-run next` as in step 6, skipping `adopt`.
    - `merge-ready`: go to step 8.
    - `blocked`: run the `util-state add --kind blocker ...` command it printed. The slice takes no more rounds.
    Done when: each started slice is merge-ready or blocked.
-8. For each merge-ready slice, write the merge text and print the command. Run `vc-prbody --branch <branch> --door <door> --blast "<one sentence>" --what "<slice title>" --evidence "<gate counts and review result>" --out <work>/reports/merge-<slug>.txt`, then print `git merge --no-ff -F <that file> <branch>` for the user to run from the main checkout. List stacked slices after the slice they build on: the user merges in that order.
+8. For each merge-ready slice, write the merge text and print the command. Run `vc-prbody --branch <branch> --door <door> [--base <the base: value> for a stacked slice] --blast "<one sentence>" --what "<slice title>" --evidence "<gate counts and review result>" --out <work>/reports/merge-<slug>.txt`, then print `git merge --no-ff -F <that file> <branch>` for the user to run from the main checkout. List stacked slices after the slice they build on: the user merges in that order.
    Done when: each merge-ready slice has a message file and a printed command.
 9. Run `wf-dag build DIR`, then `wf-dag board DIR --batches`, and show the board.
 10. Tell the user what happens next: merge the branches, then run `/workflow:run sync`.
@@ -55,7 +54,7 @@ Pick the mode from the first word of `$ARGUMENTS`: `gate` is mode gate, `sync` i
 1. Find `DIR` as in mode run.
 2. Run `wf-run sync DIR` and show its output unchanged. Add `--dry-run` when the user asked for it.
    Done when: it printed the `wf-run:` summary line.
-3. When it marked a slice done, run `wf-dag build DIR`, then print for the user the cleanup commands `git worktree remove .claude/worktrees/<slug>` and `git branch -d <branch>` for each slice it marked. A branch that was deleted before `sync` ran stays merge-ready: tell the user to run `wf-dag set-status DIR <id> done` themselves.
+3. When it marked a slice done, run `wf-dag build DIR`, then print for the user the cleanup commands `git worktree remove <worktree>` (the path in that slice's `done:` line) and `git branch -d <branch>` for each slice it marked. A branch that was deleted before `sync` ran stays merge-ready: tell the user to run `wf-dag set-status DIR <id> done` themselves.
 4. End with the counts and `DONE`.
 
 ## Mode: gate

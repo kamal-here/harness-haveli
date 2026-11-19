@@ -41,6 +41,7 @@ The run loop, per slice: `wf-run start` (status `in-progress`), a worktree, a la
 sh plugins/workflow/bin/wf-frontier DIR [--max 2] [--json]   # who may start now, and why the rest wait
 sh plugins/workflow/bin/wf-run start DIR ID                  # in-progress + run record + the worktree command
 sh plugins/workflow/bin/wf-run brief DIR ID --role build     # the launch brief (or --role review)
+sh plugins/workflow/bin/wf-run adopt DIR ID --worktree PATH # record where the isolated builder works (checks the branch name)
 sh plugins/workflow/bin/wf-run next DIR ID --gate fail       # one action: review, merge-ready, dispatch-same|fresh, blocked
 sh plugins/workflow/bin/wf-run sync DIR                      # merge-ready -> done when `git branch --merged main` lists the branch
 ```
@@ -51,7 +52,7 @@ sh plugins/workflow/bin/wf-run sync DIR                      # merge-ready -> do
 - The run record `reports/run/<id>.json` keeps the tier, branch, base and one event per verdict, so a retro can see which slices took more than one round. `wf-run next --dry-run` writes nothing.
 - The launch brief names the worktree and branch, says "commit here, never merge", holds the `wf-gate` command as its first DONE-WHEN item and passes `brief-lint --kind agent`. The slice file stays the source: the brief points at it. See `references/launch-brief-example.md`.
 - `wf-run sync` marks a slice `done` only when its branch is in `git branch --merged main` and its status is `merge-ready`. Run it before you delete a merged branch. A squash merge does not count as merged to git; set `done` yourself with `wf-dag set-status`.
-- Worktrees: the skill runs the `git worktree add` command that `wf-run start` prints. Where a sandbox refuses it, run that command in your own terminal and tell the skill.
+- Worktrees: a sandboxed session cannot commit in a worktree it did not create, so the skill launches each builder with Agent `isolation: "worktree"`. The build brief (`wf-run brief --isolated`) has the builder run `git branch -m <slice branch>` first (a stacked slice then runs `git merge --ff-only <blocker branch>`; if that is refused, merge the blocker first) and start its report with `worktree: <pwd>`. `wf-run adopt DIR ID --worktree PATH` checks the branch name and records that path; the gate, the fix rounds and the reviewer use it. The `create:` line of `wf-run start` is for you to run in your own terminal when you work outside the sandbox and want a named worktree.
 
 ### gate
 - Checkable items are a backticked command followed by `exits N`, `passes` or `prints` and a second backticked text, or a backticked path followed by `exists` or `contains`. Anything else is `manual`. See `references/gate-grammar.md`.

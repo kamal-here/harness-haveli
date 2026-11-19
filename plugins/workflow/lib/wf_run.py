@@ -24,6 +24,11 @@ Contract:
       worktree and branch, says "commit here, never merge", holds the `wf-gate` command as its first DONE-WHEN item
       and passes `brief-lint --kind agent`. role review is the fresh reviewer in fix mode: BOUNDARIES are the slice
       paths, the model is opus when the slice has `door: one-way`. --note points at the failure text of the last round.
+  wf-run adopt DIR ID --worktree PATH
+      A sandboxed session cannot commit in a worktree it did not create (plan note N2), so the builder runs in an Agent
+      `isolation: "worktree"` checkout (brief --isolated: its first command is `git branch -m <branch>`, and for a stacked
+      slice its second is `git merge --ff-only <blocker branch>`). adopt records the path the builder reported with `pwd`,
+      after checking that the checkout is on the slice's branch. Later briefs, the gate and the reviewer use that path.
   wf-run sync DIR [--main B] [--root R] [--dry-run]
       A slice in status merge-ready becomes done only when `git branch --merged <main>` lists its branch (the user
       merged it). No other slice file changes. Run it before deleting a merged branch.
@@ -237,24 +242,37 @@ def _tick(text):
     return "`%s`" % text
 
 
-def build_brief(plan, s, rec, ladder, role, rnd, note):
+def build_brief(plan, s, rec, ladder, role, rnd, note, isolated=False):
     slice_file = os.path.join(plan, s.file)
-    gate = "wf-gate %s --cwd %s" % (shlex.quote(slice_file), shlex.quote(rec["worktree"]))
     branch, base, wt = rec["branch"], rec["base"], rec["worktree"]
+    gate = "wf-gate %s --cwd %s" % (shlex.quote(slice_file), "." if isolated else shlex.quote(wt))
     if s.paths:
         bounds = "Edit only these paths: " + ", ".join(_tick(p) for p in s.paths) + "."
     else:
         bounds = "Edit only the paths the slice file names."
     report = "Report the evidence for each item and end with a status line: `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`."
+    if isolated:
+        report = "Start the report with the line `worktree: <output of pwd>`. " + report
     stacked = ("The slice builds on the unmerged branch `%s`; your branch already holds it. " % base) if rec.get("stacked_on") else ""
     if role == "build":
         tier = rec["current_tier"] if rnd > 1 else rec["tier"]
         model = "%s / %s" % (tier, ladder["models"][tier])
-        objective = ("Deliver slice %s (%s) in worktree %s on branch %s, so that every checkable DONE-WHEN item of the slice file "
-                     "passes the gate." % (s.id, s.title.strip() or s.id, _tick(wt), _tick(branch)))
-        context = ["The slice file %s holds the full OBJECTIVE, CONTEXT and DONE-WHEN. Read it first." % _tick(slice_file),
-                   "The worktree %s exists on branch %s (from %s). %sRun every command there. Commit there; never merge, push or switch branch."
-                   % (_tick(wt), _tick(branch), _tick(base), stacked)]
+        where = "your isolated worktree" if isolated else "worktree " + _tick(wt)
+        objective = ("Deliver slice %s (%s) in %s on branch %s, so that every checkable DONE-WHEN item of the slice file "
+                     "passes the gate." % (s.id, s.title.strip() or s.id, where, _tick(branch)))
+        context = ["The slice file %s holds the full OBJECTIVE, CONTEXT and DONE-WHEN. Read it first." % _tick(slice_file)]
+        if isolated:
+            # A sandboxed session cannot commit in a worktree it did not create (plan note N2): the builder runs in its
+            # own isolated worktree, which starts on a throwaway branch.
+            context.append("You work in your own isolated worktree, the current directory. Your first command is %s, which gives "
+                           "the checkout the slice's branch name. Run every command there. Commit there; never merge, push or "
+                           "switch branch." % _tick("git branch -m " + branch))
+            if rec.get("stacked_on"):
+                context.append("The slice builds on the unmerged branch %s. Your second command is %s. If it is refused, stop "
+                               "with `BLOCKED`: the user merges that branch first." % (_tick(base), _tick("git merge --ff-only " + base)))
+        else:
+            context.append("The worktree %s exists on branch %s (from %s). %sRun every command there. Commit there; never merge, "
+                           "push or switch branch." % (_tick(wt), _tick(branch), _tick(base), stacked))
         done = ["%s exits 0." % _tick(gate),
                 "`git log --oneline %s..HEAD` lists your commits on %s." % (base, _tick(branch)),
                 report]
@@ -286,14 +304,40 @@ def cmd_brief(a):
     rec = load_record(a.dir, sid, a.reports)
     if rec is None:
         raise RunError("%s has no run record; run `wf-run start` first" % sid)
+    if a.isolated and a.role != "build":
+        raise RunError("--isolated is for the build brief only: the reviewer works in the builder's worktree")
     rnd = a.round or 1 + sum(1 for e in rec.get("events", []) if e.get("action") in DISPATCH)
-    text = build_brief(a.dir, s, rec, frontier.load_ladder(), a.role, rnd, a.note)
+    text = build_brief(a.dir, s, rec, frontier.load_ladder(), a.role, rnd, a.note, a.isolated)
     if a.out:
         out = os.path.abspath(a.out)
         safefs.write_text_atomic(os.path.dirname(out), out, text)
         print(out)
     else:
         sys.stdout.write(text)
+    return 0
+
+
+# ---------------------------------------------------------------- adopt
+
+def cmd_adopt(a):
+    """Record where an isolated builder really works, once its branch carries the slice's name."""
+    sid = _safe_id(a.id)
+    s = find_slice(a.dir, sid)
+    rec = load_record(a.dir, sid, a.reports)
+    if rec is None or s.status not in ("in-progress", "review"):
+        raise RunError("%s is %s; run `wf-run start` first" % (sid, s.status))
+    wt = a.worktree
+    if not os.path.isabs(wt) or not os.path.isdir(wt):
+        raise RunError("%r is not an existing absolute folder" % wt)
+    p = _git(wt, "rev-parse", "--abbrev-ref", "HEAD")
+    head = p.stdout.strip() if p.returncode == 0 else None
+    if head != rec["branch"]:
+        raise RunError("%s is on %s, not on %s: the builder did not run `git branch -m %s` first" %
+                       (wt, head or "no branch", rec["branch"], rec["branch"]))
+    rec["worktree"] = os.path.realpath(wt)
+    rec["isolated"] = True
+    save_record(a.dir, sid, rec, a.reports)
+    print("wf-run: %s works in %s on %s" % (sid, rec["worktree"], rec["branch"]))
     return 0
 
 
@@ -357,7 +401,8 @@ def cmd_sync(a):
             if rec is not None:
                 rec["status"] = "done"
                 save_record(a.dir, s.id, rec, a.reports)
-        print("%s done: %s is merged into %s" % (s.id, branch, a.main))
+        wt = (rec or {}).get("worktree")
+        print("%s done: %s is merged into %s%s" % (s.id, branch, a.main, " (worktree %s)" % wt if wt else ""))
     for s, branch in waiting:
         print("%s merge-ready: %s is not merged into %s" % (s.id, branch, a.main))
     verb = "would mark" if a.dry_run else "marked"
@@ -401,7 +446,15 @@ def main(argv=None):
     p.add_argument("--round", type=int, help="round number (default: from the run record)")
     p.add_argument("--note", help="path of the failure text of the previous round")
     p.add_argument("--out", help="write the brief here instead of stdout")
+    p.add_argument("--isolated", action="store_true",
+                   help="the builder runs in an Agent isolation worktree: the brief renames its branch first (build role only)")
     p.set_defaults(fn=cmd_brief)
+
+    p = sub.add_parser("adopt", help="record the worktree an isolated builder works in")
+    common(p)
+    p.add_argument("id")
+    p.add_argument("--worktree", required=True, help="the absolute path the builder reported with `pwd`")
+    p.set_defaults(fn=cmd_adopt)
 
     p = sub.add_parser("sync", help="mark merge-ready slices done once their branch is merged")
     common(p, True)

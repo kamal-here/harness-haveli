@@ -123,6 +123,95 @@ class BriefTests(unittest.TestCase):
             self.assertEqual(out.replace(plan, "/work/WORKDIR/demo/WORK-PLAN"), read(EXAMPLE))
 
 
+class IsolatedBriefTests(unittest.TestCase):
+    """A sandboxed session cannot commit in a worktree it did not create (plan note N2), so the builder runs in an
+    Agent `isolation: "worktree"` checkout: its brief renames the branch first, and `wf-run adopt` records where it is."""
+
+    def brief(self, plan, *args):
+        rc, out, err = wf_run("brief", plan, "A", *args)
+        self.assertEqual(rc, 0, out + err)
+        return out
+
+    def test_isolated_brief_renames_the_branch_first_and_lints(self):
+        tmp, plan = started()
+        with tmp:
+            text = self.brief(plan, "--role", "build", "--isolated")
+            self.assertEqual(lint(text), [], text)
+            self.assertIn("`git branch -m feat/me/tool/a`", text)
+            self.assertIn("--cwd .` exits 0", text)
+            self.assertIn("worktree: ", text)
+            self.assertNotIn("--ff-only", text)
+            self.assertNotIn(".claude/worktrees/a", text)
+
+    def test_isolated_stacked_brief_fast_forwards_to_the_blocker_branch(self):
+        tmp, plan = started(merge_ready_blocker=True)
+        with tmp:
+            text = self.brief(plan, "--role", "build", "--isolated")
+            self.assertEqual(lint(text), [], text)
+            self.assertIn("`git merge --ff-only feat/me/tool/z`", text)
+            self.assertLess(text.index("git branch -m"), text.index("git merge --ff-only"))
+
+    def test_only_the_build_brief_is_isolated(self):
+        tmp, plan = started()
+        with tmp:
+            rc, out, err = wf_run("brief", plan, "A", "--role", "review", "--isolated")
+            self.assertEqual(rc, 1)
+            self.assertIn("isolated", out + err)
+
+
+class AdoptTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self._tmp.name)
+        self.wt = os.path.join(self.root, "agent-wt")
+        os.makedirs(self.wt)
+        git(self.wt, "init", "-q", "-b", "feat/me/tool/a")
+        with open(os.path.join(self.wt, "f.txt"), "w") as fh:
+            fh.write("x\n")
+        git(self.wt, "add", "f.txt")
+        git(self.wt, "commit", "-q", "-m", "init")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def record(self, plan):
+        return json.loads(read(os.path.join(os.path.dirname(plan), "reports", "run", "A.json")))
+
+    def test_adopt_records_the_real_worktree_and_later_briefs_use_it(self):
+        tmp, plan = started()
+        with tmp:
+            rc, out, err = wf_run("adopt", plan, "A", "--worktree", self.wt)
+            self.assertEqual(rc, 0, out + err)
+            self.assertEqual(self.record(plan)["worktree"], self.wt)
+            rc, text, err = wf_run("brief", plan, "A", "--role", "review")
+            self.assertEqual(rc, 0, err)
+            self.assertIn(self.wt, text)
+            self.assertEqual(lint(text), [], text)
+
+    def test_adopt_refuses_a_worktree_on_another_branch(self):
+        tmp, plan = started()
+        with tmp:
+            git(self.wt, "checkout", "-q", "-b", "worktree-agent-123")
+            rc, out, err = wf_run("adopt", plan, "A", "--worktree", self.wt)
+            self.assertEqual(rc, 1)
+            self.assertIn("feat/me/tool/a", out + err)
+            self.assertEqual(self.record(plan)["worktree"], ".claude/worktrees/a")
+
+    def test_adopt_refuses_a_missing_or_relative_path(self):
+        tmp, plan = started()
+        with tmp:
+            for bad in (os.path.join(self.root, "nope"), "agent-wt"):
+                rc, out, err = wf_run("adopt", plan, "A", "--worktree", bad)
+                self.assertEqual(rc, 1, bad)
+
+    def test_adopt_needs_a_started_slice(self):
+        tmp, plan = make_work([("A", sl("A"))], plan_md="---\nbranch_prefix: me/tool\n---\n# x\n")
+        with tmp:
+            rc, out, err = wf_run("adopt", plan, "A", "--worktree", self.wt)
+            self.assertEqual(rc, 1)
+            self.assertIn("start", out + err)
+
+
 class SyncTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -178,6 +267,17 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(changed, ["01-s1.md"])
         self.assertEqual(before["01-s1.md"].replace("status: merge-ready", "status: done"), after["01-s1.md"])
         self.assertIn("S1", out)
+
+    def test_a_done_line_names_the_recorded_worktree_for_cleanup(self):
+        """An isolated builder's worktree is not .claude/worktrees/<slug>: the user needs the recorded path to remove it."""
+        runs = os.path.join(self.repo, "WORKDIR", "w", "reports", "run")
+        os.makedirs(runs)
+        with open(os.path.join(runs, "S1.json"), "w") as fh:
+            json.dump({"slice": "S1", "branch": "feat/me/tool/s1", "worktree": "/x/.claude/worktrees/agent-77"}, fh)
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "merge s1", "feat/me/tool/s1")
+        rc, out, err = wf_run("sync", self.plan)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("worktree /x/.claude/worktrees/agent-77", out)
 
     def test_a_branch_key_is_honoured(self):
         git(self.repo, "merge", "-q", "--no-ff", "-m", "merge s5", "feat/me/odd-name")
