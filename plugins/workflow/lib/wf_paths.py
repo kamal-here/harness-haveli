@@ -60,7 +60,8 @@ DATA = os.path.join(os.path.dirname(LIB), "data", "afk-paths.json")
 DOORS = ".claude/one-way-doors"
 MAX_FILE = 256 * 1024
 
-Result = namedtuple("Result", "checked violations")   # violations: list of (path, reason), sorted by path
+# violations: list of (path, reason), sorted by path; head: the branch commit checked (with --branch), else None
+Result = namedtuple("Result", "checked violations head", defaults=(None,))
 
 
 class PathsError(Exception):
@@ -399,7 +400,9 @@ def check(worktree, base, allow, deny, branch=None):
     wt = _worktree(worktree)
     _no_exec_config(wt)
     _base(wt, base)
-    head = _on_branch(wt, branch) if branch is not None else "HEAD"
+    ref = _on_branch(wt, branch) if branch is not None else None
+    # Resolve the branch commit once: the diff, and what a caller records as checked, is this commit and no later one.
+    head = _sha(wt, ref) if ref else "HEAD"
     _own_git_config(wt)
     deny = list(deny) + [g for g in doors_globs(wt) + _doors_at_base(wt, base) if g not in deny]
     paths, ignored = changed(wt, base, head)
@@ -420,7 +423,16 @@ def check(worktree, base, allow, deny, branch=None):
         g = denied_by(path, deny)
         if g:
             found.append((path, "inside the deny list (%s); git ignores it, so it is an uncommitted file" % g))
-    return Result(len(paths) + len(ignored), sorted(found))
+    if ref and (_sha(wt, ref) != head or _on_branch(wt, branch) != ref):
+        raise PathsError("branch %s moved while it was checked (was %s); check again" % (branch, head[:12]))
+    return Result(len(paths) + len(ignored), sorted(found), head if ref else None)
+
+
+def _sha(wt, ref):
+    p = _git(wt, "rev-parse", "--verify", "--quiet", ref + "^{commit}", ok=(0, 1))
+    if p.returncode != 0:
+        raise PathsError("%s was not found in %s" % (ref, wt))
+    return p.stdout.decode("ascii", "replace").strip()
 
 
 # ---------------------------------------------------------------- output

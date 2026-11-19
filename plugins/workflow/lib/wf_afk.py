@@ -378,7 +378,7 @@ def _run_check(a, s, rec, afk):
                                   "ready again and run `wf-afk start` to build it on the new base" % (base, snap["base_sha"][:12]))
     deny = wf_paths.deny_globs(repo, a.deny)
     res = wf_paths.check(wt, snap["base_sha"], afk["allow"], deny, branch=branch)
-    return res, wf_paths.branch_sha(wt, branch)
+    return res, res.head          # the commit the diff covered, resolved before it ran
 
 
 def cmd_check(a):

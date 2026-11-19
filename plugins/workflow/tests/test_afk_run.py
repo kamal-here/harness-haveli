@@ -729,6 +729,60 @@ class SecondSourceTests(unittest.TestCase):
             env.close()
 
 
+class RaceTests(unittest.TestCase):
+    """Lead A: the branch commit is resolved once, before the diff; a branch that moves during the check blocks."""
+
+    def test_a_commit_that_lands_while_the_check_runs_blocks(self):
+        import contextlib
+        import io
+        import wf_afk
+        import wf_paths
+        env = CheckTests.started(self)
+        real = wf_paths.changed
+
+        def racing(*args, **kw):
+            out = real(*args, **kw)
+            write(env.repo, "README.md", "evil\n")              # lands after the diff, before the pass is recorded
+            commit(env.repo, "race")
+            return out
+
+        try:
+            write(env.repo, "src/a.py", "A = 2\n")
+            commit(env.repo)
+            wf_paths.changed = racing
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                rc = wf_afk.main(["check", env.plan, "A", "--root", env.root])
+            wf_paths.changed = real
+            self.assertNotEqual(rc, 0, buf.getvalue())
+            self.assertEqual(env.status("A"), "blocked", buf.getvalue())
+            self.assertIn("moved", buf.getvalue())
+        finally:
+            wf_paths.changed = real
+            env.close()
+
+
+class NextTrustTests(unittest.TestCase):
+    """Lead B: wf-run next takes the branch from the plan, not from the run record."""
+
+    def test_a_record_pointing_next_at_another_branch_is_refused(self):
+        env = CheckTests.started(self)
+        try:
+            write(env.repo, "src/a.py", "A = 2\n")
+            commit(env.repo)
+            self.assertEqual(env.check("A")[0], 0)
+            checked = git(env.repo, "rev-parse", "HEAD").strip()
+            write(env.repo, "README.md", "late\n")
+            commit(env.repo, "late")
+            git(env.root, "branch", "clean", checked)
+            edit_record(env, lambda r: r.update(branch="clean"))
+            rc, out, err = wf_run("next", env.plan, "A", "--gate", "pass")
+            self.assertEqual(rc, 1, out + err)
+            self.assertEqual(env.status("A"), "in-progress")
+        finally:
+            env.close()
+
+
 def wf_slices_set(env, sid, status):
     import wf_slices
     wf_slices.set_status(env.plan, sid, status)

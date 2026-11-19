@@ -209,7 +209,7 @@ def cmd_next(a):
         raise RunError("--review is valid only after a review ran; %s is %s (call `next` with --gate pass first to get the review)"
                        % (sid, s.status))
     if isinstance(rec.get("afk"), dict) and a.gate == "pass":
-        _afk_checked(sid, rec)
+        _afk_checked(a.dir, s, rec)
     ladder = frontier.load_ladder()
     d = decide(rec, ladder, a.gate, a.review)
     d["slice"] = sid
@@ -239,14 +239,23 @@ def cmd_next(a):
     return 0
 
 
-def _afk_checked(sid, rec):
-    """An afk slice takes a passing verdict only right after a passing `wf-afk check` of the branch as it is now."""
+def _afk_checked(plan, s, rec):
+    """An afk slice takes a passing verdict only right after a passing `wf-afk check` of the branch as it is now. The
+    branch comes from the plan, not the run record, and git runs with wf-paths' hardened environment."""
+    import wf_paths  # noqa: E402  (imported here: only afk slices need it)
+    sid = s.id
     last = (rec.get("events") or [{}])[-1]
     if not isinstance(last, dict) or (last.get("action"), last.get("result")) != ("path-check", "pass"):
         raise RunError("%s is an afk slice: run `wf-afk check` right before a passing verdict" % sid)
-    p = _git(rec.get("worktree") or ".", "rev-parse", "--verify", "--quiet", "refs/heads/%s^{commit}" % rec.get("branch"))
-    if p.returncode != 0 or p.stdout.strip() != last.get("head"):
-        raise RunError("%s: the branch %s changed after the last `wf-afk check`; run `wf-afk check` again" % (sid, rec.get("branch")))
+    branch = frontier.branch_of(s, frontier.plan_prefix(plan) or frontier.DEFAULT_PREFIX)
+    if rec.get("branch") != branch:
+        raise RunError("%s: the run record names branch %r, the plan says %s" % (sid, rec.get("branch"), branch))
+    try:
+        now = wf_paths.branch_sha(rec.get("worktree") or ".", branch)
+    except wf_paths.PathsError as exc:
+        raise RunError("%s: %s" % (sid, exc))
+    if now != last.get("head"):
+        raise RunError("%s: the branch %s changed after the last `wf-afk check`; run `wf-afk check` again" % (sid, branch))
 
 
 # ---------------------------------------------------------------- brief
