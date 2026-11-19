@@ -18,7 +18,8 @@ Contract:
         dispatch-fresh <tier>       round 3: a fresh agent one tier up (status in-progress)
         blocked                     round 4: nobody; status blocked, plus a `util-state add --kind blocker` command
       A failed gate, or a failed review, or a gate that fails after the review, ends the round. --review is valid
-      only when the slice is in status review. --dry-run writes nothing.
+      only when the slice is in status review. --dry-run writes nothing. A slice started by `wf-afk start` takes
+      --gate pass only right after a passing `wf-afk check` (its last event is `path-check`).
   wf-run brief DIR ID --role build|review [--round N] [--note PATH] [--out FILE] [--reports R]
       The launch brief for the agent: the slice file stays the source (a pointer, not a paste); the brief names the
       worktree and branch, says "commit here, never merge", holds the `wf-gate` command as its first DONE-WHEN item
@@ -207,6 +208,10 @@ def cmd_next(a):
     if a.review and s.status != "review":
         raise RunError("--review is valid only after a review ran; %s is %s (call `next` with --gate pass first to get the review)"
                        % (sid, s.status))
+    last = (rec.get("events") or [{}])[-1]
+    if isinstance(rec.get("afk"), dict) and a.gate == "pass" and (last.get("action"), last.get("result")) != ("path-check", "pass"):
+        raise RunError("%s is an afk slice: run `wf-afk check` right before a passing verdict (its last step is %s)"
+                       % (sid, last.get("action") or "none"))
     ladder = frontier.load_ladder()
     d = decide(rec, ladder, a.gate, a.review)
     d["slice"] = sid

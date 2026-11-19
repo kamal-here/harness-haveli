@@ -21,10 +21,13 @@ Contract:
   wf-afk brief DIR ID [--note PATH] [--out FILE]
       The build brief plus the afk rules and the line `git log -5 --oneline`. Before `wf-run adopt` it is the isolated brief
       of round 1 (the builder renames its branch first); after it, the brief of a fix round in the recorded worktree.
-  wf-afk check DIR ID [--root R] [--deny FILE]
+  wf-afk check DIR ID [--root R] [--deny FILE] [plan options]
       Run after every agent returns. Holds the changes of the recorded worktree against the `paths` the slice had at
       `start` (the run record keeps them; a slice file that changed since is a failure) and the deny list (wf-paths). The
-      worktree must belong to the repository of --root. Exit 0 = clean. Exit 1 = a violation, exit 2 = the check could not run: either way the slice
+      worktree must belong to the repository of --root (never one found inside WORKDIR) and be on the slice's branch;
+      branch and base must be the ones the plan gives (main or a blocker's branch), not just what the run record says;
+      the git config, hooks and info files must match the snapshot `start` took. A pass is recorded as a `path-check`
+      event, and `wf-run next --gate pass` on an afk slice needs it as the last event. Exit 0 = clean. Exit 1 = a violation, exit 2 = the check could not run: either way the slice
       becomes `blocked` (status and run record) and a `util-state add --kind blocker` command is printed. A blocked
       slice is never ticked: `wf-run next` refuses it. The allow list is always the slice's own `paths`, no option widens it.
   wf-afk finish DIR ID --session SID [--root R]
@@ -96,12 +99,26 @@ def refusal(s, deny):
 
 
 def _repo_root(plan, given):
+    """--root, else the nearest folder above DIR that holds `.git`, skipping any inside a WORKDIR folder: WORKDIR is
+    writable by the agent, and a `.git` file planted there would point the decoy check at a repository of its choice."""
     if given:
         return os.path.abspath(given)
+    d = os.path.abspath(plan)
+    parts = d.split(os.sep)
+    floor = os.sep.join(parts[:len(parts) - parts[::-1].index("WORKDIR") - 1]) if "WORKDIR" in parts else None
+    if floor is not None:
+        d = floor or os.sep
     try:
-        return wf_run.find_repo(plan)
+        return wf_run.find_repo(d)
     except wf_run.UsageError:
         return None
+
+
+def _repo_with_git(plan, given):
+    repo = _repo_root(plan, given)
+    if not repo or not os.path.exists(os.path.join(repo, ".git")):
+        raise wf_paths.PathsError("no git repository found for %s (pass --root R, the main checkout)" % plan)
+    return repo
 
 
 def pick(plan, root, deny_files, main="main", prefix=None, worktrees=frontier.DEFAULT_WORKTREES):
@@ -235,10 +252,13 @@ def cmd_start(a):
         if reason:
             raise AfkRefused("%s may not start: %s" % (sid, reason))
         raise AfkRefused("%s is not the slice to pick: %s" % (sid, ("the pick is " + picked["id"]) if picked else "nothing is eligible"))
+    repo = _repo_with_git(a.dir, a.root)
+    gitdir = wf_paths.gitdir_fingerprint(repo)          # git config and hooks as they are before any agent runs
     a.exclude = ({r["id"] for r in p["refused"]} | {d["id"] for d in p["eligible"]}) - {sid}
     wf_run.cmd_start(a)
     rec = wf_run.load_record(a.dir, sid, None)
-    rec["afk"] = {"allow": list(picked["paths"]), "session_id": session}      # the allow list the check holds the agent to
+    # the allow list the check holds the agent to, and the git folder it must leave alone
+    rec["afk"] = {"allow": list(picked["paths"]), "session_id": session, "gitdir": gitdir}
     wf_run.save_record(a.dir, sid, rec, None)
     path = write_state(sroot, session, {"version": 1, "mode": "once", "session_id": session, "slice": sid, "iteration": 1,
                                         "branch": picked["branch"], "base": picked["base"], "plan": a.dir})
@@ -287,28 +307,58 @@ def _block(plan, s, rec, reason):
     print("run: util-state add --kind blocker --source wf-afk " + shlex.quote(text[:400]))
 
 
+def _expected(a, s):
+    """(branch, allowed bases) of slice `s` from the plan, not from the agent-writable run record."""
+    slices, _ = wf_slices.check(a.dir)
+    by_id = {x.id: x for x in slices if x.ok}
+    prefix = a.branch_prefix or frontier.plan_prefix(a.dir) or frontier.DEFAULT_PREFIX
+    bases = {a.main} | {frontier.branch_of(by_id[b], prefix, a.main) for b in s.blocked_by if b in by_id}
+    return frontier.branch_of(s, prefix, a.main), bases
+
+
+def _run_check(a, s, rec, afk):
+    if list(s.paths) != afk["allow"] or s.door != "two-way" or s.type != "AFK" or s.needs:
+        raise wf_paths.PathsError("the slice file changed while the iteration ran (paths %s, was %s)" % (s.paths, afk["allow"]))
+    if not all(isinstance(g, str) for g in afk["allow"]):
+        raise wf_paths.PathsError("the recorded allow list is not a list of globs")
+    wt = rec.get("worktree")
+    if not rec.get("isolated") or not isinstance(wt, str) or not os.path.isabs(wt) or not os.path.isdir(wt):
+        raise wf_paths.PathsError("no worktree is recorded for %s: run `wf-run adopt` with the path the builder reported" % s.id)
+    repo = _repo_with_git(a.dir, a.root)
+    if not wf_paths.same_repo(wt, repo):
+        raise wf_paths.PathsError("%s is not a worktree of the repository %s" % (wt, repo))
+    branch, bases = _expected(a, s)
+    if rec.get("branch") != branch:
+        raise wf_paths.PathsError("the run record names branch %r, the plan says %s" % (rec.get("branch"), branch))
+    base = rec.get("base")
+    if base not in bases or base == branch:
+        raise wf_paths.PathsError("the run record names base %r; the base must be %s" % (base, " or ".join(sorted(bases))))
+    # Before any git command that reads the worktree's files: config and hooks must be as they were at start.
+    snap = afk.get("gitdir")
+    if not isinstance(snap, dict):
+        raise wf_paths.PathsError("the run record holds no snapshot of the git folder; start the slice with `wf-afk start`")
+    now = wf_paths.gitdir_fingerprint(repo)
+    moved = sorted(k for k in set(snap) | set(now) if snap.get(k) != now.get(k))
+    if moved:
+        raise wf_paths.PathsError("the git folder changed during the iteration: %s" % ", ".join(wf_paths.show(m) for m in moved[:5]))
+    deny = wf_paths.deny_globs(repo, a.deny)
+    return wf_paths.check(wt, "refs/heads/" + base, afk["allow"], deny, branch=branch)
+
+
 def cmd_check(a):
     sid = wf_run._safe_id(a.id)
     s = wf_run.find_slice(a.dir, sid)
     rec = wf_run.load_record(a.dir, sid, None)
     if rec is None or s.status not in ("in-progress", "review"):
         raise AfkRefused("%s is %s; only a started slice (in-progress or review) is checked" % (sid, s.status))
-    afk = rec.get("afk")
+    afk = rec.get("afk") if isinstance(rec, dict) else None
     if not isinstance(afk, dict) or not isinstance(afk.get("allow"), list):
         raise AfkRefused("%s was not started by `wf-afk start`; it has no recorded allow list" % sid)
     try:
-        if list(s.paths) != afk["allow"] or s.door != "two-way" or s.type != "AFK" or s.needs:
-            raise wf_paths.PathsError("the slice file changed while the iteration ran (paths %s, was %s)" % (s.paths, afk["allow"]))
-        wt = rec.get("worktree")
-        if not rec.get("isolated") or not wt or not os.path.isabs(wt) or not os.path.isdir(wt):
-            raise wf_paths.PathsError("no worktree is recorded for %s: run `wf-run adopt` with the path the builder reported" % sid)
-        repo = _repo_root(a.dir, a.root)
-        if repo and os.path.exists(os.path.join(repo, ".git")) and not wf_paths.same_repo(wt, repo):
-            raise wf_paths.PathsError("%s is not a worktree of the repository %s" % (wt, repo))
-        deny = wf_paths.deny_globs(repo, a.deny)
-        res = wf_paths.check(wt, rec["base"], afk["allow"], deny)
-    except (wf_paths.PathsError, OSError, safefs.SafeFsError) as exc:
-        _block(a.dir, s, rec, "the path check could not run: %s" % exc)
+        res = _run_check(a, s, rec, afk)
+    except Exception as exc:          # one-way door: whatever goes wrong blocks the slice, nothing is ticked
+        _block(a.dir, s, rec, "the path check could not run: %s" % (exc if isinstance(exc, wf_paths.PathsError)
+                                                                     else "%s: %s" % (type(exc).__name__, exc)))
         return 2
     sys.stdout.write(wf_paths.render(res))
     if res.violations:
@@ -316,6 +366,8 @@ def cmd_check(a):
         _block(a.dir, s, rec, "%d changed path(s) break the path rules: %s%s" % (
             len(res.violations), shown, " ..." if len(res.violations) > 5 else ""))
         return 1
+    rec.setdefault("events", []).append({"action": "path-check", "result": "pass"})   # wf-run next needs it to tick
+    wf_run.save_record(a.dir, sid, rec, None)
     return 0
 
 
@@ -377,7 +429,7 @@ def main(argv=None):
     p.set_defaults(fn=cmd_brief)
 
     p = sub.add_parser("check", help="hold the worktree changes against the slice paths and the deny list")
-    common(p)
+    common(p, True)
     denyopt(p)
     p.add_argument("id")
     p.set_defaults(fn=cmd_check)

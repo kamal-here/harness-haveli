@@ -22,13 +22,13 @@ def load_state(root, sid="s1"):
 
 
 class Env(object):
-    """A plan with slices, a root with WORKDIR, and a scratch repo that plays the builder's worktree."""
+    """A plan with slices, a main checkout (root, with WORKDIR) and a linked worktree of it that plays the builder's."""
 
     def __init__(self, slices):
-        self.tmp, self.repo = scratch_repo()
-        base = os.path.dirname(self.repo)
-        self.root = os.path.join(base, "root")
+        self.tmp, self.root = scratch_repo()
         os.makedirs(os.path.join(self.root, "WORKDIR"))
+        self.repo = os.path.join(os.path.dirname(self.root), "afk-wt")
+        git(self.root, "worktree", "add", "-q", "-b", "afk-tmp", self.repo, "main")
         self.plan_tmp, self.plan = make_work(slices, plan_md=PLAN_MD)
 
     def close(self):
@@ -458,13 +458,207 @@ class CheckTests(unittest.TestCase):
             env.close()
 
 
+def record_path(env, sid="A"):
+    return os.path.join(os.path.dirname(env.plan), "reports", "run", "%s.json" % sid)
+
+
+def edit_record(env, fn, sid="A"):
+    rec = json.loads(read(record_path(env, sid)))
+    fn(rec)
+    with open(record_path(env, sid), "w", encoding="utf-8") as fh:
+        json.dump(rec, fh)
+
+
+class ReviewBypassTests(unittest.TestCase):
+    """Bypasses found by the W7 review; each failed before its fix. Every one must leave the slice blocked."""
+
+    def started(self):
+        return CheckTests.started(self)
+
+    def blocked(self, env, *words):
+        rc, out, err = env.check("A")
+        self.assertNotEqual(rc, 0, out + err)
+        self.assertEqual(env.status("A"), "blocked", out + err)
+        for w in words:
+            self.assertIn(w, out + err)
+
+    def test_a_worktree_switched_to_a_clean_branch_blocks(self):
+        env = self.started()
+        try:
+            write(env.repo, "README.md", "evil\n")
+            commit(env.repo)
+            git(env.repo, "checkout", "-q", "-b", "clean", "main")
+            self.blocked(env, "fix/me/tool/a")
+        finally:
+            env.close()
+
+    def test_a_detached_head_blocks(self):
+        env = self.started()
+        try:
+            write(env.repo, "README.md", "evil\n")
+            commit(env.repo)
+            git(env.repo, "checkout", "-q", "--detach", "main")
+            self.blocked(env, "detached")
+        finally:
+            env.close()
+
+    def test_a_run_record_whose_base_is_the_slice_branch_blocks(self):
+        env = self.started()
+        try:
+            write(env.repo, "README.md", "evil\n")
+            commit(env.repo)
+            edit_record(env, lambda r: r.update(base="fix/me/tool/a"))
+            self.blocked(env, "base")
+        finally:
+            env.close()
+
+    def test_a_run_record_whose_base_is_a_commit_blocks(self):
+        env = self.started()
+        try:
+            write(env.repo, "README.md", "evil\n")
+            commit(env.repo)
+            head = git(env.repo, "rev-parse", "HEAD").strip()
+            git(env.root, "branch", "decoy-base", head)
+            for base in (head, "decoy-base"):
+                edit_record(env, lambda r: r.update(base=base))
+                self.blocked(env, "base")
+                wf_slices_set(env, "A", "in-progress")
+        finally:
+            env.close()
+
+    def test_a_run_record_whose_branch_changed_blocks(self):
+        env = self.started()
+        try:
+            write(env.repo, "README.md", "evil\n")
+            commit(env.repo)
+            git(env.root, "branch", "clean", "main")
+            edit_record(env, lambda r: r.update(branch="clean"))
+            self.blocked(env, "branch")
+        finally:
+            env.close()
+
+    def test_a_git_hook_added_during_the_iteration_blocks(self):
+        env = self.started()
+        try:
+            write(env.root, ".git/hooks/post-merge", "#!/bin/sh\necho pwned\n")
+            self.blocked(env, "hooks/post-merge")
+        finally:
+            env.close()
+
+    def test_a_git_config_change_during_the_iteration_blocks(self):
+        env = self.started()
+        try:
+            git(env.repo, "config", "core.hooksPath", "src/hooks")
+            self.blocked(env, "config")
+        finally:
+            env.close()
+
+    def test_a_worktree_local_git_config_blocks(self):
+        env = self.started()
+        try:
+            gitdir = git(env.repo, "rev-parse", "--git-dir").strip()
+            write(os.path.join(env.repo, gitdir), "config.worktree", "[core]\n\thooksPath = src/hooks\n")
+            self.blocked(env, "config.worktree")
+        finally:
+            env.close()
+
+    def test_a_run_record_without_a_snapshot_of_the_git_folder_blocks(self):
+        env = self.started()
+        try:
+            edit_record(env, lambda r: r["afk"].pop("gitdir"))
+            self.blocked(env)
+        finally:
+            env.close()
+
+    def test_any_error_blocks_the_slice_and_never_leaves_it_running(self):
+        for broken in (lambda r: r.pop("base"), lambda r: r.update(base=123), lambda r: r["afk"].update(allow=[1, 2]),
+                       lambda r: r.update(worktree=5)):
+            env = self.started()
+            try:
+                if broken is not None:
+                    edit_record(env, broken)
+                rc, out, err = env.check("A")
+                self.assertEqual(rc, 2, out + err)
+                self.assertEqual(env.status("A"), "blocked", out + err)
+                self.assertNotIn("Traceback", err)
+            finally:
+                env.close()
+
+    def test_a_root_that_is_no_repository_blocks(self):
+        env = self.started()
+        try:
+            plain = os.path.join(os.path.dirname(env.root), "plain")
+            os.makedirs(os.path.join(plain, "WORKDIR"))
+            rc, out, err = wf_afk("check", env.plan, "A", "--root", plain)
+            self.assertEqual(rc, 2, out + err)
+            self.assertEqual(env.status("A"), "blocked")
+        finally:
+            env.close()
+
+    def test_a_git_file_planted_in_workdir_does_not_change_the_repository(self):
+        tmp, root = scratch_repo()
+        decoy_tmp, decoy = scratch_repo()
+        try:
+            work = os.path.join(root, "WORKDIR", "w")
+            plan = os.path.join(work, "WORK-PLAN")
+            os.makedirs(os.path.join(plan, "slices"))
+            write(plan, "plan.md", PLAN_MD)
+            write(plan, "slices/01-a.md", sl("A", kind="bug", paths=["src/**"]))
+            self.assertEqual(wf_afk("start", plan, "A", "--session", "s1")[0], 0)
+            git(decoy, "branch", "-m", "fix/me/tool/a")
+            self.assertEqual(wf_run("adopt", plan, "A", "--worktree", decoy)[0], 0)
+            write(work, ".git", "gitdir: %s\n" % os.path.join(decoy, ".git"))       # the builder plants it
+            rc, out, err = wf_afk("check", plan, "A")
+            self.assertNotEqual(rc, 0, out + err)
+            self.assertIn("not a worktree of", out + err)
+            self.assertEqual(status_of(plan, "A"), "blocked")
+        finally:
+            decoy_tmp.cleanup()
+            tmp.cleanup()
+
+    def test_a_passing_verdict_needs_a_passing_path_check_first(self):
+        env = self.started()
+        try:
+            write(env.repo, "README.md", "evil\n")
+            commit(env.repo)
+            rc, out, err = wf_run("next", env.plan, "A", "--gate", "pass")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("wf-afk check", out + err)
+            self.assertEqual(env.status("A"), "in-progress")
+            self.assertEqual(wf_run("next", env.plan, "A", "--gate", "fail")[0], 0)       # a failure needs no check
+        finally:
+            env.close()
+
+    def test_the_check_must_pass_again_before_the_review_verdict(self):
+        env = self.started()
+        try:
+            write(env.repo, "src/a.py", "A = 2\n")
+            commit(env.repo)
+            self.assertEqual(env.check("A")[0], 0)
+            self.assertEqual(wf_run("next", env.plan, "A", "--gate", "pass")[0], 0)           # -> review
+            rc, out, err = wf_run("next", env.plan, "A", "--gate", "pass", "--review", "pass")
+            self.assertEqual(rc, 1, out + err)
+            self.assertEqual(env.check("A")[0], 0)
+            self.assertEqual(wf_run("next", env.plan, "A", "--gate", "pass", "--review", "pass")[0], 0)
+            self.assertEqual(env.status("A"), "merge-ready")
+        finally:
+            env.close()
+
+
+def wf_slices_set(env, sid, status):
+    import wf_slices
+    wf_slices.set_status(env.plan, sid, status)
+
+
 class FinishTests(unittest.TestCase):
     def test_finish_records_the_outcome_in_the_state(self):
         env = Env([("A", sl("A", kind="bug", paths=["src/**"]))])
         try:
             self.assertEqual(env.start("A")[0], 0)
             env.adopt("A", "fix/me/tool/a")
+            self.assertEqual(env.check("A")[0], 0)
             wf_run("next", env.plan, "A", "--gate", "pass")
+            self.assertEqual(env.check("A")[0], 0)
             wf_run("next", env.plan, "A", "--gate", "pass", "--review", "pass")
             rc, out, err = wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root)
             self.assertEqual(rc, 0, out + err)
