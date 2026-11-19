@@ -1,0 +1,3 @@
+#!/bin/sh
+# wf-gate: run a slice's DONE-WHEN items after a deny pre-screen and compute pass/fail/manual/refused. Never call it from a hook.
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/wf_gate.py" "$@"

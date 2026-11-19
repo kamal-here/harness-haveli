@@ -1,0 +1,470 @@
+"""wf-gate: run a slice's DONE-WHEN items and compute pass, fail, manual or refused with code (stdlib only, Python 3.9).
+
+Purpose: "a script computes the verdict, not you". An agent that says its work is done is not evidence; this tool
+runs the checkable DONE-WHEN items itself, after a deny screen and a command allow-list, and writes the result to
+`<work>/reports/gate/<id>.json`. It executes text from a slice file as shell commands, outside vc_guard's sight, so
+it is a ONE-WAY DOOR: the screen refuses what it cannot read, `--cwd` must be a linked worktree, the child
+environment carries no tokens, output is capped and redacted, and it is never called from a hook.
+
+Contract:
+  wf-gate SLICE.md [--cwd DIR] [--allow-main] [--dry-run] [--json] [--timeout SECS] [--out FILE] [--no-report]
+    SLICE.md       a slice file; its `## DONE-WHEN` checkbox items are the checks (grammar: references/gate-grammar.md)
+    --cwd DIR      where commands run; default the current directory; must be a linked git worktree (not the main
+                   checkout) unless --allow-main
+    --dry-run      parse and screen only: list each item as checkable, manual or refused; run nothing, write nothing,
+                   do not look at --cwd
+    --timeout S    seconds per item, default 300, 1..3600; a timeout is a fail
+    --json         print the report as JSON instead of the table
+    --out FILE     write the report here; default <work>/reports/gate/<id>.json when SLICE.md sits in
+                   <work>/WORK-PLAN/slices/, else no file
+    --no-report    write no file
+  Item status: pass | fail | manual (not machine-checkable; a human or reviewer decides) | refused (the deny screen, the allow-list
+  or a path rule said no; nothing in that item ran). A dry run shows `checkable` instead of pass/fail.
+  Exit codes: 0 at least one item passed and none failed or was refused (manual items may remain), 1 any fail or
+  refused, 2 usage error, unusable deny or allow file, missing slice or cwd, or the main checkout without --allow-main,
+  3 no checkable item (a dry run exits 0 unless it has none, and then 3).
+Report keys: version, slice, slice_file, cwd, dry_run, verdict (pass|fail|none, or dry-run), counts, items[n, line, text, status,
+reason, checks[kind, command|path, ok, detail, exit, timed_out, duration_s, output]], ran_at.
+Output limits: 4 KB per check in the report, redacted through secretscan (whole lines with a secret, and private key
+blocks, are replaced); matching sees the first 256 KB.
+Children get a clean environment (PATH, HOME, locale, TMPDIR and the like; no tokens, no SSH agent) and git there has
+its credential helper, ssh command, pager, fsmonitor and hooks switched off, so a script that slips past the screen cannot
+push with the user's credentials.
+
+adapted-from: none (original implementation)
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+LIB = os.path.dirname(os.path.abspath(__file__))
+if LIB not in sys.path:
+    sys.path.insert(0, LIB)
+
+import wf_gate_grammar as grammar  # noqa: E402
+import wf_gate_screen as screen  # noqa: E402
+from _vendor import frontmatter, safefs, secretscan  # noqa: E402
+
+REPORT_CAP = 4096
+MATCH_CAP = 262144
+FILE_CAP = 2 * 1024 * 1024
+DEFAULT_TIMEOUT = 300
+MAX_TIMEOUT = 3600
+_ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "TERM", "TZ", "TMPDIR")
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-_]")
+_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+class GateError(Exception):
+    """A usage or environment problem: print it, exit 2."""
+
+
+# ---------------------------------------------------------------- environment and processes
+
+def child_env():
+    env = {k: os.environ[k] for k in os.environ if k in _ENV_KEEP or k.startswith("LC_")}
+    env.setdefault("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    git_config = [("core.fsmonitor", "false"), ("core.pager", "cat"), ("core.sshCommand", "/usr/bin/false"),
+                  ("credential.helper", ""),
+                  ("core.hooksPath", "/dev/null")]
+    env.update({
+        "PYTHONDONTWRITEBYTECODE": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "PAGER": "cat",
+        "GIT_EDITOR": "true", "GIT_ASKPASS": "/usr/bin/false", "SSH_ASKPASS": "/usr/bin/false",
+        "GIT_ALLOW_PROTOCOL": "file", "NO_COLOR": "1", "CI": "true",
+        "GIT_CONFIG_COUNT": str(len(git_config)),
+    })
+    for n, (k, v) in enumerate(git_config):
+        env["GIT_CONFIG_KEY_%d" % n] = k
+        env["GIT_CONFIG_VALUE_%d" % n] = v
+    return env
+
+
+def _git_bin(cwd):
+    return safefs.safe_which("git", project_root=cwd)
+
+
+def check_worktree(cwd):
+    """None when cwd is inside a linked worktree, else the reason it is not."""
+    git = _git_bin(cwd)
+    if not git:
+        return "git was not found in a trusted place"
+    try:
+        out = []
+        for flag in ("--absolute-git-dir", "--git-common-dir", "--show-toplevel"):
+            p = subprocess.run([git, "-C", cwd, "rev-parse", flag], capture_output=True, text=True, env=child_env(),
+                               stdin=subprocess.DEVNULL, timeout=20)
+            if p.returncode != 0:
+                return "%s is not inside a git repository" % cwd
+            out.append(p.stdout.strip())
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "git rev-parse failed: %s" % exc
+    gitdir = os.path.realpath(out[0])
+    common = os.path.realpath(os.path.join(cwd, out[1]))
+    top = os.path.realpath(os.path.join(cwd, out[2]))
+    if gitdir == common or os.path.dirname(gitdir) != os.path.join(common, "worktrees"):
+        return "%s is the main checkout, not a linked worktree" % cwd
+    # A `.git` file anywhere can point at a worktree's admin folder. Git records the real worktree in
+    # <admin>/gitdir; it must name this top level's .git, or cwd is not that worktree.
+    try:
+        with open(os.path.join(gitdir, "gitdir"), encoding="utf-8") as fh:
+            back = fh.read().strip()
+    except OSError:
+        return "%s: the worktree record %s/gitdir cannot be read" % (cwd, gitdir)
+    if os.path.realpath(os.path.dirname(back)) != top:
+        return "%s is not the linked worktree that %s records (%s)" % (cwd, gitdir, back)
+    return None
+
+
+def _drain(stream, sink, cap):
+    kept = 0
+    try:
+        while True:
+            chunk = stream.read1(65536)
+            if not chunk:
+                break
+            if kept < cap:
+                take = chunk[:cap - kept]
+                sink["data"].append(take)
+                kept += len(take)
+            if len(chunk) > 0 and kept >= cap:
+                sink["truncated"] = True
+    except (OSError, ValueError):
+        pass
+
+
+def run_command(command, cwd, timeout):
+    """-> (returncode, output bytes, timed_out, truncated, seconds)."""
+    t0 = time.monotonic()
+    proc = subprocess.Popen(["/bin/sh", "-c", command], cwd=cwd, env=child_env(), stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    sink = {"data": [], "truncated": False}
+    reader = threading.Thread(target=_drain, args=(proc.stdout, sink, MATCH_CAP), daemon=True)
+    reader.start()
+    timed_out = False
+    try:
+        rc = proc.wait(timeout=max(0.05, timeout))
+        reader.join(1)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        rc = None
+    if timed_out or reader.is_alive():  # a timeout, or a straggler that still holds the pipe: kill the whole group
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (OSError, ProcessLookupError):
+            pass
+        if timed_out:
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        reader.join(3)
+    try:
+        proc.stdout.close()
+    except OSError:
+        pass
+    return rc, b"".join(sink["data"]), timed_out, sink["truncated"], time.monotonic() - t0
+
+
+# ---------------------------------------------------------------- redaction
+
+def redact(text):
+    """Replace every line that holds a secret, and private key blocks, so no secret reaches a report."""
+    if not text:
+        return text
+    probe = text.replace(secretscan.ALLOW_MARKER, "secretscan:_allow")  # output must not switch the scanner off
+    hits = {f.line for f in secretscan.scan_text(probe)}
+    out, skipping = [], False
+    for n, line in enumerate(text.split("\n"), 1):
+        if skipping:
+            if "-----END" in line:
+                skipping = False
+            continue
+        if "-----BEGIN" in line and "PRIVATE KEY" in line:
+            out.append("[redacted: private key block]")
+            skipping = "-----END" not in line
+            continue
+        out.append("[redacted: a secret was removed from this line]" if n in hits else line)
+    return "\n".join(out)
+
+
+def clean_output(raw):
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+    return _CTRL.sub("", _ANSI.sub("", text.replace("\r\n", "\n").replace("\r", "\n")))
+
+
+def report_text(raw, cap=REPORT_CAP):
+    text = redact(clean_output(raw))
+    if len(text) > cap:
+        return text[:cap] + "\n[truncated, %d more characters]" % (len(text) - cap)
+    return text
+
+
+def _redact_all(obj):
+    if isinstance(obj, str):
+        return redact(obj)
+    if isinstance(obj, list):
+        return [_redact_all(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _redact_all(v) for k, v in obj.items()}
+    return obj
+
+
+# ---------------------------------------------------------------- checks
+
+def vet(checks, cwd, rules):
+    """None when every check may run, else the reason the item is refused. Nothing runs here."""
+    for chk in checks:
+        if chk["kind"] == "cmd":
+            v = screen.screen(chk["command"], rules)
+            if not v.ok:
+                return "`%s`: %s" % (chk["command"][:80], v.reason)
+        else:
+            full = chk["path"] if os.path.isabs(chk["path"]) else os.path.join(cwd, chk["path"])
+            if not safefs.inside(cwd, full):
+                return "path %s is outside the worktree" % chk["path"]
+    return None
+
+
+def _result(chk, ok, detail, **extra):
+    base = {"kind": chk["kind"], "ok": ok, "detail": detail}
+    base["command" if chk["kind"] == "cmd" else "path"] = chk.get("command", chk.get("path"))
+    base.update(extra)
+    return base
+
+
+def run_check(chk, cwd, remaining):
+    if remaining <= 0:
+        return _result(chk, False, "the item ran out of time before this check", timed_out=True)
+    if chk["kind"] == "exists":
+        full = chk["path"] if os.path.isabs(chk["path"]) else os.path.join(cwd, chk["path"])
+        ok = os.path.exists(full)
+        return _result(chk, ok, "exists" if ok else "no such path")
+    if chk["kind"] == "contains":
+        full = chk["path"] if os.path.isabs(chk["path"]) else os.path.join(cwd, chk["path"])
+        try:
+            body = safefs.read_text(cwd, full, limit=FILE_CAP)
+        except FileNotFoundError:
+            return _result(chk, False, "no such file", needle=chk["text"])
+        except (OSError, safefs.SafeFsError) as exc:
+            return _result(chk, False, "cannot read the file safely: %s" % exc, needle=chk["text"])
+        ok = chk["text"] in body
+        return _result(chk, ok, "found" if ok else "text not found", needle=chk["text"])
+    rc, raw, timed, trunc, secs = run_command(chk["command"], cwd, remaining)
+    text = clean_output(raw)
+    out = report_text(raw)
+    extra = {"exit": rc, "timed_out": timed, "duration_s": round(secs, 2), "output": out}
+    if timed:
+        return _result(chk, False, "timed out after %.0f s and was killed" % secs, **extra)
+    problems = []
+    if chk["nonzero"]:
+        if rc == 0:
+            problems.append("exit 0, expected non-zero")
+    else:
+        want = 0 if chk["exit"] is None else chk["exit"]
+        if rc != want:
+            problems.append("exit %s, expected %d" % (rc, want))
+    for needle in chk["prints"]:
+        if needle not in text:
+            problems.append("output lacks %r%s" % (needle, " (output was cut at 256 KB)" if trunc else ""))
+    if chk["nothing"] and text.strip():
+        problems.append("output is not empty")
+    return _result(chk, not problems, "; ".join(problems) if problems else "as expected", **extra)
+
+
+def run_item(checks, cwd, timeout):
+    deadline = time.monotonic() + timeout
+    results = []
+    for chk in checks:
+        r = run_check(chk, cwd, deadline - time.monotonic())
+        results.append(r)
+        if not r["ok"]:
+            return "fail", results
+    return "pass", results
+
+
+# ---------------------------------------------------------------- the slice
+
+def read_slice(path):
+    try:
+        text = safefs.read_text(os.path.dirname(os.path.realpath(path)), os.path.realpath(path))
+    except (OSError, safefs.SafeFsError) as exc:
+        raise GateError("cannot read the slice file %s: %s" % (path, exc))
+    sid = None
+    try:
+        meta, _ = frontmatter.parse(text)
+        sid = str(meta.get("id") or "") or None
+    except Exception:  # a bad frontmatter must not stop the gate
+        sid = None
+    if not sid:
+        sid = os.path.splitext(os.path.basename(path))[0]
+    return text, re.sub(r"[^A-Za-z0-9._-]", "_", sid) or "slice"
+
+
+def report_path(slice_path, sid):
+    real = os.path.realpath(slice_path)
+    slices = os.path.dirname(real)
+    plan = os.path.dirname(slices)
+    if os.path.basename(slices) == "slices" and os.path.basename(plan) == "WORK-PLAN":
+        work = os.path.dirname(plan)
+        return work, os.path.join(work, "reports", "gate", "%s.json" % sid)
+    return None, None
+
+
+def build_report(sid, slice_path, cwd, items, dry_run):
+    counts = {"pass": 0, "fail": 0, "manual": 0, "refused": 0}
+    for it in items:
+        if it["status"] in counts:
+            counts[it["status"]] += 1
+    if dry_run:
+        counts = {"checkable": sum(1 for i in items if i["status"] == "checkable"),
+                  "manual": counts["manual"], "refused": counts["refused"]}
+        verdict = "dry-run"
+    elif counts["fail"] or counts["refused"]:
+        verdict = "fail"
+    elif counts["pass"]:
+        verdict = "pass"
+    else:
+        verdict = "none"
+    return {"version": 1, "slice": sid, "slice_file": os.path.abspath(slice_path), "cwd": cwd, "dry_run": dry_run,
+            "verdict": verdict, "counts": counts, "items": items,
+            "ran_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+def exit_code(report):
+    c = report["counts"]
+    if report["dry_run"]:
+        return 3 if c["checkable"] == 0 else 0
+    if c["fail"] or c["refused"]:
+        return 1
+    return 0 if c["pass"] else 3
+
+
+def _one_line(text, n=96):
+    t = " ".join(text.split())
+    return t if len(t) <= n else t[:n - 1] + "…"
+
+
+def render(report):
+    lines = []
+    for it in report["items"]:
+        detail = ""
+        if it["status"] in ("manual", "refused"):
+            detail = "  -- " + _one_line(it.get("reason", ""), 110)
+        elif it["status"] == "fail":
+            bad = [c for c in it["checks"] if not c["ok"]]
+            if bad:
+                detail = "  -- " + _one_line(bad[-1]["detail"], 110)
+        lines.append("%3d  %-9s %s%s" % (it["n"], it["status"], _one_line(it["text"]), detail))
+    c = report["counts"]
+    summary = ", ".join("%d %s" % (v, k) for k, v in c.items())
+    lines.append("wf-gate: slice %s: %s -> %s" % (report["slice"], summary, report["verdict"]))
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- main
+
+def _parser():
+    ap = argparse.ArgumentParser(prog="wf-gate", description="Run a slice's DONE-WHEN items and compute the verdict.")
+    ap.add_argument("slice")
+    ap.add_argument("--cwd", default=None)
+    ap.add_argument("--allow-main", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--timeout", default=str(DEFAULT_TIMEOUT))
+    ap.add_argument("--out", default=None)
+    ap.add_argument("--no-report", action="store_true")
+    return ap
+
+
+def main(argv=None, rules_path=None, allow_path=None):
+    try:
+        return _main(argv, rules_path, allow_path)
+    except GateError as exc:
+        print("wf-gate: %s" % exc, file=sys.stderr)
+        return 2
+
+
+def _main(argv, rules_path, allow_path):
+    args = _parser().parse_args(argv)
+    try:
+        timeout = int(args.timeout)
+    except ValueError:
+        raise GateError("--timeout must be a whole number of seconds")
+    if not 1 <= timeout <= MAX_TIMEOUT:
+        raise GateError("--timeout must be between 1 and %d seconds" % MAX_TIMEOUT)
+    try:
+        rules = screen.load_rules(rules_path, allow_path)
+    except screen.RulesError as exc:
+        raise GateError("%s; nothing was run" % exc)
+    text, sid = read_slice(args.slice)
+    items_raw = grammar.done_when_items(text)
+    if not items_raw:
+        print("wf-gate: %s has no `## DONE-WHEN` checkbox items" % args.slice)
+        return 3
+    cwd = os.path.realpath(args.cwd or os.getcwd())
+    if not args.dry_run:
+        if not os.path.isdir(cwd):
+            raise GateError("--cwd %s is not a directory" % cwd)
+        if not args.allow_main:
+            why = check_worktree(cwd)
+            if why:
+                raise GateError("%s. Run the gate in the slice's worktree, or pass --allow-main to run in the main "
+                                "checkout on purpose." % why)
+
+    items = []
+    for it in items_raw:
+        row = {"n": it.n, "line": it.line, "text": it.text, "status": "manual", "reason": "", "checks": []}
+        checks, reason = grammar.parse_item(it.text)
+        if checks is None:
+            row["reason"] = reason
+        else:
+            refusal = vet(checks, cwd, rules)
+            if refusal:
+                row["status"], row["reason"] = "refused", refusal
+            else:
+                row["status"] = "checkable"
+            row["checks"] = [dict(c) for c in checks]
+        items.append(row)
+
+    if not args.dry_run:
+        for row in items:
+            if row["status"] != "checkable":
+                continue
+            row["status"], row["checks"] = run_item(row["checks"], cwd, timeout)
+
+    report = _redact_all(build_report(sid, args.slice, cwd, items, args.dry_run))
+    code = exit_code(report)
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(render(report))
+    if not args.dry_run and not args.no_report:
+        _write_report(report, args, sid)
+    return code
+
+
+def _write_report(report, args, sid):
+    note = sys.stderr if args.json else sys.stdout  # --json keeps stdout a pure JSON document
+    root, path = (os.path.dirname(os.path.abspath(args.out)), os.path.abspath(args.out)) if args.out \
+        else report_path(args.slice, sid)
+    if not path:
+        print("wf-gate: no report file (the slice is not under WORK-PLAN/slices; pass --out FILE to keep one)", file=note)
+        return
+    try:
+        safefs.write_text_atomic(root, path, json.dumps(report, indent=2, sort_keys=True) + "\n")
+        print("wf-gate: report %s" % path, file=note)
+    except (OSError, safefs.SafeFsError) as exc:
+        print("wf-gate: report not written (%s); the verdict above still stands" % exc, file=note)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
