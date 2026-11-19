@@ -21,9 +21,9 @@ The tool is `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-glossary`. The table header is exac
    Done when: you hold one mode.
 2. Mode `check`. Run `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-glossary check GLOSSARY.md`. Show its output. If the file is missing, say so and offer `scan`. Then go to step 7.
    Done when: the command's output is shown.
-3. Mode `scan` or `update`. Run `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-glossary scan --root . --limit 60 --json`. In `update`, read `GLOSSARY.md` first and drop every candidate whose term already has a row, compared without case.
+3. Mode `scan` or `update`. Run `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-glossary scan --root . --limit 60 --json`. In `update`, read `GLOSSARY.md` first (if it is missing, work as `scan`) and drop every candidate whose term already has a row, compared without case.
    Done when: you hold a candidate list with counts and top files.
-4. Choose terms. Ask with AskUserQuestion, `multiSelect: true`, at most 4 candidates per question, the highest counts first, until all candidates are shown or the user says stop. Add one option "None of these" to each question.
+4. Choose terms. Ask with AskUserQuestion, `multiSelect: true`. Offer at most 3 candidates per question, highest counts first, plus the option "None of these" (a question allows 4 options). Continue until all candidates are shown or the user picks "Other" and says stop.
    Done when: you hold the list of terms the user picked.
 5. Draft meanings. For each picked term, Read the top files and write one line a newcomer understands: what it is in this project, in plain words. Then fill `Use in code as` (the identifier form the code already uses) and `Avoid` (synonyms the code does not use; leave it empty when none). Show the draft table and ask with AskUserQuestion: write it (Recommended), edit a row, or drop a row. Repeat until the user picks write.
    Done when: the user confirmed the table.

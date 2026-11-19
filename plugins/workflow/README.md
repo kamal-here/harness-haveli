@@ -23,7 +23,7 @@ Placeholder: `/workflow:afk` (not built yet).
 ## glossary
 `/workflow:glossary [scan|update|check]` builds and keeps `GLOSSARY.md` at the repo root, a table of the terms your project uses. The file is committed with the project. It runs on Sonnet with medium effort and only when you type it. It never renames code; a suggested name is only a row in the table.
 
-- `scan` offers the most used words in a multi-select, drafts a meaning for each from the code, and writes the file after you confirm. `update` adds terms that are not in the file yet and changes no other row. `check` runs `wf-glossary check`.
+- `scan` offers the most used words in a multi-select and drafts a meaning for each from the code. It writes the file after you confirm. `update` adds terms that are not in the file yet and changes no other row. `check` runs `wf-glossary check`.
 - Table header: `| Term | Meaning | Use in code as | Avoid |`. `/workflow:grill` reads this file and challenges a term that clashes with it.
 
 ```sh
