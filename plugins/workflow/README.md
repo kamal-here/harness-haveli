@@ -24,7 +24,14 @@ Placeholder: `/workflow:afk` (not built yet).
 Placeholder: `/workflow:glossary` (not built yet).
 
 ## grill
-Placeholder: `/workflow:grill` (not built yet).
+`/workflow:grill [topic] [--max N]` asks you one multiple-choice question at a time about an idea and writes the answers to `WORKDIR/<work>/WORK-PLAN/grill-<YYYYMMDD-HHMM>.md` as a plan brief (OBJECTIVE, a question/answer/why table, DONE-WHEN). It runs on Opus with high effort and only when you type it.
+
+- Each question has 2 to 4 options. The recommended one comes first with a one-line reason.
+- `--max N` sets the question limit: default 25, range 5 to 100. Every 10 questions and at the limit you see a summary and choose to continue or stop.
+- Each answer is recorded with `util-state add --kind decision --source user`.
+- Next step: `/workflow:to-work-plan <grill file>`. A filled example is `references/summary-example.md`.
+
+Try it: in a session with this plugin loaded (`claude --plugin-dir plugins/workflow`), run `/utility:work new demo`, then `/workflow:grill "a tool that prints today's date" --max 5`. Answer five questions and stop. Then check that one `grill-*.md` exists in the WORK-PLAN folder, that `brief-lint --kind plan` on it reports 0 errors, and that `util-state search grill` lists 5 or more user-sourced decisions.
 
 ## qa
 Placeholder: `/workflow:qa` (not built yet).
