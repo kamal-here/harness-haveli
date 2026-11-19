@@ -185,8 +185,11 @@ def _overlap(a, b):
     return next(((pa, pb) for pa in a.paths for pb in b.paths if glob_overlap(pa, pb)), None)
 
 
-def compute(plan_dir, max_parallel=CAP, main="main", prefix=None, worktrees=DEFAULT_WORKTREES, ladder=None):
+def compute(plan_dir, max_parallel=CAP, main="main", prefix=None, worktrees=DEFAULT_WORKTREES, ladder=None, exclude=()):
+    """The frontier of a plan. `exclude` is a set of slice ids that are not candidates (wf-afk uses it to see past slices it
+    refuses and to rank the rest itself); they still count as blockers and as running work."""
     ladder = ladder or load_ladder()
+    exclude = set(exclude or ())
     slices, problems = wf_slices.check(plan_dir)
     errors = [p for p in problems if p.level == "error"]
     if errors:
@@ -208,7 +211,7 @@ def compute(plan_dir, max_parallel=CAP, main="main", prefix=None, worktrees=DEFA
     active = [s for s in live if s.status in ACTIVE]
     slots = max(0, max_parallel - len(active))
     merge_ready = [{"id": s.id, "branch": branch_of(s, prefix, main)} for s in live if s.status == "merge-ready"]
-    candidates = sorted((s for s in live if s.status == "ready"), key=lambda s: (-rank[s.id], index[s.id]))
+    candidates = sorted((s for s in live if s.status == "ready" and s.id not in exclude), key=lambda s: (-rank[s.id], index[s.id]))
 
     dispatch, hitl, waiting, picked = [], [], [], []
 

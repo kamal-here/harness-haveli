@@ -18,7 +18,8 @@ Contract:
         dispatch-fresh <tier>       round 3: a fresh agent one tier up (status in-progress)
         blocked                     round 4: nobody; status blocked, plus a `util-state add --kind blocker` command
       A failed gate, or a failed review, or a gate that fails after the review, ends the round. --review is valid
-      only when the slice is in status review. --dry-run writes nothing.
+      only when the slice is in status review. --dry-run writes nothing. A slice started by `wf-afk start` takes
+      --gate pass only right after a passing `wf-afk check` (its last event is `path-check`).
   wf-run brief DIR ID --role build|review [--round N] [--note PATH] [--out FILE] [--reports R]
       The launch brief for the agent: the slice file stays the source (a pointer, not a paste); the brief names the
       worktree and branch, says "commit here, never merge", holds the `wf-gate` command as its first DONE-WHEN item
@@ -122,7 +123,7 @@ def find_slice(plan, sid):
 def cmd_start(a):
     sid = _safe_id(a.id)
     s = find_slice(a.dir, sid)
-    f = frontier.compute(a.dir, frontier.CAP, a.main, a.branch_prefix, a.worktrees)
+    f = frontier.compute(a.dir, frontier.CAP, a.main, a.branch_prefix, a.worktrees, exclude=getattr(a, "exclude", ()))
     row = next((d for d in f["dispatch"] if d["id"] == sid), None)
     if row is None:
         why = next((w["reason"] for w in f["waiting"] if w["id"] == sid), None)
@@ -207,6 +208,8 @@ def cmd_next(a):
     if a.review and s.status != "review":
         raise RunError("--review is valid only after a review ran; %s is %s (call `next` with --gate pass first to get the review)"
                        % (sid, s.status))
+    if isinstance(rec.get("afk"), dict) and a.gate == "pass":
+        _afk_checked(a.dir, s, rec)
     ladder = frontier.load_ladder()
     d = decide(rec, ladder, a.gate, a.review)
     d["slice"] = sid
@@ -234,6 +237,25 @@ def cmd_next(a):
     if a.dry_run:
         print("(dry run: nothing was written)")
     return 0
+
+
+def _afk_checked(plan, s, rec):
+    """An afk slice takes a passing verdict only right after a passing `wf-afk check` of the branch as it is now. The
+    branch comes from the plan, not the run record, and git runs with wf-paths' hardened environment."""
+    import wf_paths  # noqa: E402  (imported here: only afk slices need it)
+    sid = s.id
+    last = (rec.get("events") or [{}])[-1]
+    if not isinstance(last, dict) or (last.get("action"), last.get("result")) != ("path-check", "pass"):
+        raise RunError("%s is an afk slice: run `wf-afk check` right before a passing verdict" % sid)
+    branch = frontier.branch_of(s, frontier.plan_prefix(plan) or frontier.DEFAULT_PREFIX)
+    if rec.get("branch") != branch:
+        raise RunError("%s: the run record names branch %r, the plan says %s" % (sid, rec.get("branch"), branch))
+    try:
+        now = wf_paths.branch_sha(rec.get("worktree") or ".", branch)
+    except wf_paths.PathsError as exc:
+        raise RunError("%s: %s" % (sid, exc))
+    if now != last.get("head"):
+        raise RunError("%s: the branch %s changed after the last `wf-afk check`; run `wf-afk check` again" % (sid, branch))
 
 
 # ---------------------------------------------------------------- brief
