@@ -7,7 +7,8 @@ the user, and it checks the finished GLOSSARY.md. It writes no file.
 Contract:
   wf-glossary scan [--root R] [--limit N] [--json]
     Walks R (default `.`) in sorted order. Skips the directories .git, dump, WORKDIR, node_modules, _vendor and
-    __pycache__, symlinks, files over 1 MB, binaries (a NUL byte) and files that are not UTF-8.
+    __pycache__, symlinks, anything that is not a regular file, files over 1 MB, binaries (a NUL byte) and files
+    that are not UTF-8.
     A TERM is a lowercase word of 3 or more letters, not in data/glossary-stop.txt, that comes from
       - a compound identifier (CamelCase or snake_case) in any non-markdown text file: each part counts once,
       - a markdown heading line (`# ...`): each word, split the same way,
@@ -29,6 +30,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
 
 __all__ = ["scan", "check_text", "load_stop_words", "main"]
@@ -105,8 +107,9 @@ def _terms_in_markdown(text):
 
 def _read_text(path):
     try:
-        if os.path.getsize(path) > MAX_BYTES:
-            return None
+        st = os.stat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_BYTES:
+            return None  # a pipe or socket would block the read
         with open(path, "rb") as fh:
             raw = fh.read()
     except OSError:

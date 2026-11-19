@@ -2,10 +2,11 @@
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 
-from _glossary_helpers import EXPECTED, TREE, wf_glossary
+from _glossary_helpers import EXPECTED, TREE, WF_GLOSSARY, wf_glossary
 
 import wf_glossary as g  # noqa: E402  (lib/ is on sys.path through _helpers)
 
@@ -39,7 +40,7 @@ class ScanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = os.path.join(tmp, "tree")
             shutil.copytree(TREE, root)
-            for d in (".git", "dump", "WORKDIR", "node_modules", "pkg/_vendor"):
+            for d in (".git", "dump", "WORKDIR", "node_modules", "pkg/_vendor", "pkg/__pycache__"):
                 os.makedirs(os.path.join(root, d))
                 with open(os.path.join(root, d, "x.py"), "w") as fh:
                     fh.write("poison_pill poison_pill poison_pill\n")
@@ -62,6 +63,54 @@ class ScanTests(unittest.TestCase):
             with open(os.path.join(tmp, "b.txt"), "w") as fh:
                 fh.write("pay_cycle " * (1024 * 1024 // 10 + 10))
             self.assertEqual(g.scan(tmp)["files_scanned"], 1)
+
+    def test_a_file_of_exactly_one_megabyte_is_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "a.txt"), "w") as fh:
+                fh.write("pay_cycle " * (1024 * 1024 // 10) + "x" * (1024 * 1024 % 10))
+            self.assertEqual(os.path.getsize(os.path.join(tmp, "a.txt")), 1024 * 1024)
+            self.assertEqual(g.scan(tmp)["files_scanned"], 1)
+
+    def test_tied_files_sort_by_path_not_by_walk_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "a"))
+            for rel in ("m.txt", "a/y.txt"):
+                with open(os.path.join(tmp, rel), "w") as fh:
+                    fh.write("pay_cycle\n")
+            self.assertEqual(summary(g.scan(tmp)["candidates"])[0], ("cycle", 2, ["a/y.txt", "m.txt"]))
+
+    def test_symlinks_are_never_followed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = os.path.join(tmp, "outside")
+            root = os.path.join(tmp, "root")
+            os.makedirs(outside)
+            os.makedirs(root)
+            with open(os.path.join(outside, "x.txt"), "w") as fh:
+                fh.write("poison_pill poison_pill\n")
+            with open(os.path.join(root, "a.txt"), "w") as fh:
+                fh.write("pay_cycle pay_cycle\n")
+            os.symlink(os.path.join(outside, "x.txt"), os.path.join(root, "file_link.txt"))
+            os.symlink(outside, os.path.join(root, "dir_link"))
+            os.symlink(".", os.path.join(root, "loop"))
+            os.symlink("nowhere", os.path.join(root, "dangling"))
+            out = g.scan(root)
+            self.assertEqual(out["files_scanned"], 1)
+            self.assertEqual(sorted(c["term"] for c in out["candidates"]), ["cycle", "pay"])
+
+    def test_a_named_pipe_does_not_hang_the_scan(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("no mkfifo")
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "a.txt"), "w") as fh:
+                fh.write("pay_cycle pay_cycle\n")
+            os.mkfifo(os.path.join(tmp, "pipe"))
+            try:
+                p = subprocess.run(["sh", WF_GLOSSARY, "scan", "--root", tmp, "--json"], capture_output=True,
+                                   text=True, timeout=15)
+            except subprocess.TimeoutExpired:
+                self.fail("scan blocked on a named pipe")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(json.loads(p.stdout)["files_scanned"], 1)
 
 
 class ScanCliTests(unittest.TestCase):
