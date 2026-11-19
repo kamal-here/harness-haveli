@@ -1,0 +1,3 @@
+#!/bin/sh
+# wf-run: start a slice, walk the fix ladder, write launch briefs and mark merged slices done. Never merges or pushes.
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/wf_run.py" "$@"

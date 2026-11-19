@@ -1,0 +1,41 @@
+{
+  "_doc": "Fix ladder for /workflow:run. Each failed gate or review ends a round. rounds[n] says who works round n: tier = the agent the slice names (first build), same = that agent again with the failure text, fresh-up = a fresh agent one tier up (tier_up), blocked = nobody: the slice is marked blocked and a util-state blocker is recorded. tier_up maps each build tier to the tier above it; null means there is none, so round 3 is blocked. models gives the `<model>-<effort>` of each tier for the launch brief's MODEL line (it must match utility's routing.json; a test checks that); reviewer_models gives it for the fresh reviewer.",
+  "rounds": [
+    {
+      "round": 1,
+      "who": "tier"
+    },
+    {
+      "round": 2,
+      "who": "same"
+    },
+    {
+      "round": 3,
+      "who": "fresh-up"
+    },
+    {
+      "round": 4,
+      "who": "blocked"
+    }
+  ],
+  "tier_up": {
+    "mechanic": "builder",
+    "test-writer": "builder",
+    "builder": "specialist",
+    "specialist": "debugger",
+    "money-path-builder": "debugger",
+    "debugger": null
+  },
+  "models": {
+    "mechanic": "haiku-low",
+    "test-writer": "sonnet-low",
+    "builder": "sonnet-medium",
+    "specialist": "sonnet-high",
+    "money-path-builder": "sonnet-xhigh",
+    "debugger": "sonnet-max"
+  },
+  "reviewer_models": {
+    "sonnet": "sonnet-high",
+    "opus": "opus-high"
+  }
+}

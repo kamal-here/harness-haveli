@@ -1,0 +1,56 @@
+{
+  "active": [],
+  "dispatch": [
+    {
+      "base": "main",
+      "branch": "feat/demo/tool/ui",
+      "door": "one-way",
+      "id": "F4",
+      "reviewer": "opus",
+      "stacked_on": null,
+      "tier": "specialist",
+      "title": "ui",
+      "worktree": ".claude/worktrees/ui"
+    },
+    {
+      "base": "feat/demo/tool/api",
+      "branch": "fix/demo/tool/api-fix",
+      "door": "two-way",
+      "id": "F3",
+      "reviewer": "sonnet",
+      "stacked_on": "F2",
+      "tier": "builder",
+      "title": "api-fix",
+      "worktree": ".claude/worktrees/api-fix"
+    }
+  ],
+  "hitl": [
+    {
+      "id": "F7",
+      "title": "walk"
+    }
+  ],
+  "max": 2,
+  "merge_ready": [
+    {
+      "branch": "feat/demo/tool/api",
+      "id": "F2"
+    }
+  ],
+  "slots": 2,
+  "version": 1,
+  "waiting": [
+    {
+      "id": "F5",
+      "reason": "overlaps F4 (starts in this run)"
+    },
+    {
+      "id": "F6",
+      "reason": "blocked by F4 (ready)"
+    },
+    {
+      "id": "F8",
+      "reason": "cap of 2 running at once is reached"
+    }
+  ]
+}
