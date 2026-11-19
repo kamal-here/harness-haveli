@@ -42,10 +42,11 @@ sh plugins/workflow/bin/wf-gate WORKDIR/<work>/WORK-PLAN/slices/05-x.md --dry-ru
 
 - Checkable items are a backticked command followed by `exits N`, `passes` or `prints` and a second backticked text, or a backticked path followed by `exists` or `contains`. Anything else is `manual`. See `references/gate-grammar.md`.
 - Before anything runs, every command goes through the deny list in `data/gate-deny.json`: git push, merge and rebase, `gh`, `curl`, `ssh`, `sudo`, a nested `claude`, `rm` of absolute paths. It looks inside `sh -c`, `&&` chains and `env` prefixes. The screen refuses a command it cannot read. A refused item runs nothing.
+- Then a command-name allow-list in `data/gate-allow.json`: a name that is not listed is refused ("not on the allow-list"). The rule: a check may not write a file that a later check could run. So there are no output redirects (except `/dev/null`), `tee`, `cp`, `touch`, `mkdir` or `rm`, no wrappers such as `env` and `xargs`, no runners such as `make` and `npm`, and no script called by path. `sh` runs only scripts under `bin/` or `scripts/`. `python3` runs `-c` code, `-m unittest` or a `.py` file. Git is read-only. If a check needs more, reword it, put the steps in a script, or leave it manual.
 - `--cwd` must be a linked worktree, not the main checkout, unless you pass `--allow-main`.
 - 300 seconds per item (`--timeout`), a timeout is a fail. Output is cut at 4 KB and redacted through secretscan. The report goes to `WORKDIR/<work>/reports/gate/<id>.json`.
 - Exit codes: 0 all checkable items passed, 1 any `fail` or `refused`, 2 usage or an unsafe `--cwd`, 3 nothing checkable.
-- The gate runs commands outside the command guard of `version-control`, so it is a one-way door. Run it yourself or through `/workflow:run`, never from a hook. Not covered: the content of a script it calls (`sh x.sh`, `make`, `npm test`); the sandbox and the review cover that.
+- The gate runs commands outside the command guard of `version-control`, so it is a one-way door. Run it yourself or through `/workflow:run`, never from a hook. Not covered: the content of a script the repo carries and the gate calls (`sh bin/tool`, `python3 file.py`); the sandbox and the review cover that.
 
 ## to-work-plan
 Placeholder: `/workflow:to-work-plan` (not built yet).

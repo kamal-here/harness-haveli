@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "note": "Allow-list for wf-gate (lib/wf_gate_screen.py). A command that passes the deny screen still runs only when its name is here. The closed rule: a check may not write a file that a later check could run, so nothing that writes, wraps another command, or runs a runner is listed.",
+  "reword": "Reword the item with a listed command, move the steps into a script under bin/ or scripts/ that the repo carries, or leave the item as manual.",
+  "system_dirs": ["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin", "/usr/sbin", "/sbin"],
+  "commands": {
+    "ls": {}, "cat": {}, "head": {}, "tail": {}, "wc": {}, "grep": {}, "egrep": {}, "fgrep": {},
+    "diff": {}, "cmp": {}, "uniq": {"max_operands": 1}, "cut": {}, "tr": {}, "nl": {}, "tac": {}, "rev": {}, "column": {},
+    "paste": {}, "join": {}, "comm": {}, "fold": {}, "fmt": {}, "expand": {}, "unexpand": {}, "od": {},
+    "hexdump": {}, "basename": {}, "dirname": {}, "realpath": {}, "readlink": {}, "stat": {}, "du": {},
+    "df": {}, "which": {}, "type": {}, "seq": {}, "sleep": {}, "true": {}, "false": {}, ":": {},
+    "echo": {}, "printf": {}, "test": {}, "[": {}, "pwd": {}, "md5": {}, "md5sum": {}, "shasum": {},
+    "sha1sum": {}, "sha256sum": {}, "cksum": {}, "id": {}, "whoami": {}, "uname": {}, "printenv": {},
+    "exit": {}, "cd": {}, "export": {}, "unset": {}, "set": {}, "jq": {}, "pytest": {},
+    "awk": {}, "gawk": {}, "nawk": {}, "mawk": {},
+    "sed": {"flags_deny": ["-i", "--in-place"]},
+    "sort": {"flags_deny": ["-o", "--output", "--compress-program"]},
+    "date": {"flags_deny": ["-s", "--set"]},
+    "file": {"flags_deny": ["-C", "--compile"]},
+    "find": {"flags_deny": ["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"]},
+    "brief-lint": {"bare": true},
+    "doc-lint": {"bare": true},
+    "sm-validate": {"bare": true},
+    "sm-budget": {"bare": true},
+    "vc-msglint": {"bare": true},
+    "sm-index": {"bare": true, "require_flag": ["--check"]},
+    "sm-version": {"bare": true, "first_allow": ["check"]},
+    "wf-dag": {"bare": true, "first_allow": ["check", "board", "next-id"]},
+    "wf-plan": {"bare": true, "first_allow": ["lint"]},
+    "util-state": {"bare": true, "first_allow": ["search"]},
+    "util-work": {"bare": true, "first_allow": ["path", "current", "list"]}
+  },
+  "git": {
+    "subcommands": ["status", "log", "diff", "show", "rev-parse", "rev-list", "ls-files", "ls-tree", "cat-file", "blame", "describe", "merge-base", "name-rev", "for-each-ref", "show-ref", "show-branch", "shortlog", "grep", "check-ignore", "check-attr", "check-ref-format", "count-objects", "diff-files", "diff-index", "diff-tree", "var", "version", "help", "whatchanged", "branch", "tag", "config", "remote", "stash", "worktree"],
+    "first_allow": {"worktree": ["list"], "stash": ["list", "show"]},
+    "listing_only": {
+      "branch": {"list_flags": ["-l", "--list"], "value_flags": ["--merged", "--no-merged", "--contains", "--no-contains", "--points-at", "--sort", "--format"]},
+      "tag": {"list_flags": ["-l", "--list"], "value_flags": ["--merged", "--no-merged", "--contains", "--no-contains", "--points-at", "--sort", "--format"]}
+    }
+  },
+  "shell": {
+    "names": ["sh", "bash", "zsh", "dash", "ksh"],
+    "script_globs": ["bin/*", "plugins/*/bin/*", "scripts/*"]
+  },
+  "python": {
+    "match": "^python[0-9.]*$",
+    "modules": ["unittest", "pytest", "json.tool", "doctest"],
+    "script_suffixes": [".py"]
+  }
+}

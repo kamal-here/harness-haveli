@@ -1,4 +1,4 @@
-"""wf-gate deny pre-screen: refuse any command the gate must not run (stdlib only, Python 3.9).
+"""wf-gate pre-screen: a deny screen, then a command-name allow-list (stdlib only, Python 3.9).
 
 Purpose: wf-gate runs shell commands written in a slice file, outside vc_guard's sight. Before anything runs,
 every command goes through this screen. It reads the command like a shell would (quotes, escapes, `;` `&&` `||`
@@ -7,8 +7,20 @@ when any simple command inside matches data/gate-deny.json. The rule is fail clo
 read to the end (heredoc, `$((`, `$'`, a comment, control flow, a dynamic command name) is refused, and so is any
 internal error.
 
+On top of the deny screen sits an allow-list (data/gate-allow.json). A simple command that passes the deny screen is
+refused unless its name is listed, so the screen no longer has to know every dangerous program, only the few safe
+ones. The closed rule behind it: a check may not write a file that a later check could run. So output redirects
+(other than /dev/null), tee, cp, mv, touch, mkdir, rm, `sed -i`, `sort -o`, git commands that change the worktree
+and every command wrapper (env, timeout, xargs, find -exec, ...) are not listed, and neither are runners such as
+make, npm, node or a script called by path. A listed name given by a path is accepted only from a system folder
+(/usr/bin, /bin), so a planted `./grep` does not count. `sh` runs only scripts under bin/ or scripts/ (or `-c` text,
+or `-n`), `python3` runs only `-c` code that passed the deny screen, `-m unittest|pytest|json.tool|doctest` or a
+relative `.py` file. Every refusal says how to reword the item or to leave it manual.
+
 Contract:
-  load_rules(path)        -> rules dict            RulesError when the file is missing, not JSON or lacks a key
+  load_rules(path, allow_path) -> rules dict       RulesError when a file is missing, not JSON or lacks a key.
+                                                   No argument: the deny file and the allow file, both required.
+                                                   An explicit deny path alone: the deny screen only (for tests).
   screen(command, rules)  -> Verdict(ok, reason)   never raises; ok False means refuse, reason names the rule
 
 What is refused (details in data/gate-deny.json and references/gate-grammar.md):
@@ -22,25 +34,30 @@ What is refused (details in data/gate-deny.json and references/gate-grammar.md):
        then parsed against an allow-list; other inline code is refused; a shell or interpreter that would read its
        program from stdin (no script, `-`, /dev/stdin) is refused
   shell state: read, hash, let, `[[`, arithmetic forms, and setting or unsetting protected names
-Known limits (the sandbox and the Opus review cover them): the content of a script file, `make`, `npm test` or
-`python3 file.py` is not read, including a script an earlier check wrote; a symlinked or renamed binary, or a
-command runner that is not listed, is not recognised.
+Known limits (the sandbox and the Opus review cover them): the content of a script file the repo carries (`sh
+bin/tool`, `python3 file.py`, a unittest module) is not read; a script cannot be one that an earlier check wrote,
+because no check can write a file. A symlinked or renamed binary is not recognised, and a bare listed name finds
+whatever the user's PATH finds first.
 
 adapted-from: none (original implementation)
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import re
 from collections import namedtuple
 
-__all__ = ["RulesError", "Verdict", "load_rules", "screen", "DEFAULT_RULES"]
+__all__ = ["RulesError", "Verdict", "load_rules", "screen", "DEFAULT_RULES", "DEFAULT_ALLOW"]
 
-DEFAULT_RULES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "gate-deny.json")
+_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+DEFAULT_RULES = os.path.join(_DATA, "gate-deny.json")
+DEFAULT_ALLOW = os.path.join(_DATA, "gate-allow.json")
 Verdict = namedtuple("Verdict", "ok reason")
 
 _REQUIRED = ("version", "commands", "git", "env_names", "env_prefixes", "shells", "wrappers", "interpreters")
+_ALLOW_REQUIRED = ("version", "commands", "git", "shell", "python", "system_dirs", "reword")
 _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
 _BRACE = re.compile(r"\{[^{}]*(,|\.\.)[^{}]*\}")
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -56,7 +73,28 @@ class _Refuse(Exception):
     pass
 
 
-def load_rules(path=None):
+def _load_allow(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            allow = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise RulesError("cannot read the allow file %s: %s" % (path, exc))
+    if not isinstance(allow, dict):
+        raise RulesError("the allow file %s must hold a JSON object" % path)
+    missing = [k for k in _ALLOW_REQUIRED if k not in allow]
+    if missing:
+        raise RulesError("the allow file %s lacks: %s" % (path, ", ".join(missing)))
+    try:
+        allow["_python"] = re.compile(allow["python"]["match"])
+        if not isinstance(allow["commands"], dict) or not allow["commands"]:
+            raise TypeError("commands must be a non-empty object")
+    except (re.error, KeyError, TypeError) as exc:
+        raise RulesError("the allow file %s is malformed: %s" % (path, exc))
+    return allow
+
+
+def load_rules(path=None, allow_path=None):
+    use_allow = path is None or allow_path is not None
     path = path or DEFAULT_RULES
     try:
         with open(path, encoding="utf-8") as fh:
@@ -75,6 +113,8 @@ def load_rules(path=None):
         rules["_sed"] = [re.compile(p, re.S) for p in rules.get("sed_patterns", [])]
     except (re.error, KeyError, TypeError) as exc:
         raise RulesError("the deny file %s has a bad pattern: %s" % (path, exc))
+    if use_allow:
+        rules["_allow"] = _load_allow(allow_path or DEFAULT_ALLOW)
     return rules
 
 
@@ -515,6 +555,7 @@ class _Screener(object):
     def __init__(self, rules):
         self.r = rules
         self.steps = 0
+        self.script_word = None
 
     # -- entry points
     def top(self, command):
@@ -551,6 +592,12 @@ class _Screener(object):
             if _outside(w.text, safe, r.get("protected_components", ())):
                 _refuse("redirect to %s leaves the worktree or enters a protected folder" % w.text)
         self.words(c.words, depth, False)
+        if r.get("_allow"):
+            for op, w in c.redirs:
+                if op in ("<", "<<<", "<&") or (op == ">&" and re.match(r"^(\d+|-)$", w.text)) or w.text in safe:
+                    continue
+                self.no("redirect to %s writes a file: a check may not write a file that a later check could run, "
+                        "so only /dev/null is allowed; print to stdout instead" % w.text)
 
     def secret(self, text):
         for p in self.r.get("secret_paths", []):
@@ -582,6 +629,12 @@ class _Screener(object):
 
     # -- one simple command
     def words(self, words, depth, scan):
+        got = self.deny_words(words, depth, scan)
+        if got and not scan and self.r.get("_allow"):
+            self.allow(*got)
+
+    def deny_words(self, words, depth, scan):
+        """The deny screen for one simple command. Returns (name, head, args, info) when a command ran through it."""
         r = self.r
         words = list(words)
         while words:
@@ -613,19 +666,20 @@ class _Screener(object):
             self.sub_deny(name, args)
         if name in r.get("env_setters", []):
             self.env_setter(name, args)
-            return
+            return name, head, args, None
         if name == "printf" and any(w.text.startswith("-v") for w in args):
             _refuse("printf -v sets a variable the screen cannot see")
         if name in ("test", "[") and any(w.text == "-v" for w in args):
             _refuse("test -v evaluates an array subscript, which can run hidden commands")
+        info = None
         if name in r["wrappers"]:
             self.wrapper(name, args, depth, scan)
         elif name in r["shells"]:
-            self.shell(name, args, depth)
+            info = self.shell(name, args, depth)
         elif name in r.get("cd_commands", []):
             self.cd(name, args)
         elif name == "git":
-            self.git(args)
+            info = self.git(args)
         elif name == "rm":
             self.rm(args)
         elif name == "find":
@@ -637,8 +691,9 @@ class _Screener(object):
         else:
             for rx, spec in r["_interp"]:
                 if rx.match(name):
-                    self.interpreter(name, spec, args)
+                    info = self.interpreter(name, spec, args)
                     break
+        return name, head, args, info
 
     def cd(self, name, args):
         targets = [w for w in args if not w.text.startswith("-") or w.text == "-"]
@@ -678,6 +733,7 @@ class _Screener(object):
     def shell(self, name, args, depth):
         denied = set(self.r.get("shell_denied_options", []))
         code, script, i = None, False, 0
+        script_word, syntax = None, False
         while i < len(args):
             a = args[i]
             t = a.text
@@ -685,6 +741,8 @@ class _Screener(object):
                 _refuse("dynamic %s argument is not screened" % name)
             if t == "--":
                 script = i + 1 < len(args) or script
+                if i + 1 < len(args):
+                    script_word = args[i + 1]
                 break
             if t == "-":
                 _refuse("%s reading its program from stdin is not screened" % name)
@@ -702,17 +760,21 @@ class _Screener(object):
                         _refuse("%s -c needs a command string" % name)
                     code = args[i + 1]
                     break
+                if t[0] == "-" and "n" in letters and not t.startswith("--"):
+                    syntax = True
                 i += 2 if letters in ("o", "O") else 1
                 continue
             script = True
+            script_word = a
             break
         if code is not None:
             if _unsure(code):
                 _refuse("dynamic %s -c string is not screened" % name)
             self.text(code.text, depth + 1)
-            return
+            return {"code": True, "script": None, "syntax": False}
         if not script:
             _refuse("%s without -c or a script file reads its program from stdin, which is not screened" % name)
+        return {"code": False, "script": script_word, "syntax": syntax}
 
     # -- git
     def git(self, args):
@@ -736,7 +798,7 @@ class _Screener(object):
             else:
                 _refuse("git option %s is not allowed before the subcommand" % t)
         if i >= n:
-            return
+            return None
         sub = args[i].text.lower()
         rest = args[i + 1:]
         if sub in g["denied"]:
@@ -755,6 +817,7 @@ class _Screener(object):
         rule = g.get("rules", {}).get(sub)
         if rule:
             self.git_rule(sub, rule, rest, g)
+        return sub, rest
 
     def git_rule(self, sub, rule, rest, g):
         why = rule.get("why", "")
@@ -938,6 +1001,7 @@ class _Screener(object):
         val_long = list(spec.get("value_long_flags", []))
         mflag = spec.get("module_flag")
         codes, module, script, info = [], None, False, False
+        self.script_word = None
         i, n = 0, len(args)
         while i < n:
             w = args[i]
@@ -950,6 +1014,8 @@ class _Screener(object):
                 continue
             if t == "--":
                 script = i + 1 < n
+                if script:
+                    self.script_word = args[i + 1]
                 break
             if t.startswith("--"):
                 base = t.split("=", 1)[0]
@@ -992,6 +1058,7 @@ class _Screener(object):
                     break
                 continue
             script = True
+            self.script_word = w
             break
         return codes, module, script, info
 
@@ -1032,3 +1099,123 @@ class _Screener(object):
                         % (name.rstrip("0123456789."), module.text))
         if not (codes or script or module is not None or info):
             _refuse("%s without a script reads its program from stdin (stdin is not screened)" % name)
+        return {"codes": codes, "module": module, "script": self.script_word if script else None, "info": info}
+
+    # -- the allow-list
+    def no(self, msg):
+        _refuse("%s (not on the allow-list, data/gate-allow.json). %s" % (msg, self.r["_allow"]["reword"]))
+
+    def script_path(self, w, what):
+        """A script the allow-list may run: relative, inside the worktree, not in a protected folder. -> normal path."""
+        if _unsure(w):
+            _refuse("dynamic %s path %r is not screened" % (what, w.text))
+        if _outside(w.text, (), self.r.get("protected_components", ())):
+            self.no("the %s path %s leaves the worktree or enters a protected folder" % (what, w.text))
+        return os.path.normpath(w.text)
+
+    def allow(self, name, head, args, info):
+        a = self.r["_allow"]
+        if "/" in head.text:
+            folder = head.text.rsplit("/", 1)[0] or "/"
+            if folder not in a["system_dirs"]:
+                self.no("%s is called by path, and only commands in %s may be" % (head.text, ", ".join(a["system_dirs"][:2])))
+        if name == "git":
+            return self.allow_git(info)
+        if name in a["shell"]["names"]:
+            return self.allow_shell(name, info)
+        if a["_python"].match(name):
+            return self.allow_python(name, info)
+        spec = a["commands"].get(name)
+        if spec is None:
+            if name in self.r["wrappers"]:
+                self.no("%s is a command wrapper; call the command directly" % name)
+            if name == "rm" or name in self.r.get("write_commands", []):
+                self.no("%s changes files" % name)
+            self.no("%s" % name)
+        self.allow_spec(name, spec, head, args)
+
+    def allow_spec(self, name, spec, head, args):
+        if spec.get("bare") and "/" in head.text:
+            self.no("%s must be called by its bare name" % name)
+        deny = spec.get("flags_deny", [])
+        longs = [f for f in deny if f.startswith("--")]
+        singles = "".join(f[1:] for f in deny if len(f) == 2 and f[0] == "-" and f[1] != "-")
+        seen, first = set(), None
+        for w in args:
+            t = w.text
+            if t == "--":
+                break
+            if t.startswith("-") and len(t) > 1:
+                seen.add(t)
+                if t in deny or (t.startswith("--") and _abbrev_of(t.split("=", 1)[0], longs)) or \
+                        (not t.startswith("--") and singles and any(ch in t[1:] for ch in singles)):
+                    self.no("%s %s writes, runs a program or changes state" % (name, t))
+            elif first is None:
+                first = w
+        if "max_operands" in spec:
+            operands = [w for w in args if not (w.text.startswith("-") and len(w.text) > 1) and not w.text.isdigit()]
+            if len(operands) > spec["max_operands"]:
+                self.no("%s with %d file operands: the last one would be written" % (name, len(operands)))
+        if "first_allow" in spec:
+            if first is None or _unsure(first) or first.text not in spec["first_allow"]:
+                self.no("%s %s is not an allowed form (allowed: %s)" % (name, first.text if first else "", ", ".join(spec["first_allow"])))
+        if spec.get("require_flag") and not (set(spec["require_flag"]) & seen):
+            self.no("%s needs one of %s" % (name, ", ".join(spec["require_flag"])))
+
+    def allow_git(self, info):
+        g = self.r["_allow"]["git"]
+        if info is None:
+            return
+        sub, rest = info
+        if sub not in g["subcommands"]:
+            self.no("git %s changes the worktree, the index or a ref; only read-only subcommands are allowed" % sub)
+        first_allow = g.get("first_allow", {}).get(sub)
+        if first_allow is not None:
+            first = next((w for w in rest if not w.text.startswith("-")), None)
+            if first is None or first.text not in first_allow:
+                self.no("git %s %s is not read-only (allowed: %s)" % (sub, first.text if first else "", ", ".join(first_allow)))
+        listing = g.get("listing_only", {}).get(sub)
+        if listing:
+            names = set(listing["list_flags"])
+            values = set(listing["value_flags"])
+            flags = [w.text for w in rest]
+            listing_mode = any(f in names for f in flags)
+            skip = False
+            for w in rest:
+                t = w.text
+                if skip:
+                    skip = False
+                    continue
+                if t.startswith("-") and t != "-":
+                    if t in values:
+                        skip = True
+                    continue
+                if not listing_mode:
+                    self.no("git %s %s creates something; only listing is read-only" % (sub, t))
+
+    def allow_shell(self, name, info):
+        sh = self.r["_allow"]["shell"]
+        if info is None or info.get("code"):
+            return
+        w = info["script"]
+        path = self.script_path(w, "script")
+        if info.get("syntax"):
+            return  # sh -n reads the file and runs nothing
+        if not any(fnmatch.fnmatchcase(path, g) for g in sh["script_globs"]):
+            self.no("%s %s runs a file that is not one of the repo's tools (allowed: %s)" % (name, w.text, ", ".join(sh["script_globs"])))
+
+    def allow_python(self, name, info):
+        py = self.r["_allow"]["python"]
+        if info is None or info["codes"]:
+            return  # -c code already passed the deny screen's own allow-list
+        if info["module"] is not None:
+            mod = info["module"].text
+            if mod not in py["modules"]:
+                self.no("%s -m %s is not a listed module (allowed: %s)" % (name, mod, ", ".join(py["modules"])))
+            return
+        w = info["script"]
+        if w is None:
+            return  # --version, --help
+        path = self.script_path(w, "script")
+        if not any(path.endswith(sfx) for sfx in py["script_suffixes"]):
+            self.no("%s %s is not a %s file" % (name, w.text, "/".join(py["script_suffixes"])))

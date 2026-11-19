@@ -1,7 +1,7 @@
 """wf-gate: run a slice's DONE-WHEN items and compute pass, fail, manual or refused with code (stdlib only, Python 3.9).
 
 Purpose: "a script computes the verdict, not you". An agent that says its work is done is not evidence; this tool
-runs the checkable DONE-WHEN items itself, after a deny pre-screen, and writes the result to
+runs the checkable DONE-WHEN items itself, after a deny screen and a command allow-list, and writes the result to
 `<work>/reports/gate/<id>.json`. It executes text from a slice file as shell commands, outside vc_guard's sight, so
 it is a ONE-WAY DOOR: the screen refuses what it cannot read, `--cwd` must be a linked worktree, the child
 environment carries no tokens, output is capped and redacted, and it is never called from a hook.
@@ -18,10 +18,10 @@ Contract:
     --out FILE     write the report here; default <work>/reports/gate/<id>.json when SLICE.md sits in
                    <work>/WORK-PLAN/slices/, else no file
     --no-report    write no file
-  Item status: pass | fail | manual (not machine-checkable; a human or reviewer decides) | refused (the deny screen
+  Item status: pass | fail | manual (not machine-checkable; a human or reviewer decides) | refused (the deny screen, the allow-list
   or a path rule said no; nothing in that item ran). A dry run shows `checkable` instead of pass/fail.
   Exit codes: 0 at least one item passed and none failed or was refused (manual items may remain), 1 any fail or
-  refused, 2 usage error, unusable deny file, missing slice or cwd, or the main checkout without --allow-main,
+  refused, 2 usage error, unusable deny or allow file, missing slice or cwd, or the main checkout without --allow-main,
   3 no checkable item (a dry run exits 0 unless it has none, and then 3).
 Report keys: version, slice, slice_file, cwd, dry_run, verdict (pass|fail|none, or dry-run), counts, items[n, line, text, status,
 reason, checks[kind, command|path, ok, detail, exit, timed_out, duration_s, output]], ran_at.
@@ -385,15 +385,15 @@ def _parser():
     return ap
 
 
-def main(argv=None, rules_path=None):
+def main(argv=None, rules_path=None, allow_path=None):
     try:
-        return _main(argv, rules_path)
+        return _main(argv, rules_path, allow_path)
     except GateError as exc:
         print("wf-gate: %s" % exc, file=sys.stderr)
         return 2
 
 
-def _main(argv, rules_path):
+def _main(argv, rules_path, allow_path):
     args = _parser().parse_args(argv)
     try:
         timeout = int(args.timeout)
@@ -402,7 +402,7 @@ def _main(argv, rules_path):
     if not 1 <= timeout <= MAX_TIMEOUT:
         raise GateError("--timeout must be between 1 and %d seconds" % MAX_TIMEOUT)
     try:
-        rules = screen.load_rules(rules_path)
+        rules = screen.load_rules(rules_path, allow_path)
     except screen.RulesError as exc:
         raise GateError("%s; nothing was run" % exc)
     text, sid = read_slice(args.slice)

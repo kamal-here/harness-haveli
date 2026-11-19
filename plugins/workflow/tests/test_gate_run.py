@@ -1,6 +1,7 @@
 """wf-gate end to end: a scratch repo with a linked worktree, real commands, real exit codes."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -67,6 +68,9 @@ class Scratch(object):
         git(self.repo, "add", "README.md")
         git(self.repo, "commit", "-q", "-m", "init")
         git(self.repo, "worktree", "add", "-q", "-b", "feat/x", self.wt)
+        os.makedirs(os.path.join(self.wt, "tools"))
+        with open(os.path.join(self.wt, "tools", "mark.py"), "w") as fh:  # a check that leaves a trace when it runs
+            fh.write("open('ran.txt', 'w').write('ran')\n")
         self.slices = os.path.join(self.root, "work", "WORK-PLAN", "slices")
         os.makedirs(self.slices)
 
@@ -181,18 +185,18 @@ class Verdicts(GateBase):
         self.assertEqual(rc, 0, out + err)
 
     def test_and_means_all_hold_and_stops_at_the_first_failure(self):
-        rc, out, err = self.run_gate(["`false` exits 0 and `touch ran.txt` exits 0"])
+        rc, out, err = self.run_gate(["`false` exits 0 and `python3 tools/mark.py` exits 0"])
         self.assertEqual(rc, 1)
         self.assertFalse(os.path.exists(os.path.join(self.sc.wt, "ran.txt")))
 
     def test_a_refused_check_stops_the_whole_item_before_anything_runs(self):
-        rc, out, err = self.run_gate(["`touch ran.txt` exits 0 and `git push` exits 0"])
+        rc, out, err = self.run_gate(["`python3 tools/mark.py` exits 0 and `git push` exits 0"])
         self.assertEqual(rc, 1, out + err)
         self.assertFalse(os.path.exists(os.path.join(self.sc.wt, "ran.txt")))
         self.assertEqual(json.loads(self.sc.report())["items"][0]["status"], "refused")
 
     def test_a_refusal_in_one_item_does_not_stop_the_others(self):
-        rc, out, err = self.run_gate(["`git push` exits 0", "`touch ran.txt` exits 0"])
+        rc, out, err = self.run_gate(["`git push` exits 0", "`python3 tools/mark.py` exits 0"])
         self.assertTrue(os.path.exists(os.path.join(self.sc.wt, "ran.txt")))
 
 
@@ -235,7 +239,7 @@ class Cwd(GateBase):
         os.makedirs(sub)
         with open(os.path.join(sub, ".git"), "w") as fh:
             fh.write("gitdir: ../.git/worktrees/wt-gate\n")
-        rc, out, err = self.run_gate(["`touch ran.txt` exits 0"], cwd=sub)
+        rc, out, err = self.run_gate(["`python3 tools/mark.py` exits 0"], cwd=sub)
         self.assertEqual(rc, 2, out + err)
         self.assertIn("worktree", err + out)
         self.assertFalse(os.path.exists(os.path.join(sub, "ran.txt")))
@@ -265,11 +269,11 @@ class Cwd(GateBase):
 
 class DryRun(GateBase):
     def test_lists_items_and_runs_none(self):
-        marker = os.path.join(self.sc.wt, "marker.txt")
-        rc, out, err = self.run_gate(["`touch marker.txt` exits 0", "A human decides", "`git push` exits 0"], "--dry-run")
+        marker = os.path.join(self.sc.wt, "ran.txt")
+        rc, out, err = self.run_gate(["`python3 tools/mark.py` exits 0", "A human decides", "`git push` exits 0"], "--dry-run")
         self.assertEqual(rc, 0, out + err)
         self.assertFalse(os.path.exists(marker))
-        self.assertIn("touch marker.txt", out)
+        self.assertIn("tools/mark.py", out)
         self.assertIn("checkable", out)
         self.assertIn("manual", out)
         self.assertIn("refused", out)
@@ -303,7 +307,7 @@ class Limits(GateBase):
 
     def test_endless_output_is_capped_and_killed(self):
         t0 = time.monotonic()
-        rc, out, err = self.run_gate(["`yes` exits 0"], "--timeout", "1")
+        rc, out, err = self.run_gate(["`cat /dev/zero | tr '\\0' a` exits 0"], "--timeout", "1")
         self.assertLess(time.monotonic() - t0, 15)
         self.assertEqual(rc, 1)
         item = json.loads(self.sc.report())["items"][0]
@@ -407,10 +411,66 @@ class Usage(GateBase):
         self.assertIn("report not written", out + err)
 
 
+class AllowList(GateBase):
+    def tool_env(self):
+        shim = os.path.join(self.sc.root, "shim")
+        os.makedirs(shim, exist_ok=True)
+        with open(os.path.join(shim, "wf-dag"), "w") as fh:  # wf-dag is not executable in the tree, so shim it
+            fh.write('#!/bin/sh\nexec sh "%s" "$@"\n' % os.path.join(PLUGIN, "bin", "wf-dag"))
+        os.chmod(os.path.join(shim, "wf-dag"), 0o755)
+        util = os.path.join(PLUGIN, "..", "utility", "bin")
+        return {"PATH": "%s:%s:%s" % (shim, os.path.realpath(util), os.environ.get("PATH", ""))}
+
+    def test_a_script_written_by_one_check_is_never_written_or_run(self):
+        rc, out, err = self.run_gate(["`printf 'git push\\n' > p.sh` exits 0", "`sh p.sh` exits 0"])
+        self.assertEqual(rc, 1, out + err)
+        self.assertFalse(os.path.exists(os.path.join(self.sc.wt, "p.sh")))
+        rep = json.loads(self.sc.report())
+        self.assertEqual([i["status"] for i in rep["items"]], ["refused", "refused"])
+        self.assertIn("allow-list", rep["items"][0]["reason"])
+
+    def test_one_item_that_writes_then_runs_is_refused_whole(self):
+        rc, out, err = self.run_gate(["`python3 tools/mark.py` exits 0 and `cp tools/mark.py q.py` exits 0"])
+        self.assertEqual(rc, 1, out + err)
+        self.assertFalse(os.path.exists(os.path.join(self.sc.wt, "ran.txt")))
+
+    def test_an_unlisted_runner_is_refused_and_says_how_to_reword(self):
+        rc, out, err = self.run_gate(["`make --eval='all: ; git push'` exits 0"])
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn("not on the allow-list", out)
+
+    def test_representative_real_checks_still_run_and_pass(self):
+        os.makedirs(os.path.join(self.sc.wt, "tests"))
+        with open(os.path.join(self.sc.wt, "tests", "test_x.py"), "w") as fh:
+            fh.write("import unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertTrue(True)\n")
+        shutil.copytree(os.path.join(PLUGIN, "tests", "fixtures", "good-plan"), os.path.join(self.sc.wt, "plan"))
+        rc, out, err = self.run_gate([
+            "`python3 -I -m unittest discover -s tests` exits 0 and prints `OK`",
+            "`grep -c hello README.md` prints `1`",
+            "`ls` exits 0",
+            "`wf-dag check plan` exits 0 and prints `wf-dag: ok`",
+            "`sm-validate %s` exits 0 and prints `0 errors`" % os.path.realpath(PLUGIN),
+            "`git log --oneline -1` exits 0",
+            "`python3 tools/mark.py` exits 0",
+        ], env=self.tool_env())
+        rep = json.loads(self.sc.report())
+        self.assertEqual([i["status"] for i in rep["items"]], ["pass"] * 7, out + err)
+        self.assertEqual(rc, 0)
+
+    def test_a_missing_allow_file_runs_nothing_and_exits_2(self):
+        import wf_gate
+        import wf_gate_screen
+        path = self.sc.slice(["`python3 tools/mark.py` exits 0"])
+        rc = wf_gate.main([path, "--cwd", self.sc.wt], rules_path=wf_gate_screen.DEFAULT_RULES,
+                          allow_path=os.path.join(self.sc.root, "no-allow.json"))
+        self.assertEqual(rc, 2)
+        self.assertFalse(os.path.exists(os.path.join(self.sc.wt, "ran.txt")))
+
+
 class Deny(GateBase):
     def test_a_missing_deny_file_runs_nothing_and_exits_2(self):
         import wf_gate
-        path = self.sc.slice(["`touch ran.txt` exits 0"])
+        path = self.sc.slice(["`python3 tools/mark.py` exits 0"])
         rc = wf_gate.main([path, "--cwd", self.sc.wt], rules_path=os.path.join(self.sc.root, "no-deny.json"))
         self.assertEqual(rc, 2)
         self.assertFalse(os.path.exists(os.path.join(self.sc.wt, "ran.txt")))

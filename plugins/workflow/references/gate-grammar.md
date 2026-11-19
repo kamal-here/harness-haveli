@@ -50,15 +50,32 @@ Examples:
 Exit codes:
 - 0: at least one item passed and none failed or was refused.
 - 1: any `fail` or `refused`.
-- 2: a usage error, an unreadable deny file, or a `--cwd` that is the main checkout.
+- 2: a usage error, an unreadable deny or allow file, or a `--cwd` that is the main checkout.
 - 3: no item is checkable.
 
 A dry run exits 0, or 3 when it finds nothing checkable.
 
 The report goes to `<work>/reports/gate/<id>.json` when the slice sits in `<work>/WORK-PLAN/slices/`, or to `--out FILE`. Its top-level `verdict` is `pass`, `fail` or `none`.
 
+## The allow-list
+After the deny screen, `data/gate-allow.json` decides what may run at all. A command whose name is not listed is refused with "not on the allow-list". The rule behind it is closed: a check may not write a file that a later check could run. So nothing that writes, wraps another command or starts a runner is listed.
+
+Listed (read and inspect): `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `diff`, `cmp`, `sort`, `uniq`, `cut`, `tr`, `jq`, `awk`, `sed`, `find`, `stat`, `date`, `echo`, `printf`, `test`, `[`, `cd`, `export` and similar.
+
+Closed forms:
+- Redirects: input redirects are fine. An output redirect may only target `/dev/null`, `/dev/stdout` or `/dev/stderr`. There is no `tee`, `cp`, `mv`, `touch`, `mkdir`, `rm`, `ln`, `chmod`, `tar` or `mktemp`. `sed -i`, `sort -o`, `find -delete` and `find -exec` are refused, and so is `uniq IN OUT`.
+- Wrappers: `env`, `timeout`, `nice`, `time`, `xargs` and the like are not listed. Call the command directly.
+- By path: a command given with a slash (`./ls`, `bin/tool`) is refused. Only a system folder (`/usr/bin`, `/bin`) is accepted, so a planted `./grep` does not count.
+- Runners: `make`, `npm`, `cargo`, `go`, `node`, `perl`, `ruby` and `just` are not listed.
+- `sh` and `bash`: `-c` text (screened again), `-n FILE`, or a script under `bin/`, `plugins/*/bin/` or `scripts/`. Any other file is refused.
+- `python3`: `-c` code that passed the deny screen, `-m unittest|pytest|json.tool|doctest`, or a relative `.py` file inside the worktree. Also `pytest`.
+- git: read-only subcommands only, such as `status`, `log`, `diff`, `show`, `rev-parse`, `ls-files` and `blame`. `branch` and `tag` only list. `stash` only `list` or `show`. `worktree` only `list`. `add`, `commit`, `checkout`, `switch`, `reset`, `init`, `mv`, `rm` and `apply` are refused.
+- The plugin's own tools, by bare name: `wf-dag check|board|next-id`, `wf-plan lint`, `sm-validate`, `sm-budget`, `sm-index --check`, `sm-version check`, `brief-lint`, `doc-lint`, `vc-msglint`, `util-state search`, `util-work path|current|list`.
+
+To add a command, edit `data/gate-allow.json` in a reviewed change. A refusal tells the author what to do: reword the item with a listed command, put the steps in a script under `bin/` or `scripts/`, or leave the item manual.
+
 ## What the screen refuses
-`data/gate-deny.json` holds the rules. The screen reads each command the way a shell does and refuses it when any simple command inside matches. It looks inside `;`, `&&`, `||`, `|`, newlines, groups, `$(...)`, backticks, `sh -c` strings and wrappers (`env`, `command`, `exec`, `timeout`, `nice`, `nohup`, `time`, `xargs`, `find -exec`).
+`data/gate-deny.json` holds the rules; the deny screen runs first, so a denied command keeps its own reason. The screen reads each command the way a shell does and refuses it when any simple command inside matches. It looks inside `;`, `&&`, `||`, `|`, newlines, groups, `$(...)`, backticks, `sh -c` strings and wrappers (`env`, `command`, `exec`, `timeout`, `nice`, `nohup`, `time`, `xargs`, `find -exec`).
 
 - Commands: `gh`, `curl`, `wget`, `ssh`, `scp`, `nc`, `sudo`, a nested `claude`, `docker`, package installs, `kill`, `eval`, `source`, `trap`, `alias`.
 - Shell state and runners: `hash`, `read`, `let`, `[[` and `setsid`. Also programs that run a command string from their arguments: `vim`, `ed`, `sqlite3`, `expect`, `screen`, `tmux`, `lldb`, `gdb`, `dc`, `man`.
@@ -76,10 +93,9 @@ Refused items are never run. If an item must do something the screen forbids, mo
 
 ## What the gate does not see
 The sandbox, the worktree rule and the review cover these:
-- The content of a script file (`sh x.sh`, `python3 x.py`, `make`, `npm test`) is not read.
+- The content of a script the repo carries (`sh bin/tool`, `python3 file.py`, a unittest module) is not read. If such a script or test itself writes a file under `bin/`, `scripts/` or a `.py` file, a later check could run it.
 - A renamed or symlinked binary is not recognised.
-- A check may write a file that a later check runs (`printf ... > x.sh`, then `sh x.sh`). The screen does not follow data from one command to another.
-- A program that runs a command string and is not on the list is not recognised.
+- A bare listed name finds whatever the user's PATH finds first, so a tool planted in a PATH folder inside the project would run.
 - A script can still run any program it holds, whatever git is told.
 - Reads are not restricted, except a list of credential and network paths. Output is redacted through `secretscan`, so a secret that matches a known format never reaches the report.
 
@@ -87,4 +103,4 @@ Defence in depth: the child process gets a clean environment with no tokens and 
 
 ## Rules for running it
 - `--cwd` must be a linked git worktree. The main checkout needs `--allow-main`, which the user types.
-- The gate never runs from a hook. Its own code writes only the report file and uses no network code. The commands it runs may write files in the worktree.
+- The gate never runs from a hook. Its own code writes only the report file and uses no network code. The allow-list lets no check write a file; the code a check runs, such as a test, still may.
