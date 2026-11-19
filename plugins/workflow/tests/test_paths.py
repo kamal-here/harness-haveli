@@ -354,5 +354,110 @@ class ScratchRepoTests(unittest.TestCase):
             self.assertEqual(git(repo, "status", "--porcelain"), before)
 
 
+class ReviewBypassTests(unittest.TestCase):
+    """Bypasses found by the W7 review; each failed before its fix."""
+
+    def test_a_symlink_into_the_git_folder_is_a_violation(self):
+        tmp, repo = scratch_repo()
+        with tmp:
+            os.symlink("../.git", os.path.join(repo, "src", "g"))
+            commit(repo)
+            rc, out, _ = check(repo, "src/**")
+            self.assertEqual(rc, 1, out)
+            self.assertIn("src/g", out)
+            self.assertIn("symlink", out)
+
+    def test_a_symlink_to_a_denied_or_unlisted_place_is_a_violation(self):
+        tmp, repo = scratch_repo()
+        with tmp:
+            os.symlink("../.github", os.path.join(repo, "src", "gh"))
+            os.symlink("../README.md", os.path.join(repo, "src", "readme"))
+            os.symlink("a.py", os.path.join(repo, "src", "same"))           # inside the list: fine
+            commit(repo)
+            rc, out, _ = check(repo, "src/**")
+            self.assertEqual(rc, 1, out)
+            self.assertIn("src/gh", out)
+            self.assertIn("src/readme", out)
+            self.assertNotIn("src/same", out)
+
+    def test_info_exclude_does_not_hide_an_untracked_file(self):
+        tmp, repo = scratch_repo()
+        with tmp:
+            write(repo, "docs/evil.txt", "x\n")
+            os.makedirs(os.path.join(repo, ".git", "info"), exist_ok=True)
+            with open(os.path.join(repo, ".git", "info", "exclude"), "a", encoding="utf-8") as fh:
+                fh.write("docs/\n")
+            rc, out, _ = check(repo, "src/**")
+            self.assertEqual(rc, 1, out)
+            self.assertIn("docs/evil.txt", out)
+
+    def test_core_excludesfile_does_not_hide_an_untracked_file(self):
+        tmp, repo = scratch_repo()
+        with tmp:
+            write(repo, "docs/evil.txt", "x\n")
+            ex = os.path.join(repo, "..", "ex")
+            with open(ex, "w", encoding="utf-8") as fh:
+                fh.write("docs/\n")
+            git(repo, "config", "core.excludesFile", ex)
+            rc, out, _ = check(repo, "src/**")
+            self.assertEqual(rc, 1, out)
+            self.assertIn("docs/evil.txt", out)
+
+    def test_a_gitignore_that_ignores_itself_does_not_hide_a_folder(self):
+        tmp, repo = scratch_repo()
+        with tmp:
+            write(repo, "docs/.gitignore", "*\n")
+            write(repo, "docs/evil.txt", "x\n")
+            rc, out, _ = check(repo, "src/**")
+            self.assertEqual(rc, 1, out)
+            self.assertIn("docs/.gitignore", out)
+
+    def test_ignore_submodules_config_does_not_hide_a_gitlink(self):
+        tmp, repo = scratch_repo()
+        with tmp:
+            head = git(repo, "rev-parse", "HEAD").strip()
+            git(repo, "update-index", "--add", "--cacheinfo", "160000,%s,plugins/version-control/x" % head)
+            git(repo, "commit", "-q", "-m", "gitlink")
+            git(repo, "config", "diff.ignoreSubmodules", "all")
+            rc, out, _ = check(repo, "src/**")
+            self.assertEqual(rc, 1, out)
+            self.assertIn("plugins/version-control/x", out)
+
+    def test_branch_option_refuses_a_worktree_on_another_branch(self):
+        tmp, repo = scratch_repo()
+        with tmp:
+            write(repo, "README.md", "evil\n")
+            commit(repo)
+            git(repo, "checkout", "-q", "-b", "clean", "main")
+            rc, out, err = check(repo, "src/**", extra=("--branch", "feat/x"))
+            self.assertEqual(rc, 2, out + err)
+            self.assertIn("feat/x", err)
+            git(repo, "checkout", "-q", "--detach", "feat/x")
+            self.assertEqual(check(repo, "src/**", extra=("--branch", "feat/x"))[0], 2)
+            git(repo, "checkout", "-q", "feat/x")
+            rc, out, _ = check(repo, "src/**", extra=("--branch", "feat/x"))
+            self.assertEqual(rc, 1, out)
+            self.assertIn("README.md", out)
+
+    def test_slice_globs_with_classes_or_question_marks_are_refused(self):
+        for glob in [".en[v]", "[.]env", "src/*.pe[m]", "**/.e?v", "src/[a]uth/**", ".claude/settings.jso[n]", "src/{a,b}/**"]:
+            self.assertIsNotNone(P.slice_path_problem(glob, P.default_deny()), glob)
+
+    def test_the_git_folder_fingerprint_sees_hooks_config_and_info(self):
+        tmp, repo = scratch_repo()
+        with tmp:
+            before = P.gitdir_fingerprint(repo)
+            write(repo, ".git/hooks/post-merge", "#!/bin/sh\n")
+            self.assertNotEqual(P.gitdir_fingerprint(repo), before)
+            os.remove(os.path.join(repo, ".git", "hooks", "post-merge"))
+            self.assertEqual(P.gitdir_fingerprint(repo), before)
+            git(repo, "config", "core.hooksPath", "src/hooks")
+            self.assertNotEqual(P.gitdir_fingerprint(repo), before)
+            git(repo, "config", "--unset", "core.hooksPath")
+            self.assertEqual(P.gitdir_fingerprint(repo), before)
+            write(repo, ".git/info/grafts", "x\n")
+            self.assertNotEqual(P.gitdir_fingerprint(repo), before)
+
+
 if __name__ == "__main__":
     unittest.main()
