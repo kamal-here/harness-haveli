@@ -1,6 +1,6 @@
 ---
 name: grill
-description: Question you one multiple-choice question at a time about an idea, then write the answers as a plan brief that /workflow:to-work-plan can use.
+description: Ask you one multiple-choice question at a time about an idea, then write the answers as a plan brief that /workflow:to-work-plan can use.
 disable-model-invocation: true
 argument-hint: "[topic] [--max N]"
 model: opus
@@ -30,7 +30,11 @@ Ask the user one question at a time until the plan is clear, then write `WORKDIR
    If it prints no path, ask the user to run `/utility:work new <slug>` first, then stop.
    If this session is already long, say once that `/utility:fresh` gives a cleaner start, and go on.
    Done when: you hold the absolute path `<DIR>` of a WORK-PLAN folder.
-3. Load context. Read `GLOSSARY.md` (repo root) and `inputs/*` of the work folder when they exist. Launch the `utility:scout` agent for a one-page summary of the code the topic touches.
+3. Load context. Read `GLOSSARY.md` (repo root) and `inputs/*` of the work folder when they exist. If you hold the topic, launch the `utility:scout` agent for a one-page summary of the code the topic touches. Give it a short brief:
+   - OBJECTIVE: summarise, in one page, the code that `<topic>` touches.
+   - CONTEXT: the topic and the repo root.
+   - DONE-WHEN: the reply lists `path:line` entries with a one-line note each.
+   If the topic is empty, skip the scout. Ask for the topic as your first question, then launch it.
    Done when: you can state, in one sentence, what you still need to learn. If the topic is empty, that sentence is your first question.
 4. Grill. Ask questions by the rules above until the end state, the scope, the main decisions and the acceptance checks are clear, or the limit is reached.
    After question 10, 20, 30 and so on, and at the limit, show a summary: the end state so far, the decisions so far, the open points. Then ask with AskUserQuestion: continue (Recommended when open points remain), or stop and write the brief. At the limit, `continue` adds 10 questions.
