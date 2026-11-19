@@ -43,7 +43,21 @@ sh plugins/workflow/bin/wf-paths check --worktree WT --base BASE --allow 'src/**
 - Not covered (residual risk): the agent runs in the same sandbox as these checks and `WORKDIR` is writable from it, so no snapshot can be out of its reach. An agent that rewrites the slice file, the run record and the session state together and consistently can widen its own allow list, change its recorded base commit or git-folder snapshot, drop the afk marker so `wf-run next` skips the path-check rule, or point the record's worktree at another checkout. An agent that moves `main` itself has changed main, which no branch check sees. A background job can commit after the last check, so merge the commit the report names. Writes to the main checkout are not checked here. The sandbox, the fresh reviewer and your merge are the layer under these checks; loop mode (W8) adds an edit guard and one security audit for these gaps.
 
 ## glossary
-Placeholder: `/workflow:glossary` (not built yet).
+`/workflow:glossary [scan|update|check]` builds and keeps `GLOSSARY.md` at the repo root, a table of the terms your project uses. The file is committed with the project. It runs on Sonnet with medium effort and only when you type it. It never renames code; a suggested name is only a row in the table.
+
+- `scan` offers the most used words in a multi-select and drafts a meaning for each from the code. It writes the file after you confirm. `update` adds terms that are not in the file yet and changes no other row. `check` runs `wf-glossary check`.
+- Table header: `| Term | Meaning | Use in code as | Avoid |`. `/workflow:grill` reads this file and challenges a term that clashes with it.
+
+```sh
+sh plugins/workflow/bin/wf-glossary scan [--root R] [--limit 60] [--json]   # candidates, counts, top 3 files each
+sh plugins/workflow/bin/wf-glossary check GLOSSARY.md                       # exit 0 ok, 1 errors, 2 usage
+```
+
+- A candidate is a lowercase word of 3 or more letters taken from the parts of CamelCase and snake_case identifiers (non-markdown files), markdown headings, and the `name:` line of frontmatter. It needs 2 or more occurrences. Words in `data/glossary-stop.txt` never appear; add a line there to silence a word.
+- The scan skips `.git`, `dump`, `WORKDIR`, `node_modules`, `_vendor` and `__pycache__`, symlinks, binaries, files that are not UTF-8, and files over 1 MB. The output is sorted, with no timestamps, so the same tree gives the same bytes.
+- `check` fails on a missing or different header, a row without 4 columns, an empty Term or Meaning, and a duplicate Term (case-insensitive).
+
+Try it: run `/workflow:glossary scan`, pick 2 terms, confirm the table. Then `sh plugins/workflow/bin/wf-glossary check GLOSSARY.md` prints `ok`.
 
 ## grill
 `/workflow:grill [topic] [--max N]` asks you one multiple-choice question at a time about an idea and writes the answers to `WORKDIR/<work>/WORK-PLAN/grill-<YYYYMMDD-HHMM>.md` as a plan brief (OBJECTIVE, a question/answer/why table, DONE-WHEN). It runs on Opus with high effort and only when you type it.

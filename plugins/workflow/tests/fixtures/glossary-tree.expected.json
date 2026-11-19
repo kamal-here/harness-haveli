@@ -1,0 +1,71 @@
+{
+  "candidates": [
+    {
+      "count": 8,
+      "files": [
+        {
+          "count": 4,
+          "path": "src/ledger.py"
+        },
+        {
+          "count": 2,
+          "path": "src/billing.js"
+        },
+        {
+          "count": 1,
+          "path": "docs/notes.md"
+        }
+      ],
+      "term": "order"
+    },
+    {
+      "count": 7,
+      "files": [
+        {
+          "count": 4,
+          "path": "src/ledger.py"
+        },
+        {
+          "count": 2,
+          "path": "docs/notes.md"
+        },
+        {
+          "count": 1,
+          "path": "src/billing.js"
+        }
+      ],
+      "term": "ledger"
+    },
+    {
+      "count": 4,
+      "files": [
+        {
+          "count": 3,
+          "path": "src/ledger.py"
+        },
+        {
+          "count": 1,
+          "path": "src/billing.js"
+        }
+      ],
+      "term": "entry"
+    },
+    {
+      "count": 2,
+      "files": [
+        {
+          "count": 1,
+          "path": "src/billing.js"
+        },
+        {
+          "count": 1,
+          "path": "src/ledger.py"
+        }
+      ],
+      "term": "settle"
+    }
+  ],
+  "files_scanned": 4,
+  "limit": 60,
+  "version": 1
+}
