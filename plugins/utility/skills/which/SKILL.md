@@ -40,5 +40,6 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/version-control:worktree`: Add, list or remove a git worktree under .claude/worktrees/ for parallel work...
 
 ## workflow
+- `/workflow:grill`: Ask you one multiple-choice question at a time about an idea
 - `/workflow:run`: Dispatch ready slices, gate and review them, print merge commands
 - `/workflow:to-work-plan`: Turn a grill file or an idea into a plan.md and a...
