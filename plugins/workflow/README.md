@@ -21,7 +21,21 @@ Batches hold at most 2 unfinished slices, and a slice always lands in a later ba
 Placeholder: `/workflow:afk` (not built yet).
 
 ## glossary
-Placeholder: `/workflow:glossary` (not built yet).
+`/workflow:glossary [scan|update|check]` builds and keeps `GLOSSARY.md` at the repo root, a table of the terms your project uses. The file is committed with the project. It runs on Sonnet with medium effort and only when you type it. It never renames code; a suggested name is only a row in the table.
+
+- `scan` offers the most used words in a multi-select, drafts a meaning for each from the code, and writes the file after you confirm. `update` adds terms that are not in the file yet and changes no other row. `check` runs `wf-glossary check`.
+- Table header: `| Term | Meaning | Use in code as | Avoid |`. `/workflow:grill` reads this file and challenges a term that clashes with it.
+
+```sh
+sh plugins/workflow/bin/wf-glossary scan [--root R] [--limit 60] [--json]   # candidates, counts, top 3 files each
+sh plugins/workflow/bin/wf-glossary check GLOSSARY.md                       # exit 0 ok, 1 errors, 2 usage
+```
+
+- A candidate is a lowercase word of 3 or more letters taken from the parts of CamelCase and snake_case identifiers (non-markdown files), markdown headings, and the `name:` line of frontmatter. It needs 2 or more occurrences. Words in `data/glossary-stop.txt` never appear; add a line there to silence a word.
+- The scan skips `.git`, `dump`, `WORKDIR`, `node_modules`, `_vendor` and `__pycache__`, symlinks, binaries, files that are not UTF-8, and files over 1 MB. The output is sorted, with no timestamps, so the same tree gives the same bytes.
+- `check` fails on a missing or different header, a row without 4 columns, an empty Term or Meaning, and a duplicate Term (case-insensitive).
+
+Try it: run `/workflow:glossary scan`, pick 2 terms, confirm the table. Then `sh plugins/workflow/bin/wf-glossary check GLOSSARY.md` prints `ok`.
 
 ## grill
 `/workflow:grill [topic] [--max N]` asks you one multiple-choice question at a time about an idea and writes the answers to `WORKDIR/<work>/WORK-PLAN/grill-<YYYYMMDD-HHMM>.md` as a plan brief (OBJECTIVE, a question/answer/why table, DONE-WHEN). It runs on Opus with high effort and only when you type it.
