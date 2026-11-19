@@ -1,0 +1,174 @@
+{
+  "active": [
+    "X1"
+  ],
+  "eligible": [
+    {
+      "base": "main",
+      "branch": "fix/demo/afk/b2",
+      "door": "two-way",
+      "id": "B2",
+      "kind": "bug",
+      "paths": [
+        "src/crash/**"
+      ],
+      "reviewer": "sonnet",
+      "stacked_on": null,
+      "tier": "builder",
+      "title": "slice B2",
+      "worktree": ".claude/worktrees/b2"
+    },
+    {
+      "base": "main",
+      "branch": "fix/demo/afk/b10",
+      "door": "two-way",
+      "id": "B10",
+      "kind": "bug",
+      "paths": [
+        "src/late/**"
+      ],
+      "reviewer": "sonnet",
+      "stacked_on": null,
+      "tier": "builder",
+      "title": "slice B10",
+      "worktree": ".claude/worktrees/b10"
+    },
+    {
+      "base": "main",
+      "branch": "chore/demo/afk/i1",
+      "door": "two-way",
+      "id": "I1",
+      "kind": "infra",
+      "paths": [
+        "ci/**"
+      ],
+      "reviewer": "sonnet",
+      "stacked_on": null,
+      "tier": "builder",
+      "title": "slice I1",
+      "worktree": ".claude/worktrees/i1"
+    },
+    {
+      "base": "main",
+      "branch": "feat/demo/afk/t1",
+      "door": "two-way",
+      "id": "T1",
+      "kind": "tracer",
+      "paths": [
+        "src/tracer/**"
+      ],
+      "reviewer": "sonnet",
+      "stacked_on": null,
+      "tier": "builder",
+      "title": "slice T1",
+      "worktree": ".claude/worktrees/t1"
+    },
+    {
+      "base": "main",
+      "branch": "feat/demo/afk/p1",
+      "door": "two-way",
+      "id": "P1",
+      "kind": "polish",
+      "paths": [
+        "docs/**"
+      ],
+      "reviewer": "sonnet",
+      "stacked_on": null,
+      "tier": "builder",
+      "title": "slice P1",
+      "worktree": ".claude/worktrees/p1"
+    },
+    {
+      "base": "main",
+      "branch": "refactor/demo/afk/r1",
+      "door": "two-way",
+      "id": "R1",
+      "kind": "refactor",
+      "paths": [
+        "src/core/**"
+      ],
+      "reviewer": "sonnet",
+      "stacked_on": null,
+      "tier": "builder",
+      "title": "slice R1",
+      "worktree": ".claude/worktrees/r1"
+    },
+    {
+      "base": "main",
+      "branch": "feat/demo/afk/n1",
+      "door": "two-way",
+      "id": "N1",
+      "kind": null,
+      "paths": [
+        "src/misc/**"
+      ],
+      "reviewer": "sonnet",
+      "stacked_on": null,
+      "tier": "builder",
+      "title": "slice N1",
+      "worktree": ".claude/worktrees/n1"
+    }
+  ],
+  "max": 2,
+  "picked": {
+    "base": "main",
+    "branch": "fix/demo/afk/b2",
+    "door": "two-way",
+    "id": "B2",
+    "kind": "bug",
+    "paths": [
+      "src/crash/**"
+    ],
+    "reviewer": "sonnet",
+    "stacked_on": null,
+    "tier": "builder",
+    "title": "slice B2",
+    "worktree": ".claude/worktrees/b2"
+  },
+  "refused": [
+    {
+      "id": "D1",
+      "reason": "paths hit the deny list: `src/payments/**` reaches `**/*payment*`"
+    },
+    {
+      "id": "D2",
+      "reason": "paths hit the deny list: `config/.env.local` reaches `**/.env*`"
+    },
+    {
+      "id": "D3",
+      "reason": "path '../outside/**' is not a relative path inside the repo"
+    },
+    {
+      "id": "E1",
+      "reason": "no paths: there is no allow list to check the changes against"
+    },
+    {
+      "id": "H1",
+      "reason": "HITL slice: the user does it"
+    },
+    {
+      "id": "K1",
+      "reason": "needs: network: an unattended agent has no network or secrets in 0.1.0"
+    },
+    {
+      "id": "K2",
+      "reason": "needs: secrets: an unattended agent has no network or secrets in 0.1.0"
+    },
+    {
+      "id": "O1",
+      "reason": "door: one-way: the user does it"
+    }
+  ],
+  "slots": 1,
+  "version": 1,
+  "waiting": [
+    {
+      "id": "W1",
+      "reason": "blocked by B2 (ready)"
+    },
+    {
+      "id": "Y1",
+      "reason": "overlaps X1 (in-progress)"
+    }
+  ]
+}

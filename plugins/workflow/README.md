@@ -18,7 +18,27 @@ sh plugins/workflow/bin/wf-dag next-id DIR --prefix W     # the next free id
 Batches hold at most 2 unfinished slices, and a slice always lands in a later batch than every slice that blocks it.
 
 ## afk
-Placeholder: `/workflow:afk` (not built yet).
+`/workflow:afk once [<work>] [--dry-run]` runs one supervised iteration: it picks the next slice an unattended agent may build, builds it in an isolated worktree, runs the gate, checks that the agent stayed inside the slice's paths, has a fresh reviewer look, and marks the slice `merge-ready`. You merge. Loop mode (`/workflow:afk loop`, `status`, `stop`) is not built yet.
+
+This is a one-way door. An unattended agent has no one to catch a mistake, so the scripts fail closed: when a check cannot run or is unsure, the slice goes `blocked` and nothing is ticked.
+
+```sh
+sh plugins/workflow/bin/wf-afk pick DIR [--json]                  # what may be built unattended, in order, and what is refused and why
+sh plugins/workflow/bin/wf-afk start DIR ID --session SID         # the picked slice only: in-progress, run record, state file
+sh plugins/workflow/bin/wf-afk brief DIR ID [--note PATH]         # the builder's brief (afk rules, `git log -5 --oneline`)
+sh plugins/workflow/bin/wf-afk check DIR ID                       # after every agent returns: path check; a failure blocks the slice
+sh plugins/workflow/bin/wf-afk finish DIR ID --session SID        # end the iteration in the state file
+sh plugins/workflow/bin/wf-paths check --worktree WT --base BASE --allow 'src/**' [--deny FILE]
+```
+
+- Pick order: kind `bug`, `infra`, `tracer`, `polish`, `refactor`, then no kind; within a kind the id, numbers counting as numbers (`B2` before `B10`). The frontier rules of `/workflow:run` apply (blockers, running work, cap of 2); refused slices take no slot.
+- Refused, with the reasons listed: a `type: HITL` slice, `door: one-way`, `needs: network` or `needs: secrets` (no Docker runner yet), a slice with no `paths` (nothing to check the changes against), a path that leaves the repo, and a path that names a denied place. Anything refused is yours to do.
+- Deny list, `data/afk-paths.json`: `.git/** .github/** .claude/settings*.json **/.env* **/*.pem **/*.key **/*secret* **/*broker* **/*payment* **/auth/** plugins/*/hooks/** plugins/version-control/** shared/secretscan.py CODING_STANDARDS.md`, plus `.claude/one-way-doors`, `.claude/hooks/**`, `**/guards.json`, `**/hooks.json`, `.mcp.json`, `.gitmodules`. A repo adds its own in `.claude/one-way-doors`, one glob per line (`#` comments); nothing there removes a default. `*` stays inside one folder name, `**` crosses folders, matching ignores case, and a glob that matches a folder covers what is below it.
+- `wf-paths check` lists every changed path outside the allow globs or inside the deny list: `git diff --name-only BASE...HEAD`, `git diff --name-only HEAD` (staged and unstaged) and untracked files. Renames count as a deletion plus an addition, so the old path is checked too. An ignored file is checked against the deny list only (a stray `.env` is a finding, `__pycache__` is not). A symlink that leaves the worktree is a finding. Exit 0 clean, 1 violations (each path is named, never its content), 2 the check could not run.
+- `wf-afk check` runs after the gate and again after the reviewer. Its allow list is the slice's `paths` as they were at `start`; a slice file that changed during the iteration, a worktree that is not a checkout of the repository, or any error blocks the slice (status and run record) and prints a `util-state add --kind blocker` command. `wf-run next` refuses a blocked slice, so it is never ticked.
+- State: `WORKDIR/.sessions/afk/<session id>.json` (`mode: once`, then `done` with the result). `WORKDIR`, `.sessions` and `afk` must be real folders; a link anywhere on that path is refused and nothing is written outside `WORKDIR/.sessions`. A state of `mode: loop` is never overwritten.
+- Each iteration's context is the slice file plus `git log -5 --oneline`, and it ends with `util-state add --kind done`.
+- Not covered: the agent runs in the sandbox, and `WORKDIR` is writable from it, so the sandbox and the reviewer are the layer under these checks. Loop mode adds an edit guard in a later release.
 
 ## glossary
 Placeholder: `/workflow:glossary` (not built yet).

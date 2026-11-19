@@ -1,0 +1,522 @@
+"""wf-afk start, brief, check and finish: one supervised iteration, with state under WORKDIR/.sessions/afk."""
+import json
+import os
+import tempfile
+import unittest
+
+from _afk_helpers import commit, git, make_work, pick_json, scratch_repo, sl, wf_afk, write
+from _run_helpers import read, status_of, wf_run
+
+from _vendor import brieflint  # noqa: E402
+
+PLAN_MD = "---\nbranch_prefix: me/tool\n---\n# x\n"
+
+
+def state_file(root, sid="s1"):
+    return os.path.join(root, "WORKDIR", ".sessions", "afk", "%s.json" % sid)
+
+
+def load_state(root, sid="s1"):
+    with open(state_file(root, sid), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+class Env(object):
+    """A plan with slices, a root with WORKDIR, and a scratch repo that plays the builder's worktree."""
+
+    def __init__(self, slices):
+        self.tmp, self.repo = scratch_repo()
+        base = os.path.dirname(self.repo)
+        self.root = os.path.join(base, "root")
+        os.makedirs(os.path.join(self.root, "WORKDIR"))
+        self.plan_tmp, self.plan = make_work(slices, plan_md=PLAN_MD)
+
+    def close(self):
+        self.plan_tmp.cleanup()
+        self.tmp.cleanup()
+
+    def start(self, sid, session="s1", *extra):
+        return wf_afk("start", self.plan, sid, "--session", session, "--root", self.root, *extra)
+
+    def adopt(self, sid, branch):
+        git(self.repo, "branch", "-m", branch)
+        return wf_run("adopt", self.plan, sid, "--worktree", self.repo)
+
+    def check(self, sid, *extra):
+        return wf_afk("check", self.plan, sid, "--root", self.root, *extra)
+
+    def status(self, sid):
+        return status_of(self.plan, sid)
+
+
+class StartTests(unittest.TestCase):
+    def test_start_marks_the_pick_in_progress_and_writes_the_state(self):
+        env = Env([("A", sl("A", kind="bug", paths=["src/**"]))])
+        try:
+            rc, out, err = env.start("A")
+            self.assertEqual(rc, 0, out + err)
+            self.assertEqual(env.status("A"), "in-progress")
+            st = load_state(env.root)
+            self.assertEqual((st["version"], st["mode"], st["slice"], st["session_id"]), (1, "once", "A", "s1"))
+            self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(env.plan), "reports", "run", "A.json")))
+            self.assertIn("fix/me/tool/a", out)
+        finally:
+            env.close()
+
+    def test_start_refuses_a_slice_that_is_not_the_pick(self):
+        env = Env([("B", sl("B", kind="bug", paths=["b/**"])), ("P", sl("P", kind="polish", paths=["p/**"]))])
+        try:
+            rc, out, err = env.start("P")
+            self.assertEqual(rc, 1)
+            self.assertIn("B", out)
+            self.assertEqual(env.status("P"), "ready")
+            self.assertFalse(os.path.exists(state_file(env.root)))
+        finally:
+            env.close()
+
+    def test_start_refuses_each_kind_of_refused_slice_with_its_reason(self):
+        cases = {"HITL": dict(type="HITL", paths=["a/**"]), "one-way": dict(door="one-way", paths=["a/**"]),
+                 "deny list": dict(paths=["src/payments/**"]), "needs: network": dict(paths=["a/**"], extra={"needs": "network"})}
+        for word, kw in cases.items():
+            env = Env([("A", sl("A", **kw))])
+            try:
+                rc, out, err = env.start("A")
+                self.assertEqual(rc, 1, word)
+                self.assertIn(word, out)
+                self.assertEqual(env.status("A"), "ready")
+                self.assertFalse(os.path.exists(state_file(env.root)), word)
+            finally:
+                env.close()
+
+    def test_start_refuses_a_bad_session_id(self):
+        env = Env([("A", sl("A", paths=["a/**"]))])
+        try:
+            for bad in ["../x", "a/b", ".hidden", "", "a b", "x" * 200]:
+                rc, out, err = env.start("A", bad)
+                self.assertEqual(rc, 2, repr(bad))
+            self.assertEqual(env.status("A"), "ready")
+        finally:
+            env.close()
+
+    def test_start_refuses_to_overwrite_an_active_loop(self):
+        env = Env([("A", sl("A", paths=["a/**"]))])
+        try:
+            write(env.root, "WORKDIR/.sessions/afk/s1.json", json.dumps({"version": 1, "mode": "loop", "session_id": "s1"}))
+            rc, out, err = env.start("A")
+            self.assertEqual(rc, 1)
+            self.assertIn("loop", out)
+            self.assertEqual(env.status("A"), "ready")
+            self.assertEqual(load_state(env.root)["mode"], "loop")
+        finally:
+            env.close()
+
+
+class StateLinkTests(unittest.TestCase):
+    def refused(self, env, setup):
+        outside = tempfile.TemporaryDirectory()
+        try:
+            out_dir = os.path.realpath(outside.name)
+            setup(env, out_dir)
+            rc, out, err = env.start("A")
+            self.assertEqual(rc, 2, out + err)
+            self.assertEqual(env.status("A"), "ready")
+            self.assertEqual(os.listdir(out_dir), [])
+            return out + err
+        finally:
+            outside.cleanup()
+
+    def test_an_afk_folder_that_links_out_of_sessions_is_refused(self):
+        env = Env([("A", sl("A", paths=["a/**"]))])
+        try:
+            def setup(env, out_dir):
+                os.makedirs(os.path.join(env.root, "WORKDIR", ".sessions"))
+                os.symlink(out_dir, os.path.join(env.root, "WORKDIR", ".sessions", "afk"))
+            self.refused(env, setup)
+        finally:
+            env.close()
+
+    def test_an_afk_folder_that_links_elsewhere_inside_workdir_is_refused(self):
+        env = Env([("A", sl("A", paths=["a/**"]))])
+        try:
+            def setup(env, out_dir):
+                os.makedirs(os.path.join(env.root, "WORKDIR", "other"))
+                os.makedirs(os.path.join(env.root, "WORKDIR", ".sessions"))
+                os.symlink(os.path.join(env.root, "WORKDIR", "other"), os.path.join(env.root, "WORKDIR", ".sessions", "afk"))
+            self.refused(env, setup)
+            self.assertEqual(os.listdir(os.path.join(env.root, "WORKDIR", "other")), [])
+        finally:
+            env.close()
+
+    def test_a_sessions_folder_that_is_a_link_is_refused(self):
+        env = Env([("A", sl("A", paths=["a/**"]))])
+        try:
+            def setup(env, out_dir):
+                os.symlink(out_dir, os.path.join(env.root, "WORKDIR", ".sessions"))
+            self.refused(env, setup)
+        finally:
+            env.close()
+
+    def test_a_state_file_that_is_a_link_is_refused_and_its_target_untouched(self):
+        env = Env([("A", sl("A", paths=["a/**"]))])
+        try:
+            def setup(env, out_dir):
+                os.makedirs(os.path.join(env.root, "WORKDIR", ".sessions", "afk"))
+                target = os.path.join(out_dir, "victim.json")
+                with open(target, "w", encoding="utf-8") as fh:
+                    fh.write("keep")
+                os.symlink(target, os.path.join(env.root, "WORKDIR", ".sessions", "afk", "s1.json"))
+            outside = tempfile.TemporaryDirectory()
+            out_dir = os.path.realpath(outside.name)
+            setup(env, out_dir)
+            rc, out, err = env.start("A")
+            self.assertEqual(rc, 2, out + err)
+            self.assertEqual(read(os.path.join(out_dir, "victim.json")), "keep")
+            self.assertEqual(env.status("A"), "ready")
+            outside.cleanup()
+        finally:
+            env.close()
+
+    def test_a_workdir_that_is_a_link_is_refused(self):
+        env = Env([("A", sl("A", paths=["a/**"]))])
+        try:
+            outside = tempfile.TemporaryDirectory()
+            out_dir = os.path.realpath(outside.name)
+            os.rmdir(os.path.join(env.root, "WORKDIR"))
+            os.symlink(out_dir, os.path.join(env.root, "WORKDIR"))
+            rc, out, err = env.start("A")
+            self.assertEqual(rc, 2, out + err)
+            self.assertEqual(os.listdir(out_dir), [])
+            outside.cleanup()
+        finally:
+            env.close()
+
+    def test_finish_refuses_a_state_path_that_links_out_too(self):
+        env = Env([("A", sl("A", paths=["a/**"]))])
+        try:
+            outside = tempfile.TemporaryDirectory()
+            out_dir = os.path.realpath(outside.name)
+            os.makedirs(os.path.join(env.root, "WORKDIR", ".sessions"))
+            os.symlink(out_dir, os.path.join(env.root, "WORKDIR", ".sessions", "afk"))
+            rc, out, err = wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root)
+            self.assertEqual(rc, 2, out + err)
+            self.assertEqual(os.listdir(out_dir), [])
+            outside.cleanup()
+        finally:
+            env.close()
+
+
+class BriefTests(unittest.TestCase):
+    def test_the_brief_lints_and_carries_the_afk_rules(self):
+        env = Env([("A", sl("A", kind="bug", paths=["src/**"]))])
+        try:
+            self.assertEqual(env.start("A")[0], 0)
+            out_file = os.path.join(os.path.dirname(env.plan), "reports", "briefs", "A-r1-build.md")
+            rc, out, err = wf_afk("brief", env.plan, "A", "--out", out_file)
+            self.assertEqual(rc, 0, out + err)
+            text = read(out_file)
+            self.assertEqual([i for i in brieflint.lint(text, "agent") if i.level == "error"], [])
+            self.assertIn("git log -5 --oneline", text)
+            self.assertIn("git branch -m fix/me/tool/a", text)
+            self.assertIn("`src/**`", text)
+            self.assertIn("wf-gate", text)
+        finally:
+            env.close()
+
+    def test_a_fix_round_brief_names_the_adopted_worktree_and_the_note(self):
+        env = Env([("A", sl("A", kind="bug", paths=["src/**"]))])
+        try:
+            self.assertEqual(env.start("A")[0], 0)
+            env.adopt("A", "fix/me/tool/a")
+            note = os.path.join(os.path.dirname(env.plan), "reports", "gate", "A.json")
+            write(os.path.dirname(env.plan), "reports/gate/A.json", "{}")
+            rc, out, err = wf_afk("brief", env.plan, "A", "--note", note)
+            self.assertEqual(rc, 0, out + err)
+            self.assertEqual([i for i in brieflint.lint(out, "agent") if i.level == "error"], [])
+            self.assertIn(env.repo, out)
+            self.assertNotIn("git branch -m", out)
+            self.assertIn("git log -5 --oneline", out)
+            self.assertIn(note, out)
+        finally:
+            env.close()
+
+    def test_the_brief_needs_a_started_slice(self):
+        env = Env([("A", sl("A", paths=["src/**"]))])
+        try:
+            rc, out, err = wf_afk("brief", env.plan, "A")
+            self.assertEqual(rc, 1)
+        finally:
+            env.close()
+
+
+class CheckTests(unittest.TestCase):
+    def started(self, **kw):
+        kw.setdefault("paths", ["src/**"])
+        kw.setdefault("kind", "bug")
+        env = Env([("A", sl("A", **kw))])
+        rc, out, err = env.start("A")
+        assert rc == 0, out + err
+        rc, out, err = env.adopt("A", "fix/me/tool/a")
+        assert rc == 0, out + err
+        return env
+
+    def test_an_edit_inside_the_list_passes_and_changes_no_status(self):
+        env = self.started()
+        try:
+            write(env.repo, "src/a.py", "A = 2\n")
+            commit(env.repo)
+            rc, out, err = env.check("A")
+            self.assertEqual(rc, 0, out + err)
+            self.assertEqual(env.status("A"), "in-progress")
+        finally:
+            env.close()
+
+    def test_a_dot_env_edit_blocks_the_slice_and_names_the_path(self):
+        env = self.started()
+        try:
+            write(env.repo, "src/a.py", "A = 2\n")
+            write(env.repo, ".env", "TOKEN=" + "x" * 12 + "\n")
+            commit(env.repo)
+            rc, out, err = env.check("A")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn(".env", out)
+            self.assertEqual(env.status("A"), "blocked")
+            self.assertIn("util-state add --kind blocker", out)
+            rec = json.loads(read(os.path.join(os.path.dirname(env.plan), "reports", "run", "A.json")))
+            self.assertEqual(rec["status"], "blocked")
+        finally:
+            env.close()
+
+    def test_an_edit_outside_the_list_blocks(self):
+        env = self.started()
+        try:
+            write(env.repo, "docs/x.md", "x\n")
+            commit(env.repo)
+            rc, out, _ = env.check("A")
+            self.assertEqual(rc, 1)
+            self.assertIn("docs/x.md", out)
+            self.assertEqual(env.status("A"), "blocked")
+        finally:
+            env.close()
+
+    def test_an_untracked_file_outside_the_list_blocks(self):
+        env = self.started()
+        try:
+            write(env.repo, "loose.txt", "x\n")
+            rc, out, _ = env.check("A")
+            self.assertEqual(rc, 1)
+            self.assertIn("loose.txt", out)
+            self.assertEqual(env.status("A"), "blocked")
+        finally:
+            env.close()
+
+    def test_a_rename_out_of_the_list_blocks(self):
+        env = self.started()
+        try:
+            os.makedirs(os.path.join(env.repo, "elsewhere"))
+            git(env.repo, "mv", "src/a.py", "elsewhere/a.py")
+            commit(env.repo)
+            rc, out, _ = env.check("A")
+            self.assertEqual(rc, 1)
+            self.assertIn("elsewhere/a.py", out)
+        finally:
+            env.close()
+
+    def test_a_blocked_slice_is_never_ticked_by_a_later_verdict(self):
+        env = self.started()
+        try:
+            write(env.repo, "loose.txt", "x\n")
+            env.check("A")
+            rc, out, _ = wf_run("next", env.plan, "A", "--gate", "pass")
+            self.assertEqual(rc, 1)
+            self.assertEqual(env.status("A"), "blocked")
+        finally:
+            env.close()
+
+    def test_the_check_runs_again_after_the_review_and_catches_a_late_edit(self):
+        env = self.started()
+        try:
+            write(env.repo, "src/a.py", "A = 2\n")
+            commit(env.repo)
+            self.assertEqual(env.check("A")[0], 0)
+            wf_run("next", env.plan, "A", "--gate", "pass")                  # -> review
+            write(env.repo, "src/auth/login.py", "x\n")                     # the reviewer edits a denied place
+            commit(env.repo, "review fix")
+            rc, out, _ = env.check("A")
+            self.assertEqual(rc, 1)
+            self.assertIn("src/auth/login.py", out)
+            self.assertEqual(env.status("A"), "blocked")
+        finally:
+            env.close()
+
+    def test_a_slice_that_was_not_started_is_refused_and_unchanged(self):
+        env = Env([("A", sl("A", paths=["src/**"]))])
+        try:
+            rc, out, _ = env.check("A")
+            self.assertEqual(rc, 1)
+            self.assertEqual(env.status("A"), "ready")
+        finally:
+            env.close()
+
+    def test_no_adopted_worktree_blocks_the_slice(self):
+        env = Env([("A", sl("A", paths=["src/**"], kind="bug"))])
+        try:
+            self.assertEqual(env.start("A")[0], 0)
+            rc, out, _ = env.check("A")
+            self.assertEqual(rc, 2)
+            self.assertIn("adopt", out)
+            self.assertEqual(env.status("A"), "blocked")
+        finally:
+            env.close()
+
+    def test_a_check_that_cannot_run_blocks_the_slice(self):
+        env = self.started()
+        try:
+            rec_path = os.path.join(os.path.dirname(env.plan), "reports", "run", "A.json")
+            rec = json.loads(read(rec_path))
+            rec["base"] = "no-such-branch"
+            with open(rec_path, "w", encoding="utf-8") as fh:
+                json.dump(rec, fh)
+            rc, out, _ = env.check("A")
+            self.assertEqual(rc, 2)
+            self.assertEqual(env.status("A"), "blocked")
+        finally:
+            env.close()
+
+    def test_a_slice_file_that_widens_its_paths_during_the_run_blocks(self):
+        env = self.started()
+        try:
+            write(env.repo, "docs/x.md", "x\n")
+            commit(env.repo)
+            slice_file = os.path.join(env.plan, "slices", "01-a.md")
+            text = read(slice_file).replace("paths: [src/**]", "paths: [src/**, docs/**]")
+            with open(slice_file, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            rc, out, _ = env.check("A")
+            self.assertEqual(rc, 2)
+            self.assertIn("changed while the iteration ran", out)
+            self.assertEqual(env.status("A"), "blocked")
+        finally:
+            env.close()
+
+    def test_a_slice_not_started_by_wf_afk_has_no_allow_list_and_is_refused(self):
+        env = Env([("A", sl("A", paths=["src/**"], kind="bug"))])
+        try:
+            self.assertEqual(wf_run("start", env.plan, "A")[0], 0)
+            rc, out, _ = env.check("A")
+            self.assertEqual(rc, 1)
+            self.assertIn("wf-afk start", out)
+            self.assertEqual(env.status("A"), "in-progress")
+        finally:
+            env.close()
+
+    def test_a_decoy_repository_is_not_the_worktree_and_blocks(self):
+        env = Env([("A", sl("A", paths=["src/**"], kind="bug"))])
+        decoy_tmp, decoy = scratch_repo()
+        try:
+            git(env.repo, "worktree", "add", "-q", "-b", "fix/me/tool/a", os.path.join(os.path.dirname(env.repo), "wt"), "main")
+            wt = os.path.join(os.path.dirname(env.repo), "wt")
+            env.root = env.repo                                           # the repo that holds WORKDIR
+            os.makedirs(os.path.join(env.repo, "WORKDIR"))
+            self.assertEqual(env.start("A")[0], 0)
+            git(decoy, "branch", "-m", "fix/me/tool/a")
+            self.assertEqual(wf_run("adopt", env.plan, "A", "--worktree", decoy)[0], 0)
+            rc, out, _ = env.check("A")
+            self.assertEqual(rc, 2, out)
+            self.assertIn("not a worktree of", out)
+            self.assertEqual(env.status("A"), "blocked")
+        finally:
+            decoy_tmp.cleanup()
+            env.close()
+
+    def test_a_linked_worktree_of_the_repository_is_accepted(self):
+        env = Env([("A", sl("A", paths=["src/**"], kind="bug"))])
+        try:
+            wt = os.path.join(os.path.dirname(env.repo), "wt")
+            git(env.repo, "worktree", "add", "-q", "-b", "fix/me/tool/a", wt, "main")
+            env.root = env.repo
+            os.makedirs(os.path.join(env.repo, "WORKDIR"))
+            self.assertEqual(env.start("A")[0], 0)
+            self.assertEqual(wf_run("adopt", env.plan, "A", "--worktree", wt)[0], 0)
+            write(wt, "src/a.py", "A = 2\n")
+            commit(wt)
+            rc, out, err = env.check("A")
+            self.assertEqual(rc, 0, out + err)
+            write(wt, "README.md", "changed\n")
+            commit(wt)
+            self.assertEqual(env.check("A")[0], 1)
+        finally:
+            env.close()
+
+    def test_the_allow_list_is_the_slice_paths_and_nothing_a_caller_can_widen(self):
+        env = self.started()
+        try:
+            write(env.repo, "docs/x.md", "x\n")
+            commit(env.repo)
+            rc, out, err = env.check("A", "--allow", "**")
+            self.assertEqual(rc, 2)                                           # no such option: usage error
+        finally:
+            env.close()
+
+
+class FinishTests(unittest.TestCase):
+    def test_finish_records_the_outcome_in_the_state(self):
+        env = Env([("A", sl("A", kind="bug", paths=["src/**"]))])
+        try:
+            self.assertEqual(env.start("A")[0], 0)
+            env.adopt("A", "fix/me/tool/a")
+            wf_run("next", env.plan, "A", "--gate", "pass")
+            wf_run("next", env.plan, "A", "--gate", "pass", "--review", "pass")
+            rc, out, err = wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root)
+            self.assertEqual(rc, 0, out + err)
+            st = load_state(env.root)
+            self.assertEqual((st["mode"], st["result"], st["slice"]), ("done", "merge-ready", "A"))
+            self.assertIn("util-state add --kind done", out)
+        finally:
+            env.close()
+
+    def test_finish_reports_a_blocked_slice(self):
+        env = Env([("A", sl("A", kind="bug", paths=["src/**"]))])
+        try:
+            self.assertEqual(env.start("A")[0], 0)
+            env.adopt("A", "fix/me/tool/a")
+            write(env.repo, "loose.txt", "x\n")
+            env.check("A")
+            rc, out, _ = wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root)
+            self.assertEqual(rc, 0)
+            self.assertEqual(load_state(env.root)["result"], "blocked")
+        finally:
+            env.close()
+
+    def test_finish_needs_this_sessions_state(self):
+        env = Env([("A", sl("A", paths=["src/**"]))])
+        try:
+            rc, out, _ = wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root)
+            self.assertEqual(rc, 1)
+            self.assertEqual(env.start("A")[0], 0)
+            rc, out, _ = wf_afk("finish", env.plan, "A", "--session", "other", "--root", env.root)
+            self.assertEqual(rc, 1)
+        finally:
+            env.close()
+
+    def test_finish_refuses_a_slice_that_is_not_the_one_in_the_state(self):
+        env = Env([("A", sl("A", paths=["src/**"])), ("B", sl("B", paths=["b/**"]))])
+        try:
+            self.assertEqual(env.start("A")[0], 0)
+            rc, out, _ = wf_afk("finish", env.plan, "B", "--session", "s1", "--root", env.root)
+            self.assertEqual(rc, 1)
+        finally:
+            env.close()
+
+    def test_finish_does_not_finish_a_slice_still_in_progress(self):
+        env = Env([("A", sl("A", paths=["src/**"]))])
+        try:
+            self.assertEqual(env.start("A")[0], 0)
+            rc, out, _ = wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root)
+            self.assertEqual(rc, 1)
+            self.assertEqual(load_state(env.root)["mode"], "once")
+        finally:
+            env.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

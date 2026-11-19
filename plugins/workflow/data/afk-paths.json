@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "note": "Deny list of wf-paths and wf-afk (lib/wf_paths.py). An unattended agent may not change a path that matches one of these, and wf-afk pick refuses a slice whose paths name one. `*` stays inside one folder name, `**` crosses folders, matching ignores case, and a glob that matches a folder covers everything below it. A repo adds globs in .claude/one-way-doors (one per line, `#` comments); nothing there can remove an entry of this file.",
+  "deny": [
+    ".git/**",
+    ".github/**",
+    ".claude/settings*.json",
+    "**/.env*",
+    "**/*.pem",
+    "**/*.key",
+    "**/*secret*",
+    "**/*broker*",
+    "**/*payment*",
+    "**/auth/**",
+    "plugins/*/hooks/**",
+    "plugins/version-control/**",
+    "shared/secretscan.py",
+    "CODING_STANDARDS.md"
+  ],
+  "extra_deny": [
+    ".claude/one-way-doors",
+    ".claude/hooks/**",
+    "**/guards.json",
+    "**/hooks.json",
+    ".mcp.json",
+    ".gitmodules"
+  ]
+}

@@ -122,7 +122,7 @@ def find_slice(plan, sid):
 def cmd_start(a):
     sid = _safe_id(a.id)
     s = find_slice(a.dir, sid)
-    f = frontier.compute(a.dir, frontier.CAP, a.main, a.branch_prefix, a.worktrees)
+    f = frontier.compute(a.dir, frontier.CAP, a.main, a.branch_prefix, a.worktrees, exclude=getattr(a, "exclude", ()))
     row = next((d for d in f["dispatch"] if d["id"] == sid), None)
     if row is None:
         why = next((w["reason"] for w in f["waiting"] if w["id"] == sid), None)
