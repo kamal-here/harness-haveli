@@ -36,7 +36,26 @@ Placeholder: `/workflow:retro` (not built yet).
 Placeholder: `/workflow:run` (not built yet).
 
 ## to-work-plan
-Placeholder: `/workflow:to-work-plan` (not built yet).
+`/workflow:to-work-plan [--small] [<grill file|idea>]` turns a grill file or an idea into `WORKDIR/<work>/WORK-PLAN/{plan.md, slices/NN-slug.md, dag.json}` and shows the board for your approval. It runs on Opus with high effort and only when you type it. Slices are local files; it never opens a GitHub issue. It asks before it overwrites an existing `plan.md`.
+
+- Full lane: `plan.md` holds the brief header, Problem, Solution, Stories, Implementation and Testing decisions, Modules and interfaces (deep modules flagged), Out of scope and the board markers.
+- `--small`: the brief header and the board only.
+
+`wf-plan lint DIR` checks the plan after `wf-dag check` passes. Warnings never fail it; the V4 error does.
+
+| Code | Level | Fires when |
+|---|---|---|
+| V1 | warn | a slice has no item a user can run or see |
+| V2 | warn | the first slice in dependency order touches one layer only ("too horizontal") |
+| V3 | warn | a slice is over `slice_tokens` (default 100000): its text plus the files under its `paths`, at 4 bytes a token |
+| V4 | error | two unfinished slices have overlapping `paths` and no `blocked-by` chain orders them |
+
+```sh
+sh plugins/workflow/bin/wf-plan lint DIR                       # exit 0 ok, 1 error, 2 usage
+sh plugins/workflow/bin/wf-plan lint DIR --slice-tokens 60000  # or `slice_tokens: 60000` in plan.md frontmatter
+```
+
+Try it: in a session with this plugin loaded (`claude --plugin-dir plugins/workflow`), run `/utility:work new demo`, then `/workflow:to-work-plan --small "a tool that prints today's date in three formats"`. Approve the board. Then run `wf-dag check` and `wf-plan lint` on the WORK-PLAN folder (both exit 0) and `util-state search "board approved"` (shows your decision).
 
 ## Requirements
 Python 3.9 or newer. Nothing else.
