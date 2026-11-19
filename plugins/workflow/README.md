@@ -33,13 +33,27 @@ Placeholder: `/workflow:qa` (not built yet).
 Placeholder: `/workflow:retro` (not built yet).
 
 ## run
-`/workflow:run gate <slice id or file> [--cwd <worktree>] [--dry-run]` runs a slice's DONE-WHEN items through `wf-gate` and shows `pass`, `fail`, `manual` or `refused` for each. The script computes the verdict, not the agent. The other modes of `/workflow:run` (dispatch, review, sync) are not built yet.
+`/workflow:run [<work>] [--dry-run]` dispatches the ready slices of a plan, gates and reviews them, walks the fix ladder and prints the merge commands. `/workflow:run sync [<work>]` marks merged slices `done`. `/workflow:run gate <slice id or file> [--cwd <worktree>] [--dry-run]` runs one slice's DONE-WHEN items through `wf-gate` and shows `pass`, `fail`, `manual` or `refused` for each. Scripts decide: `wf-frontier` picks, `wf-gate` judges, `wf-run` says what comes next. The agent launches builders and reviewers and relays the output. You merge.
+
+The run loop, per slice: `wf-run start` (status `in-progress`), a worktree, a launch brief, a builder at the slice's tier, `wf-gate`, a fresh `reviewer` in fix mode (Opus when the slice has `door: one-way`), `wf-gate` again, status `merge-ready`, then a `vc-prbody` message and the exact `git merge --no-ff -F <file> <branch>`. At most 2 slices run at once. A `type: HITL` slice is listed, never dispatched. After you merge, `/workflow:run sync` sets `done` for each merged slice and nothing else.
 
 ```sh
-sh plugins/workflow/bin/wf-gate WORKDIR/<work>/WORK-PLAN/slices/05-x.md --cwd .claude/worktrees/x   # run the checks
-sh plugins/workflow/bin/wf-gate WORKDIR/<work>/WORK-PLAN/slices/05-x.md --dry-run                   # list items, run none
+sh plugins/workflow/bin/wf-frontier DIR [--max 2] [--json]   # who may start now, and why the rest wait
+sh plugins/workflow/bin/wf-run start DIR ID                  # in-progress + run record + the worktree command
+sh plugins/workflow/bin/wf-run brief DIR ID --role build     # the launch brief (or --role review)
+sh plugins/workflow/bin/wf-run next DIR ID --gate fail       # one action: review, merge-ready, dispatch-same|fresh, blocked
+sh plugins/workflow/bin/wf-run sync DIR                      # merge-ready -> done when `git branch --merged main` lists the branch
 ```
 
+- A slice may start when it is `ready` and `AFK` and a slot is free. Every blocker must be `done` or `closed`, or `merge-ready`: the slice then stacks, and its base is that blocker's branch. Its `paths` must overlap no slice in `in-progress` or `review`, and none picked in the same run. The slice that unblocks the longest chain goes first. The `model:` line names the tier (`builder / sonnet-medium` is `builder`; none means builder).
+- Names: branch `<type>/<prefix>/<slug>` (`bug` is `fix`, `infra` is `chore`, `refactor` is `refactor`, else `feat`), worktree `.claude/worktrees/<slug>`, slug from the file name. Set `branch_prefix: <user>/<area>` in `plan.md` frontmatter, or pass `--branch-prefix`; a slice may carry its own `branch:` line. Names are checked: letters, digits, `.`, `_`, `-`, `/` only.
+- Fix ladder, from `data/ladder.json`: a failed gate, a failed review, or a gate that fails after the review ends a round. Round 2 is the same agent with the failure text. Round 3 is a fresh agent one tier up (`mechanic` and `test-writer` to `builder`, `builder` to `specialist`, `specialist` and `money-path-builder` to `debugger`). Round 4 is `blocked`: the status becomes `blocked` and `wf-run next` prints a `util-state add --kind blocker` command. A `debugger` slice is blocked at round 3, since nothing is above it.
+- The run record `reports/run/<id>.json` keeps the tier, branch, base and one event per verdict, so a retro can see which slices took more than one round. `wf-run next --dry-run` writes nothing.
+- The launch brief names the worktree and branch, says "commit here, never merge", holds the `wf-gate` command as its first DONE-WHEN item and passes `brief-lint --kind agent`. The slice file stays the source: the brief points at it. See `references/launch-brief-example.md`.
+- `wf-run sync` marks a slice `done` only when its branch is in `git branch --merged main` and its status is `merge-ready`. Run it before you delete a merged branch. A squash merge does not count as merged to git; set `done` yourself with `wf-dag set-status`.
+- Worktrees: the skill runs the `git worktree add` command that `wf-run start` prints. Where a sandbox refuses it, run that command in your own terminal and tell the skill.
+
+### gate
 - Checkable items are a backticked command followed by `exits N`, `passes` or `prints` and a second backticked text, or a backticked path followed by `exists` or `contains`. Anything else is `manual`. See `references/gate-grammar.md`.
 - Before anything runs, every command goes through the deny list in `data/gate-deny.json`: git push, merge and rebase, `gh`, `curl`, `ssh`, `sudo`, a nested `claude`, `rm` of absolute paths. It looks inside `sh -c`, `&&` chains and `env` prefixes. The screen refuses a command it cannot read. A refused item runs nothing.
 - Then a command-name allow-list in `data/gate-allow.json`: a name that is not listed is refused ("not on the allow-list"). The rule: a check may not write a file that a later check could run. So there are no output redirects (except `/dev/null`), `tee`, `cp`, `touch`, `mkdir` or `rm`, no wrappers such as `env` and `xargs`, no runners such as `make` and `npm`, and no script called by path. `sh` runs only scripts under `bin/` or `scripts/`. `python3` runs `-c` code, `-m unittest` or a `.py` file. Git is read-only. If a check needs more, reword it, put the steps in a script, or leave it manual.
