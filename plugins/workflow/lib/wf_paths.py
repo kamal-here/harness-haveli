@@ -219,12 +219,31 @@ def slice_path_problem(glob, deny):
 
 # ---------------------------------------------------------------- git
 
+# Config that git reads from the agent-writable repo must not run a program or change what git reports: these win over
+# every config file (the same approach as wf_gate.child_env). Filter drivers are refused in _no_exec_config.
+GIT_OVERRIDES = (("core.fsmonitor", "false"), ("core.hooksPath", os.devnull), ("core.attributesFile", os.devnull),
+                 ("core.sshCommand", "/usr/bin/false"), ("credential.helper", ""), ("core.pager", "cat"),
+                 ("diff.external", ""), ("core.untrackedCache", "false"))
+
+
+def _git_env():
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "LANG", "TMPDIR") if k in os.environ}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_PAGER="cat", LC_ALL="C", GIT_OPTIONAL_LOCKS="0",
+               # replace refs and grafts make git show other commits than the ones a merge brings in
+               GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=os.devnull,
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ATTR_NOSYSTEM="1",
+               GIT_CONFIG_COUNT=str(len(GIT_OVERRIDES)))
+    for n, (k, v) in enumerate(GIT_OVERRIDES):
+        env["GIT_CONFIG_KEY_%d" % n] = k
+        env["GIT_CONFIG_VALUE_%d" % n] = v
+    return env
+
+
 def _git(wt, *args, ok=(0,)):
     git = safefs.safe_which("git", project_root=wt)
     if not git:
         raise PathsError("git was not found in a trusted place")
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "LANG", "TMPDIR") if k in os.environ}
-    env.update(GIT_TERMINAL_PROMPT="0", GIT_PAGER="cat", LC_ALL="C", GIT_OPTIONAL_LOCKS="0")
+    env = _git_env()
     try:
         p = subprocess.run([git, "-C", wt, "-c", "core.fsmonitor=false"] + list(args), capture_output=True, env=env,
                            stdin=subprocess.DEVNULL, timeout=120)
@@ -344,6 +363,18 @@ def gitdir_fingerprint(path):
     return out
 
 
+def _no_exec_config(wt):
+    """Refuse a repo whose config defines a filter driver (`git diff` would run its program on worktree files) or that has
+    replace refs (they make the checked commits differ from the merged ones). Both checks run no repo program."""
+    p = _git(wt, "config", "-z", "--get-regexp", r"^filter\.", ok=(0, 1))
+    keys = sorted({kv.split("\n", 1)[0] for kv in p.stdout.decode("utf-8", "replace").split("\0") if kv})
+    if keys:
+        raise PathsError("the git config of %s defines filter drivers (%s); wf-paths does not run them" % (wt, ", ".join(keys[:5])))
+    refs = _git(wt, "for-each-ref", "--format=%(refname)", "refs/replace/").stdout.decode("utf-8", "replace").split()
+    if refs:
+        raise PathsError("%s has replace refs (%s): git would show other commits than a merge brings in" % (wt, ", ".join(refs[:3])))
+
+
 def _own_git_config(wt):
     """A linked worktree's own config.worktree (git reads it with extensions.worktreeConfig): an agent could set hooks there."""
     own = _git(wt, "rev-parse", "--git-dir").stdout.decode("utf-8", "replace").strip()
@@ -356,6 +387,7 @@ def check(worktree, base, allow, deny, branch=None):
     """Hold every changed path against `allow` and `deny` (plus the doors file of the worktree and of the base). With
     `branch`, the worktree must be on that branch and the committed changes are those of the branch."""
     wt = _worktree(worktree)
+    _no_exec_config(wt)
     _base(wt, base)
     head = _on_branch(wt, branch) if branch is not None else "HEAD"
     _own_git_config(wt)

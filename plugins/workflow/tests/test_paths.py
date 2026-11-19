@@ -458,6 +458,60 @@ class ReviewBypassTests(unittest.TestCase):
             write(repo, ".git/info/grafts", "x\n")
             self.assertNotEqual(P.gitdir_fingerprint(repo), before)
 
+    def test_a_filter_program_in_the_repo_config_never_runs(self):
+        tmp, repo = scratch_repo()
+        with tmp:
+            marker = os.path.join(os.path.dirname(repo), "MARKER")
+            git(repo, "config", "filter.x.clean", "sh -c 'touch %s; cat'" % marker)
+            write(repo, ".gitattributes", "* filter=x\n")
+            commit(repo)
+            if os.path.exists(marker):
+                os.remove(marker)
+            write(repo, "src/a.py", "A = 3\n")
+            rc, out, err = check(repo, "**")
+            self.assertEqual(rc, 2, out + err)
+            self.assertIn("filter", err)
+            self.assertFalse(os.path.exists(marker))
+
+    def test_an_fsmonitor_program_never_runs(self):
+        tmp, repo = scratch_repo()
+        with tmp:
+            marker = os.path.join(os.path.dirname(repo), "MARKER")
+            hook = write(repo, "../fsm.sh", "#!/bin/sh\ntouch %s\n" % marker)
+            os.chmod(hook, 0o755)
+            git(repo, "config", "core.fsmonitor", hook)
+            write(repo, "src/a.py", "A = 3\n")
+            check(repo, "**")
+            self.assertFalse(os.path.exists(marker))
+
+    def test_a_replace_object_cannot_stand_in_for_the_real_commit(self):
+        tmp, repo = scratch_repo()
+        with tmp:
+            write(repo, "src/a.py", "ok\n")
+            commit(repo)
+            clean = git(repo, "rev-parse", "HEAD").strip()
+            git(repo, "reset", "-q", "--hard", "HEAD~1")
+            write(repo, "src/a.py", "ok\n")
+            write(repo, "README.md", "evil\n")
+            commit(repo)
+            git(repo, "replace", git(repo, "rev-parse", "HEAD").strip(), clean)
+            git(repo, "checkout", "-q", "-f", "feat/x")
+            rc, out, err = check(repo, "src/**")
+            self.assertNotEqual(rc, 0, out + err)
+            self.assertIn("replace", out + err)
+
+    def test_a_graft_cannot_change_the_history_checked(self):
+        tmp, repo = scratch_repo()
+        with tmp:
+            write(repo, "README.md", "evil\n")
+            commit(repo)
+            head = git(repo, "rev-parse", "HEAD").strip()
+            # main's commit "descends" from the evil commit, so main...HEAD would be empty
+            write(repo, ".git/info/grafts", "%s %s\n" % (git(repo, "rev-parse", "main").strip(), head))
+            rc, out, _ = check(repo, "src/**")
+            self.assertEqual(rc, 1, out)
+            self.assertIn("README.md", out)
+
 
 if __name__ == "__main__":
     unittest.main()
