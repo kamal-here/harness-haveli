@@ -53,7 +53,7 @@ if LIB not in sys.path:
 
 from _vendor import safefs  # noqa: E402
 
-__all__ = ["PathsError", "Result", "same_repo", "gitdir_fingerprint", "default_deny", "parse_deny_lines", "load_deny_file", "doors_globs", "deny_globs",
+__all__ = ["PathsError", "Result", "same_repo", "gitdir_fingerprint", "branch_sha", "default_deny", "parse_deny_lines", "load_deny_file", "doors_globs", "deny_globs",
            "glob_match", "denied_by", "allowed", "slice_path_problem", "check", "render", "main"]
 
 DATA = os.path.join(os.path.dirname(LIB), "data", "afk-paths.json")
@@ -291,6 +291,16 @@ def changed(wt, base, head="HEAD"):
     loud = [n for n in ignored if os.path.basename(n) == ".gitignore"]
     checked = sorted(set(committed) | set(working) | set(untracked) | set(loud))
     return checked, sorted(set(ignored) - set(checked))
+
+
+def branch_sha(path, branch):
+    """The commit `refs/heads/<branch>` points at in the repository of `path`."""
+    if not branch or not isinstance(branch, str) or branch.startswith("-") or "\0" in branch:
+        raise PathsError("%r is not a branch name" % (branch,))
+    p = _git(path, "rev-parse", "--verify", "--quiet", "refs/heads/%s^{commit}" % branch, ok=(0, 1))
+    if p.returncode != 0:
+        raise PathsError("branch %s was not found in %s" % (branch, path))
+    return p.stdout.decode("ascii", "replace").strip()
 
 
 def _common_dir(path):

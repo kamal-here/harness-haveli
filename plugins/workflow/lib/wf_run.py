@@ -208,10 +208,8 @@ def cmd_next(a):
     if a.review and s.status != "review":
         raise RunError("--review is valid only after a review ran; %s is %s (call `next` with --gate pass first to get the review)"
                        % (sid, s.status))
-    last = (rec.get("events") or [{}])[-1]
-    if isinstance(rec.get("afk"), dict) and a.gate == "pass" and (last.get("action"), last.get("result")) != ("path-check", "pass"):
-        raise RunError("%s is an afk slice: run `wf-afk check` right before a passing verdict (its last step is %s)"
-                       % (sid, last.get("action") or "none"))
+    if isinstance(rec.get("afk"), dict) and a.gate == "pass":
+        _afk_checked(sid, rec)
     ladder = frontier.load_ladder()
     d = decide(rec, ladder, a.gate, a.review)
     d["slice"] = sid
@@ -239,6 +237,16 @@ def cmd_next(a):
     if a.dry_run:
         print("(dry run: nothing was written)")
     return 0
+
+
+def _afk_checked(sid, rec):
+    """An afk slice takes a passing verdict only right after a passing `wf-afk check` of the branch as it is now."""
+    last = (rec.get("events") or [{}])[-1]
+    if not isinstance(last, dict) or (last.get("action"), last.get("result")) != ("path-check", "pass"):
+        raise RunError("%s is an afk slice: run `wf-afk check` right before a passing verdict" % sid)
+    p = _git(rec.get("worktree") or ".", "rev-parse", "--verify", "--quiet", "refs/heads/%s^{commit}" % rec.get("branch"))
+    if p.returncode != 0 or p.stdout.strip() != last.get("head"):
+        raise RunError("%s: the branch %s changed after the last `wf-afk check`; run `wf-afk check` again" % (sid, rec.get("branch")))
 
 
 # ---------------------------------------------------------------- brief

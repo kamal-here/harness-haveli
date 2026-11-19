@@ -26,8 +26,9 @@ Contract:
       `start` (the run record keeps them; a slice file that changed since is a failure) and the deny list (wf-paths). The
       worktree must belong to the repository of --root (never one found inside WORKDIR) and be on the slice's branch;
       branch and base must be the ones the plan gives (main or a blocker's branch), not just what the run record says;
-      the git config, hooks and info files must match the snapshot `start` took. A pass is recorded as a `path-check`
-      event, and `wf-run next --gate pass` on an afk slice needs it as the last event. Exit 0 = clean. Exit 1 = a violation, exit 2 = the check could not run: either way the slice
+      the git config, hooks and info files must match the snapshot `start` took, which the run record and the session
+      state both hold (they must agree), and the base branch must still be at the commit it was at `start`. A pass is recorded as a `path-check`
+      event with the branch commit, and `wf-run next --gate pass` on an afk slice needs it as the last event. Exit 0 = clean. Exit 1 = a violation, exit 2 = the check could not run: either way the slice
       becomes `blocked` (status and run record) and a `util-state add --kind blocker` command is printed. A blocked
       slice is never ticked: `wf-run next` refuses it. The allow list is always the slice's own `paths`, no option widens it.
   wf-afk finish DIR ID --session SID [--root R]
@@ -241,7 +242,7 @@ def cmd_start(a):
     old = read_state(sroot, session)                      # also proves the state path is safe, before anything changes
     if old is not None and old.get("mode") == "loop":
         raise AfkRefused("an afk loop is active for this session (mode loop); run /workflow:afk stop first")
-    wf_run.find_slice(a.dir, sid)
+    s = wf_run.find_slice(a.dir, sid)
     p = pick(a.dir, _repo_root(a.dir, a.root), a.deny, a.main, a.branch_prefix, a.worktrees)
     picked = p["picked"]
     if picked is None or picked["id"] != sid:
@@ -253,15 +254,18 @@ def cmd_start(a):
             raise AfkRefused("%s may not start: %s" % (sid, reason))
         raise AfkRefused("%s is not the slice to pick: %s" % (sid, ("the pick is " + picked["id"]) if picked else "nothing is eligible"))
     repo = _repo_with_git(a.dir, a.root)
-    gitdir = wf_paths.gitdir_fingerprint(repo)          # git config and hooks as they are before any agent runs
+    # What the check holds the agent to, taken before any agent runs: the allow list, the plan facts that decide branch
+    # and base, the base commit, and the git config and hooks. The run record and the state each keep a copy.
+    snap = {"allow": list(picked["paths"]), "blocked_by": list(s.blocked_by), "branch": picked["branch"],
+            "base": picked["base"], "base_sha": wf_paths.branch_sha(repo, picked["base"]),
+            "gitdir": wf_paths.gitdir_fingerprint(repo)}
     a.exclude = ({r["id"] for r in p["refused"]} | {d["id"] for d in p["eligible"]}) - {sid}
     wf_run.cmd_start(a)
     rec = wf_run.load_record(a.dir, sid, None)
-    # the allow list the check holds the agent to, and the git folder it must leave alone
-    rec["afk"] = {"allow": list(picked["paths"]), "session_id": session, "gitdir": gitdir}
+    rec["afk"] = dict(snap, session_id=session)
     wf_run.save_record(a.dir, sid, rec, None)
     path = write_state(sroot, session, {"version": 1, "mode": "once", "session_id": session, "slice": sid, "iteration": 1,
-                                        "branch": picked["branch"], "base": picked["base"], "plan": a.dir})
+                                        "branch": picked["branch"], "base": picked["base"], "plan": a.dir, "afk": snap})
     print("wf-afk: %s started; state %s" % (sid, path))
     return 0
 
@@ -316,6 +320,27 @@ def _expected(a, s):
     return frontier.branch_of(s, prefix, a.main), bases
 
 
+SNAP_KEYS = ("allow", "blocked_by", "branch", "base", "base_sha", "gitdir")
+
+
+def _state_snapshot(root, sid, plan):
+    """The snapshot `start` wrote into the session state of the one session that runs slice `sid` of `plan`."""
+    sessions, _ = state_paths(root, "x")
+    folder = os.path.join(sessions, "afk")
+    hits = []
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if name.endswith(".json") and SESSION_RX.match(name[:-5]) and ".." not in name:
+            st = read_state(root, name[:-5])
+            if st.get("slice") == sid and st.get("plan") == plan and st.get("mode") in ("once", "loop"):
+                hits.append(st)
+    if len(hits) != 1:
+        raise wf_paths.PathsError("%d afk session state(s) under %s run %s; exactly one must" % (len(hits), folder, sid))
+    snap = hits[0].get("afk")
+    if not isinstance(snap, dict):
+        raise wf_paths.PathsError("the afk session state of %s holds no snapshot; start the slice with `wf-afk start`" % sid)
+    return snap
+
+
 def _run_check(a, s, rec, afk):
     if list(s.paths) != afk["allow"] or s.door != "two-way" or s.type != "AFK" or s.needs:
         raise wf_paths.PathsError("the slice file changed while the iteration ran (paths %s, was %s)" % (s.paths, afk["allow"]))
@@ -327,22 +352,33 @@ def _run_check(a, s, rec, afk):
     repo = _repo_with_git(a.dir, a.root)
     if not wf_paths.same_repo(wt, repo):
         raise wf_paths.PathsError("%s is not a worktree of the repository %s" % (wt, repo))
+    # Second source: the session state must hold the same snapshot as the run record.
+    snap = _state_snapshot(os.path.abspath(a.root) if a.root else repo, s.id, a.dir)
+    mine = {k: afk.get(k) for k in SNAP_KEYS}
+    if snap != mine:
+        differ = [k for k in SNAP_KEYS if snap.get(k) != mine.get(k)]
+        raise wf_paths.PathsError("the run record and the afk session state disagree on %s" % ", ".join(differ or ["their keys"]))
+    if list(s.blocked_by) != snap["blocked_by"]:
+        raise wf_paths.PathsError("the slice file changed while the iteration ran (blocked-by %s, was %s)" % (s.blocked_by, snap["blocked_by"]))
     branch, bases = _expected(a, s)
-    if rec.get("branch") != branch:
+    if rec.get("branch") != branch or snap["branch"] != branch:
         raise wf_paths.PathsError("the run record names branch %r, the plan says %s" % (rec.get("branch"), branch))
     base = rec.get("base")
-    if base not in bases or base == branch:
+    if base != snap["base"] or base not in bases or base == branch:
         raise wf_paths.PathsError("the run record names base %r; the base must be %s" % (base, " or ".join(sorted(bases))))
     # Before any git command that reads the worktree's files: config and hooks must be as they were at start.
-    snap = afk.get("gitdir")
-    if not isinstance(snap, dict):
-        raise wf_paths.PathsError("the run record holds no snapshot of the git folder; start the slice with `wf-afk start`")
+    if not isinstance(snap["gitdir"], dict):
+        raise wf_paths.PathsError("the snapshot of the git folder is missing; start the slice with `wf-afk start`")
     now = wf_paths.gitdir_fingerprint(repo)
-    moved = sorted(k for k in set(snap) | set(now) if snap.get(k) != now.get(k))
+    moved = sorted(k for k in set(snap["gitdir"]) | set(now) if snap["gitdir"].get(k) != now.get(k))
     if moved:
         raise wf_paths.PathsError("the git folder changed during the iteration: %s" % ", ".join(wf_paths.show(m) for m in moved[:5]))
+    if wf_paths.branch_sha(repo, base) != snap["base_sha"]:
+        raise wf_paths.PathsError("the base branch %s moved since start (was %s); finish this iteration, set the slice "
+                                  "ready again and run `wf-afk start` to build it on the new base" % (base, snap["base_sha"][:12]))
     deny = wf_paths.deny_globs(repo, a.deny)
-    return wf_paths.check(wt, "refs/heads/" + base, afk["allow"], deny, branch=branch)
+    res = wf_paths.check(wt, snap["base_sha"], afk["allow"], deny, branch=branch)
+    return res, wf_paths.branch_sha(wt, branch)
 
 
 def cmd_check(a):
@@ -355,7 +391,7 @@ def cmd_check(a):
     if not isinstance(afk, dict) or not isinstance(afk.get("allow"), list):
         raise AfkRefused("%s was not started by `wf-afk start`; it has no recorded allow list" % sid)
     try:
-        res = _run_check(a, s, rec, afk)
+        res, head = _run_check(a, s, rec, afk)
     except Exception as exc:          # one-way door: whatever goes wrong blocks the slice, nothing is ticked
         _block(a.dir, s, rec, "the path check could not run: %s" % (exc if isinstance(exc, wf_paths.PathsError)
                                                                      else "%s: %s" % (type(exc).__name__, exc)))
@@ -366,7 +402,8 @@ def cmd_check(a):
         _block(a.dir, s, rec, "%d changed path(s) break the path rules: %s%s" % (
             len(res.violations), shown, " ..." if len(res.violations) > 5 else ""))
         return 1
-    rec.setdefault("events", []).append({"action": "path-check", "result": "pass"})   # wf-run next needs it to tick
+    # wf-run next needs this as the last event, for this very commit of the branch
+    rec.setdefault("events", []).append({"action": "path-check", "result": "pass", "head": head})
     wf_run.save_record(a.dir, sid, rec, None)
     return 0
 

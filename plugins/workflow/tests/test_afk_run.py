@@ -645,6 +645,90 @@ class ReviewBypassTests(unittest.TestCase):
             env.close()
 
 
+class SecondSourceTests(unittest.TestCase):
+    """The run record is agent-writable: start keeps a second copy in the session state and git confirms the base."""
+
+    def started(self):
+        return CheckTests.started(self)
+
+    def blocked(self, env, *words):
+        return ReviewBypassTests.blocked(self, env, *words)
+
+    def test_a_commit_after_the_passing_check_needs_a_new_check(self):
+        env = self.started()
+        try:
+            write(env.repo, "src/a.py", "A = 2\n")
+            commit(env.repo)
+            self.assertEqual(env.check("A")[0], 0)
+            write(env.repo, "README.md", "late\n")                  # e.g. a background job of the agent
+            commit(env.repo, "late")
+            rc, out, err = wf_run("next", env.plan, "A", "--gate", "pass")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("wf-afk check", out + err)
+        finally:
+            env.close()
+
+    def test_a_git_folder_snapshot_rewritten_in_the_record_only_blocks(self):
+        env = self.started()
+        try:
+            import wf_paths
+            write(env.root, ".git/hooks/post-merge", "#!/bin/sh\n")
+            edit_record(env, lambda r: r["afk"].update(gitdir=wf_paths.gitdir_fingerprint(env.root)))
+            self.blocked(env, "state")
+        finally:
+            env.close()
+
+    def test_paths_widened_in_both_slice_and_record_still_block(self):
+        env = self.started()
+        try:
+            write(env.repo, "README.md", "evil\n")
+            commit(env.repo)
+            edit_record(env, lambda r: r["afk"].update(allow=["src/**", "README.md"]))
+            sf = os.path.join(env.plan, "slices", "01-a.md")
+            text = read(sf).replace("paths: [src/**]", "paths: [src/**, README.md]")
+            with open(sf, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            self.blocked(env, "state")
+        finally:
+            env.close()
+
+    def test_a_blocker_added_to_the_slice_cannot_supply_a_base(self):
+        env = self.started()
+        try:
+            write(env.repo, "README.md", "evil\n")
+            commit(env.repo)
+            git(env.root, "branch", "decoy-base", git(env.repo, "rev-parse", "HEAD").strip())
+            write(env.plan, "slices/02-z.md", sl("Z", status="merge-ready", paths=["z/**"], extra={"branch": "decoy-base"}))
+            sf = os.path.join(env.plan, "slices", "01-a.md")
+            text = read(sf).replace("blocked-by: []", "blocked-by: [Z]")
+            with open(sf, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            edit_record(env, lambda r: r.update(base="decoy-base", stacked_on="Z"))
+            self.blocked(env)
+        finally:
+            env.close()
+
+    def test_a_base_branch_moved_onto_the_work_blocks(self):
+        env = self.started()
+        try:
+            write(env.repo, "README.md", "evil\n")
+            commit(env.repo)
+            git(env.root, "branch", "-f", "main", git(env.repo, "rev-parse", "HEAD").strip())
+            self.blocked(env, "moved")
+        finally:
+            env.close()
+
+    def test_start_keeps_the_snapshot_in_the_state_too(self):
+        env = self.started()
+        try:
+            st = load_state(env.root)
+            rec = json.loads(read(record_path(env)))
+            self.assertEqual(st["afk"], {k: v for k, v in rec["afk"].items() if k != "session_id"})
+            self.assertEqual(st["afk"]["base_sha"], git(env.root, "rev-parse", "main").strip())
+        finally:
+            env.close()
+
+
 def wf_slices_set(env, sid, status):
     import wf_slices
     wf_slices.set_status(env.plan, sid, status)
