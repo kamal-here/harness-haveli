@@ -343,42 +343,86 @@ def _link_problem(wt, path, allow, deny):
     return None
 
 
-def _tree_entries(wt, head, paths):
-    """{path: (mode, blob sha)} of `paths` as the commit `head` holds them (mode 120000 is a symlink, 160000 a submodule)."""
+MAX_LINK_HOPS = 40
+
+
+def _tree_modes(wt, head):
+    """{path: (mode, blob sha)} of the whole checked commit, from one `git ls-tree -r -z` with no pathspec: no path of the
+    change set can be dropped or reinterpreted (a name that starts with `-` or looks like a glob), and the links of the
+    tree are all known, so a link can be followed the way the OS follows it."""
     out = {}
-    for i in range(0, len(paths), 100):
-        chunk = [p for p in paths[i:i + 100] if p and not p.startswith("-")]
-        if not chunk:
+    for rec in _git(wt, "ls-tree", "-r", "-z", head).stdout.split(b"\0"):
+        if not rec:
             continue
-        p = _git(wt, "ls-tree", "-r", "-z", head, "--", *chunk)
-        for rec in p.stdout.split(b"\0"):
-            if not rec:
-                continue
-            meta, _, name = rec.partition(b"\t")
-            parts = meta.split()
-            if len(parts) == 3:
-                out[name.decode("utf-8", "replace")] = (parts[0].decode("ascii", "replace"), parts[2].decode("ascii", "replace"))
+        meta, _, name = rec.partition(b"\t")
+        parts = meta.split()
+        if len(parts) != 3:
+            raise PathsError("git ls-tree printed an entry I cannot read")
+        out[name.decode("utf-8", "replace")] = (parts[0].decode("ascii", "replace"), parts[2].decode("ascii", "replace"))
     return out
+
+
+def _resolve_link(path, target, targets):
+    """Where the symlink at `path` (target text `target`) ends, as a path inside the repository, following committed links on
+    the way and `..` after them the way the OS does; None when it leaves the repository, is absolute, or loops. `targets` is a
+    function path -> link target text for a committed symlink, else None."""
+    if not target or target.startswith("/") or re.match(r"^[A-Za-z]:", target) or "\\" in target:
+        return None
+    cur = path.split("/")[:-1]
+    todo = target.split("/")
+    hops = 0
+    while todo:
+        part = todo.pop(0)
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not cur:
+                return None
+            cur.pop()
+            continue
+        cur.append(part)
+        text = targets("/".join(cur))
+        if text is not None:
+            hops += 1
+            if hops > MAX_LINK_HOPS or not text or text.startswith("/") or re.match(r"^[A-Za-z]:", text) or "\\" in text:
+                return None
+            cur.pop()
+            todo = text.split("/") + todo
+    return "/".join(cur)
 
 
 def _committed_link_problems(wt, head, paths, allow, deny):
     """[(path, why)] for symlinks and submodule entries of the checked commit. A merge brings this tree, not the working tree:
-    a link that was committed and then replaced by a plain file on disk is still in the commit. The target is judged as text,
-    from the blob, with the same rule as a working-tree link."""
+    a link that was committed and then replaced by a plain file on disk is still in the commit. Targets come from the blobs and
+    are followed through the other committed links; a target that leaves the repository, loops, or ends outside the allow list
+    or inside the deny list is a finding."""
+    tree = _tree_modes(wt, head)
+    cache = {}
+
+    def targets(p):
+        entry = tree.get(p)
+        if entry is None or entry[0] != "120000":
+            return None
+        if p not in cache:
+            cache[p] = _git(wt, "cat-file", "blob", entry[1]).stdout.decode("utf-8", "replace")
+        return cache[p]
+
     found = []
-    for path, (mode, sha) in sorted(_tree_entries(wt, head, paths).items()):
+    for path in sorted(set(paths)):
+        entry = tree.get(path)
+        if entry is None:
+            continue
+        mode = entry[0]
         if mode == "160000":
             found.append((path, "a submodule entry (mode 160000) in the checked commit"))
         elif mode == "120000":
-            target = _git(wt, "cat-file", "blob", sha).stdout.decode("utf-8", "replace")
-            if not target or "\0" in target or target.startswith("/") or re.match(r"^[A-Za-z]:", target):
-                found.append((path, "a committed symlink to %s, which leaves the repository" % show(target[:80])))
-                continue
-            rel = os.path.normpath(os.path.join(os.path.dirname(path), target)).replace(os.sep, "/")
-            if rel == ".." or rel.startswith("../"):
-                found.append((path, "a committed symlink to %s, which leaves the repository" % show(target[:80])))
-            elif rel == "." or denied_by(rel, deny) or not allowed(rel, allow):
-                found.append((path, "a committed symlink to %s, which is outside the allow list or inside the deny list" % show(rel)))
+            target = targets(path)
+            end = _resolve_link(path, target, targets)
+            if end is None:
+                found.append((path, "a committed symlink to %s, which leaves the repository, is absolute or loops" % show(target[:80])))
+            elif not end or denied_by(end, deny) or not allowed(end, allow):
+                found.append((path, "a committed symlink to %s, which ends at %s: outside the allow list or inside the deny list"
+                              % (show(target[:80]), show(end or ".")[:80])))
     return found
 
 

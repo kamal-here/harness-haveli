@@ -421,6 +421,66 @@ class CommittedLinkTests(unittest.TestCase):
             self.assertIn("src/ci", out)
             self.assertIn("src/abs", out)
 
+    def test_a_link_that_goes_through_another_committed_link_is_resolved_the_way_the_os_does(self):
+        from _afk_helpers import scratch_repo
+        tmp, repo = scratch_repo()
+        with tmp:
+            # base: src/y is a link to ../.github (a denied place); the branch adds src/z -> y/../README.md.
+            # Lexically that is src/README.md (inside the list); the OS goes through y first and lands on README.md at the root.
+            git(repo, "checkout", "-q", "main")
+            os.symlink("../.github", os.path.join(repo, "src", "y"))
+            commit(repo, "base link")
+            git(repo, "checkout", "-q", "feat/x")
+            git(repo, "merge", "-q", "--ff-only", "main")
+            os.symlink("y/../README.md", os.path.join(repo, "src", "z"))
+            commit(repo)
+            rc, out, err = self.check(repo, "src/**")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("src/z", out)
+            self.assertIn("committed symlink", out)
+
+    def test_a_chain_of_committed_links_that_stays_inside_the_list_is_fine_and_a_loop_is_refused(self):
+        from _afk_helpers import scratch_repo
+        tmp, repo = scratch_repo()
+        with tmp:
+            os.symlink("b", os.path.join(repo, "src", "a1"))
+            os.symlink("a.py", os.path.join(repo, "src", "b"))
+            commit(repo)
+            rc, out, err = self.check(repo, "src/**")
+            self.assertEqual(rc, 0, out + err)
+            os.symlink("l2", os.path.join(repo, "src", "l1"))
+            os.symlink("l1", os.path.join(repo, "src", "l2"))
+            commit(repo)
+            rc, out, err = self.check(repo, "src/**")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("src/l1", out)
+
+    def test_a_path_that_starts_with_a_dash_is_still_judged(self):
+        from _afk_helpers import scratch_repo
+        tmp, repo = scratch_repo()
+        with tmp:
+            os.symlink("/etc/hosts", os.path.join(repo, "-link"))
+            commit(repo)
+            rc, out, err = self.check(repo, "**")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("-link", out)
+            self.assertIn("committed symlink", out)
+
+    def test_a_path_that_looks_like_a_pathspec_is_judged_as_the_file_it_is(self):
+        from _afk_helpers import scratch_repo
+        tmp, repo = scratch_repo()
+        with tmp:
+            os.symlink("/etc/hosts", os.path.join(repo, "src", "[ab]*"))
+            os.symlink("/etc/hosts", os.path.join(repo, "src", ":(top)x"))
+            commit(repo)
+            for name in ("[ab]*", ":(top)x"):
+                os.remove(os.path.join(repo, "src", name))
+                write(repo, "src/" + name, "plain\n")
+            rc, out, err = self.check(repo, "src/**")
+            self.assertEqual(rc, 1, out + err)
+            self.assertEqual(out.count("committed symlink"), 2, out)
+
+
     def test_a_committed_submodule_entry_is_refused(self):
         from _afk_helpers import scratch_repo
         tmp, repo = scratch_repo()
