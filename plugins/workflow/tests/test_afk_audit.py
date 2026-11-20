@@ -1,6 +1,7 @@
 """Fixes of the security audit of 2026-11-20 (M3, M1, H2, M2, C1): each test failed before its fix."""
 import json
 import os
+import sys
 import unittest
 
 from _afk_helpers import commit, git, sl, wf_afk, write
@@ -503,6 +504,78 @@ class CommittedLinkTests(unittest.TestCase):
             write(repo, "src/hosts", "plain\n")
             rc, out, err = run_paths("check", "--worktree", repo, "--base", "main", "--branch", "feat/x", "--allow", "src/**")
             self.assertEqual(rc, 1, out + err)
+
+
+class PluginInPlaceTests(unittest.TestCase):
+    """C1: hooks and tools that load from a folder the sandboxed agent can write run its code outside the sandbox."""
+
+    def copy_into(self, parent):
+        import shutil
+        from _helpers import PLUGIN
+        dest = os.path.join(parent, "plugins", "workflow")
+        shutil.copytree(PLUGIN, dest, ignore=shutil.ignore_patterns("__pycache__", "tests", "fixtures"))
+        return dest
+
+    def run_copy(self, dest, *args):
+        import subprocess
+        p = subprocess.run(["sh", os.path.join(dest, "bin", "wf-afk")] + list(args), capture_output=True, text=True)
+        return p.returncode, p.stdout, p.stderr
+
+    def test_loop_and_start_refuse_a_plugin_that_lives_inside_the_project(self):
+        env = LoopEnv(two_slices())
+        try:
+            dest = self.copy_into(env.root)
+            rc, out, err = self.run_copy(dest, "loop", env.plan, "--session", "s1", "--root", env.root)
+            self.assertEqual(rc, 2, out + err)
+            self.assertIn("inside the project", err)
+            self.assertIn("install", err)
+            self.assertFalse(os.path.exists(state_path(env.root)))
+            rc, out, err = self.run_copy(dest, "start", env.plan, "A", "--session", "s1", "--root", env.root)
+            self.assertEqual(rc, 2, out + err)
+            self.assertEqual(env.status("A"), "ready")
+            self.assertFalse(os.path.exists(state_path(env.root)))
+        finally:
+            env.close()
+
+    def test_a_plugin_outside_the_project_still_runs(self):
+        import tempfile
+        env = LoopEnv(two_slices())
+        with tempfile.TemporaryDirectory() as home:
+            try:
+                dest = self.copy_into(os.path.realpath(home))
+                rc, out, err = self.run_copy(dest, "loop", env.plan, "--session", "s1", "--root", env.root)
+                self.assertEqual(rc, 0, out + err)
+            finally:
+                env.close()
+
+    def test_a_pyc_planted_beside_the_sources_is_never_read(self):
+        import importlib.util
+        import py_compile
+        import struct
+        import subprocess
+        import tempfile
+        pyrun = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "pyrun")
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = os.path.join(os.path.realpath(tmp), "lib")
+            os.makedirs(os.path.join(lib, "__pycache__"))
+            src = write(lib, "probe_mod.py", "VALUE = 'source'\n")
+            planted = write(lib, "planted_src.py", "VALUE = 'planted'\n")
+            tag = subprocess.run(["sh", pyrun, "-c", "import sys; print(sys.implementation.cache_tag)"],
+                                 capture_output=True, text=True).stdout.strip()
+            if tag != sys.implementation.cache_tag:
+                self.skipTest("pyrun picks another Python than the test runner (%s)" % tag)
+            pyc = importlib.util.cache_from_source(src)
+            py_compile.compile(planted, cfile=pyc, doraise=True)
+            with open(pyc, "r+b") as fh:                         # the header of the real source: its mtime and size
+                head = bytearray(fh.read(16))
+                st = os.stat(src)
+                head[8:16] = struct.pack("<LL", int(st.st_mtime) & 0xFFFFFFFF, st.st_size & 0xFFFFFFFF)
+                fh.seek(0)
+                fh.write(bytes(head))
+            code = "import sys; sys.path.insert(0, %r); import probe_mod; print(probe_mod.VALUE)" % lib
+            p = subprocess.run(["sh", pyrun, "-c", code], capture_output=True, text=True)
+            self.assertEqual(p.stdout.strip(), "source", p.stdout + p.stderr)
+            self.assertEqual(sorted(os.listdir(os.path.join(lib, "__pycache__"))), [os.path.basename(pyc)])
 
 
 if __name__ == "__main__":

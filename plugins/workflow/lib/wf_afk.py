@@ -190,6 +190,22 @@ def _plan_project(plan):
     return os.sep.join(parts[:len(parts) - parts[::-1].index("WORKDIR") - 1]) or os.sep
 
 
+def _plugin_outside_project(*roots):
+    """Refuse to run unattended work from a plugin folder the sandboxed agent can write (audit C1). The hooks run outside the
+    sandbox and import this plugin's lib/, and `wf-afk check` and `wf-gate` are this plugin's own scripts: when the plugin
+    sits inside the project (a local-folder marketplace loads in place), the agent can rewrite them. Install it from a copy
+    outside the project instead (`claude plugin install`, which keeps a cache copy)."""
+    plugin = os.path.realpath(os.path.dirname(LIB))
+    for root in roots:
+        if not root:
+            continue
+        root = os.path.realpath(root)
+        if plugin == root or plugin.startswith(root.rstrip(os.sep) + os.sep):
+            raise AfkError("the workflow plugin runs from %s, inside the project %s: a sandboxed agent can rewrite it, and its hooks "
+                           "and checks would run its code outside the sandbox. Install the plugin from a copy outside the project "
+                           "(claude plugin install workflow@<marketplace>, which uses the cache folder) for unattended runs." % (plugin, root))
+
+
 def _state_root(a):
     """Where the afk state lives. The hooks look in the project that holds the work folder, so the state goes there and
     nowhere else: a `--root` that names another folder would hide a loop from them (or start a second one they never see)."""
@@ -205,6 +221,7 @@ def _state_root(a):
                        "checkout's WORKDIR" % (a.dir, root, hooks_root))
     if a.root and os.path.realpath(a.root) != root:
         raise AfkError("--root %s is not the project of the plan folder (%s); the afk state must sit where the hooks look" % (a.root, root))
+    _plugin_outside_project(root, _repo_root(a.dir, a.root))
     return root
 
 

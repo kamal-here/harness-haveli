@@ -14,6 +14,7 @@
 # on every hook event and switch every guard off. So the PATH is walked here and these entries are skipped:
 # empty and relative ones, and any entry, or any binary (through symlinks), inside the project root
 # ($CLAUDE_PROJECT_DIR, else the git top level found by walking up from $PWD), $PWD or the plugin root.
+# Bytecode: never read or written (-B, and a pycache prefix that cannot exist), so a planted `__pycache__` is ignored.
 # The result is exec'd by absolute path. No fixed fallback list: with no trusted Python the caller blocks (--strict).
 # No process is started for this (only builtins), except /usr/bin/readlink (never a PATH lookup) for a symlinked
 # binary; with no readlink a symlinked binary is skipped.
@@ -120,14 +121,17 @@ find_bin() {
   return 1
 }
 
+# No bytecode is read or written (audit C1): `-B` stops writes, and a pycache prefix that cannot exist makes Python look for
+# every .pyc there instead of in a `__pycache__` beside the sources, which a sandboxed process could have planted.
+# Cost: each import compiles its source (about 50 ms for a hook).
 if find_bin python3; then
-  exec "$_F" -I -S "$@"
+  exec "$_F" -I -S -B -X pycache_prefix=/dev/null/pycache "$@"
 fi
 if find_bin py && ok "$_F" -3; then
-  exec "$_F" -3 -I -S "$@"
+  exec "$_F" -3 -I -S -B -X pycache_prefix=NUL/pycache "$@"
 fi
 if find_bin python && ok "$_F"; then
-  exec "$_F" -I -S "$@"
+  exec "$_F" -I -S -B -X pycache_prefix=/dev/null/pycache "$@"
 fi
 msg="Python 3.9+ not found; the workflow tools cannot run (macOS: xcode-select --install or brew install python; Windows: winget install Python.Python.3.12)"
 echo "pyrun: $msg" >&2
