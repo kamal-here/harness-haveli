@@ -76,7 +76,10 @@ def parse_when(text, what="date"):
     if off and off != "Z":
         sign = 1 if off[0] == "+" else -1
         digits = off[1:].replace(":", "")
-        dt -= sign * datetime.timedelta(hours=int(digits[:2]), minutes=int(digits[2:]))
+        try:
+            dt -= sign * datetime.timedelta(hours=int(digits[:2]), minutes=int(digits[2:]))
+        except OverflowError:
+            raise UsageError("%s %r is outside the supported years" % (what, text))
     return dt
 
 
@@ -91,11 +94,14 @@ def from_epoch(n):
 def resolve_range(a):
     now = parse_when(a.now, "--now") if a.now else datetime.datetime.now(UTC).replace(microsecond=0)
     since = until = None
-    if a.scope == "week":
-        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        since, until = today - datetime.timedelta(days=6), today + datetime.timedelta(days=1)
-    elif a.scope == "session":
-        since, until = now - datetime.timedelta(hours=24), now
+    try:
+        if a.scope == "week":
+            today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            since, until = today - datetime.timedelta(days=6), today + datetime.timedelta(days=1)
+        elif a.scope == "session":
+            since, until = now - datetime.timedelta(hours=24), now
+    except OverflowError:
+        raise UsageError("--now %r is outside the supported years" % a.now)
     if a.scope != "pr":
         if a.since:
             since = parse_when(a.since, "--since")
@@ -132,7 +138,7 @@ def commits_of(root, rev, since, until):
             continue
         if until is not None and ts >= until:
             continue
-        rows.append({"sha": parts[0][:12], "ts": iso(ts), "subject": _cut(parts[2])})
+        rows.append({"sha": parts[0][:12], "ts": iso(ts), "subject": _safe(parts[2])})
     return sorted(rows, key=lambda r: (r["ts"], r["sha"]))
 
 
@@ -198,11 +204,14 @@ def find_work(root, a):
     return w if os.path.isdir(w) else None
 
 
-def open_blockers(root, work):
+def open_blockers(root, work, notes):
     path = os.path.join(work, "state-log.jsonl")
     try:
         text = safefs.read_text(root, path, 16 * 1024 * 1024)
-    except (OSError, safefs.SafeFsError):
+    except OSError:
+        return []
+    except safefs.SafeFsError as exc:
+        notes.append("state-log.jsonl: not read, so no blockers are listed (%s)" % _cut(exc, 100))
         return []
     events, resolved = [], set()
     for line in text.split("\n"):
@@ -216,7 +225,7 @@ def open_blockers(root, work):
             resolved.add(ev["ref"])
         elif ev["kind"] == "blocker":
             events.append(ev)
-    return [{"id": str(e["id"]), "ts": str(e.get("ts", "")), "text": _safe(e.get("text", "")), "source": _cut(e.get("source", ""), 80)}
+    return [{"id": _cut(e["id"], 40), "ts": _cut(e.get("ts", ""), 40), "text": _safe(e.get("text", "")), "source": _safe(e.get("source", ""))[:80]}
             for e in events if e["id"] not in resolved and e.get("status") != "closed"]
 
 
@@ -310,11 +319,11 @@ def gather(a):
                     continue
                 if when < since or when >= until:
                     continue
-            finished.append({"id": s.id, "title": _cut(s.title.strip()), "status": s.status, "branch": branch,
+            finished.append({"id": s.id, "title": _safe(s.title.strip()), "status": s.status, "branch": branch,
                              "finished_at": iso(when) if when else None, "source": source, "closable": s.status == "done"})
             in_range.append(s)
         elif s.status in ACTIVE_STATUSES:
-            active.append({"id": s.id, "title": _cut(s.title.strip()), "status": s.status})
+            active.append({"id": s.id, "title": _safe(s.title.strip()), "status": s.status})
             in_range.append(s)
 
     multi, gates, by_slice = [], [], {}
@@ -324,21 +333,23 @@ def gather(a):
         events = [e for e in rec.get("events", []) if isinstance(e, dict)] if isinstance(rec.get("events"), list) else []
         rounds = 1 + sum(1 for e in events if e.get("action") in wf_run.DISPATCH)
         if rounds > 1:
-            multi.append({"slice": sid, "rounds": rounds, "agents": [str(e.get("agent")) for e in events if e.get("agent")],
+            multi.append({"slice": sid, "rounds": rounds, "agents": [_cut(e.get("agent"), 80) for e in events if e.get("agent")],
                           "final_status": s.status})
         fails = sum(1 for e in events if e.get("gate") == "fail")
         gate = read_json(root, os.path.join(work, "reports", "gate", "%s.json" % sid)) or {}
         verdict = gate.get("verdict") if isinstance(gate.get("verdict"), str) else None
         if fails or verdict == "fail":
-            items = [{"n": it.get("n"), "text": _cut(it.get("text", ""))} for it in gate.get("items", [])
+            items = [{"n": it.get("n") if isinstance(it.get("n"), int) else None, "text": _safe(it.get("text", ""))} for it in gate.get("items", [])
                      if isinstance(it, dict) and it.get("status") in ("fail", "refused")] if isinstance(gate.get("items"), list) else []
             gates.append({"slice": sid, "fail_events": fails, "verdict": verdict, "failed_items": items})
         found = []
         for path in review_files(work, sid):
             try:
                 found.extend(findings_of(safefs.read_text(root, path)))
-            except (OSError, safefs.SafeFsError):
+            except OSError:
                 continue
+            except safefs.SafeFsError as exc:
+                notes.append("%s: not read (%s)" % (os.path.basename(path), _cut(exc, 100)))
         if found:
             by_slice[sid] = found
 
@@ -357,7 +368,7 @@ def gather(a):
                       "branch": a.branch if a.scope == "pr" else None, "base": base},
             "commits": commits, "slices": {"finished": finished, "active": active}, "multi_round": multi,
             "gate_fails": gates, "review_findings": {"by_slice": by_slice, "repeated": repeated},
-            "blockers": open_blockers(root, work) if work else [], "notes": notes}
+            "blockers": open_blockers(root, work, notes) if work else [], "notes": notes}
 
 
 def render(d):

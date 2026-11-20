@@ -1,10 +1,11 @@
 """wf-retro gather: exact JSON for a scratch repo, repeated findings, week edges, finished slices, gate fails,
 multi-round runs, blockers and the promise that no prompt text is stored."""
 import json
+import os
 import tempfile
 import unittest
 
-from _retro_helpers import NOW, PROMPT, git, make_repo, wf_retro
+from _retro_helpers import NOW, PROMPT, WORK, commit, git, make_repo, wf_retro, write
 
 import wf_retro as r  # noqa: E402  (lib/ is on sys.path through _helpers)
 
@@ -175,6 +176,68 @@ class ScopeTests(unittest.TestCase):
             self.assertEqual(len(d["commits"]), 1)
             self.assertEqual(d["slices"], {"finished": [], "active": []})
             self.assertEqual(d["blockers"], [])
+
+
+class RobustnessTests(unittest.TestCase):
+    """Texts that leave the tool must be redacted, and odd input must not crash it."""
+
+    def setUp(self):
+        self.tmp, self.root, self.sha = make_repo()
+        self.work = os.path.join(self.root, "WORKDIR", WORK)
+        self.key = "ghp_" + "a" * 36   # built at run time so no scanner sees a literal key
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_a_secret_in_a_commit_subject_a_title_or_a_gate_item_is_redacted(self):
+        commit(self.root, "fix: drop " + self.key, "2026-11-18T00:00:00Z")
+        write(os.path.join(self.work, "reports", "gate", "A1.json"), json.dumps({"slice": "A1", "verdict": "fail", "items": [
+            {"n": 1, "text": "`echo %s` exits 0" % self.key, "status": "fail"}]}))
+        path = os.path.join(self.work, "WORK-PLAN", "slices", "01-a1.md")
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        write(path, text.replace("title: Slice A1", "title: Slice " + self.key))
+        _, raw = gather(self.root, "--scope", "week")
+        self.assertNotIn(self.key, raw)
+        self.assertIn("[redacted: looks like a secret]", raw)
+
+    def test_an_extreme_date_is_a_usage_error_not_a_traceback(self):
+        for args in (["--since", "0001-01-01T00:00:00+05:00"], ["--now", "9999-12-31T23:59:59Z"]):
+            rc, _, err = wf_retro("gather", "--root", self.root, "--scope", "week", "--json", *args)
+            self.assertEqual(rc, 2, err)
+            self.assertNotIn("Traceback", err)
+
+    def test_odd_fields_in_a_run_or_gate_record_are_cut_down(self):
+        write(os.path.join(self.work, "reports", "run", "A3.json"), json.dumps({"events": [
+            {"round": 1, "agent": "x" * 500, "gate": "pass", "review": None, "action": "dispatch-same", "tier": "builder"}]}))
+        write(os.path.join(self.work, "reports", "gate", "A3.json"), json.dumps({"verdict": "fail", "items": [
+            {"n": {"prompt": PROMPT}, "text": "t", "status": "fail"}]}))
+        d, raw = gather(self.root, "--scope", "week")
+        multi = {m["slice"]: m for m in d["multi_round"]}
+        self.assertLessEqual(len(multi["A3"]["agents"][0]), 80)
+        self.assertEqual([g for g in d["gate_fails"] if g["slice"] == "A3"][0]["failed_items"], [{"n": None, "text": "t"}])
+        self.assertNotIn("ZZPROMPTZZ", raw.replace("Slice A1", ""))  # the dict in `n` is not copied
+
+    def test_a_file_too_big_to_read_is_named_in_the_notes(self):
+        write(os.path.join(self.work, "state-log.jsonl"), "x" * (17 * 1024 * 1024))
+        write(os.path.join(self.work, "reports", "review", "A4-2.md"), "- " + "y" * (2 * 1024 * 1024) + "\n")
+        d, _ = gather(self.root, "--scope", "week")
+        self.assertEqual(d["blockers"], [])
+        notes = " ".join(d["notes"])
+        self.assertIn("state-log.jsonl", notes)
+        self.assertIn("A4-2.md", notes)
+
+
+class ThresholdTests(unittest.TestCase):
+    def test_a_finding_on_exactly_two_slices_is_repeated(self):
+        tmp, root, _ = make_repo()
+        try:
+            rv = os.path.join(root, "WORKDIR", WORK, "reports", "review")
+            write(os.path.join(rv, "A1-3.md"), "- The config loader ignores the trailing newline\n")
+            write(os.path.join(rv, "A3-2.md"), "- The config loader ignores the trailing newline.\n")
+            d, _ = gather(root, "--scope", "week")
+            rep = {tuple(x["slices"]) for x in d["review_findings"]["repeated"]}
+            self.assertIn(("A1", "A3"), rep)
+        finally:
+            tmp.cleanup()
 
 
 class UnitTests(unittest.TestCase):
