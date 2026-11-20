@@ -444,6 +444,8 @@ def _sha(wt, ref):
 MAIN_LIMIT = 100          # changed paths a snapshot holds; more and `start` refuses (the state files have a size limit)
 MAIN_PATH_LIMIT = 300
 MAIN_BIG = 16 * 1024 * 1024
+IGNORE_FILE = ".gitignore"
+IGNORED_GITIGNORES = "(.gitignore files that git ignores)"
 MAIN_SKIP = ("WORKDIR", ".claude/worktrees")     # the work folder and the agents' own checkouts change all the time
 
 
@@ -492,9 +494,14 @@ def main_snapshot(root, deny):
         if len(text) < 4 or text[2] != " ":
             raise PathsError("git status printed an entry I cannot read: %r" % text[:80])
         snap[text[3:]] = text[:2]
+    loud = []
     for path in _names(_git(root, "ls-files", "-z", "--others", "--ignored", EXCLUDE)):
-        if not _skipped(path) and denied_by(path, deny) and path not in snap:
+        if _skipped(path):
+            continue
+        if denied_by(path, deny) and path not in snap:
             snap[path] = "!!"
+        elif os.path.basename(path) == IGNORE_FILE and path not in snap:
+            loud.append(path)
     if len(snap) > MAIN_LIMIT:
         raise PathsError("the main checkout has %d changed paths (limit %d); commit, stash or remove them before an afk run"
                          % (len(snap), MAIN_LIMIT))
@@ -503,6 +510,12 @@ def main_snapshot(root, deny):
         if len(path) > MAIN_PATH_LIMIT:
             raise PathsError("a changed path of the main checkout is longer than %d characters" % MAIN_PATH_LIMIT)
         out[path] = "%s %s" % (code, _file_fingerprint(os.path.join(root, path)))
+    # A .gitignore that git ignores (`*` in a new folder) hides its whole folder from `git status`: every such file is part of
+    # the snapshot, as one entry so a node_modules full of them does not count against the limit.
+    digest = hashlib.sha256()
+    for path in sorted(loud):
+        digest.update(("%s\0%s\n" % (path, _file_fingerprint(os.path.join(root, path)))).encode("utf-8", "replace"))
+    out[IGNORED_GITIGNORES] = "%d %s" % (len(loud), digest.hexdigest())
     return out
 
 

@@ -12,6 +12,7 @@ import wf_slices  # noqa: E402
 import wf_paths  # noqa: E402
 
 NEW_DENY = [".claude/agents/**", ".claude/skills/**", ".claude/commands/**", "CLAUDE.md"]
+MORE_DENY = ["**/CLAUDE.md", "**/CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/output-styles/**", ".claude/rules/**"]
 
 
 def two_slices():
@@ -466,6 +467,54 @@ class MainCheckoutTests(unittest.TestCase):
         finally:
             env.close()
 
+    def test_a_gitignore_that_hides_its_own_folder_cannot_hide_a_file(self):
+        # `*` in a new .gitignore ignores the .gitignore itself, so git status shows nothing of the folder.
+        env = self.started()
+        try:
+            write(env.root, "hidden/.gitignore", "*\n")
+            write(env.root, "hidden/notes.txt", "x\n")
+            self.assertEqual(git(env.root, "status", "--porcelain", "--", "hidden").strip(), "")
+            self.blocked(env, ".gitignore")
+        finally:
+            env.close()
+
+    def test_a_tracked_gitignore_edited_to_hide_a_new_file_blocks(self):
+        env = self.started()
+        try:
+            write(env.root, ".gitignore", "__pycache__/\n.env.local\nsecret-notes.txt\n")
+            write(env.root, "secret-notes.txt", "x\n")
+            self.blocked(env, ".gitignore")
+        finally:
+            env.close()
+
+    def test_ignored_gitignore_files_already_there_at_start_do_not_block_or_count(self):
+        def prepare(e):
+            for n in range(wf_paths.MAIN_LIMIT + 5):
+                write(e.root, "__pycache__/p%03d/.gitignore" % n, "*\n")
+        env = self.started(prepare)
+        try:
+            write(env.repo, "src/a.py", "A = 2\n")
+            commit(env.repo)
+            rc, out, err = env.check("A")
+            self.assertEqual(rc, 0, out + err)
+        finally:
+            env.close()
+
+    def test_a_snapshot_rewritten_in_the_record_only_blocks(self):
+        env = self.started()
+        try:
+            path = os.path.join(os.path.dirname(env.plan), "reports", "run", "A.json")
+            rec = json.loads(read(path))
+            rec["afk"]["main"] = {"README.md": "x"}
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(rec, fh)
+            rc, out, err = env.check("A")
+            self.assertIn(rc, (1, 2))
+            self.assertEqual(env.status("A"), "blocked")
+            self.assertIn("disagree", out + err)
+        finally:
+            env.close()
+
     def test_a_file_that_was_already_changed_at_start_and_is_unchanged_passes(self):
         env = self.started(lambda e: write(e.root, "README.md", "# mine\n"))
         try:
@@ -517,6 +566,39 @@ class DenyAdditionsTests(unittest.TestCase):
             self.assertIn(glob, data["extra_deny"])
         for glob in NEW_DENY:
             self.assertIn(glob, wf_paths.default_deny())
+
+    def test_extra_deny_holds_the_instruction_file_globs_too(self):
+        deny = wf_paths.default_deny()
+        for glob in MORE_DENY:
+            self.assertIn(glob, deny)
+        for path in ("CLAUDE.md", "plugins/x/CLAUDE.md", "a/b/CLAUDE.local.md", "CLAUDE.local.md", ".claude/CLAUDE.md",
+                     ".claude/output-styles/terse.md", ".claude/rules/style.md"):
+            self.assertIsNotNone(wf_paths.denied_by(path, deny), path)
+
+    def test_a_slice_touching_each_instruction_glob_is_refused_at_pick(self):
+        for path in ("**/CLAUDE.md", "plugins/x/CLAUDE.md", "docs/CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/output-styles/**",
+                     ".claude/rules/**", ".claude/rules/style.md"):
+            env = LoopEnv([("A", sl("A", kind="bug", paths=[path]))])
+            try:
+                p = pick_json(env.plan, "--root", env.root)
+                self.assertEqual(p["eligible"], [], path)
+                self.assertIn("deny list", {r["id"]: r["reason"] for r in p["refused"]}["A"], path)
+            finally:
+                env.close()
+
+    def test_a_file_under_each_instruction_glob_breaks_the_path_check(self):
+        for path in ("plugins/x/CLAUDE.md", "a/CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/output-styles/o.md", ".claude/rules/r.md"):
+            env = LoopEnv([("A", sl("A", kind="bug", paths=["src/**"]))])
+            try:
+                self.assertEqual(env.start("A")[0], 0)
+                env.adopt("A", "fix/me/tool/a")
+                write(env.repo, path, "x\n")
+                commit(env.repo)
+                rc, out, err = env.check("A")
+                self.assertEqual(rc, 1, path)
+                self.assertIn(path, out)
+            finally:
+                env.close()
 
     def test_a_slice_touching_each_new_glob_is_refused_at_pick(self):
         for glob, path in zip(NEW_DENY, (".claude/agents/**", ".claude/skills/**", ".claude/commands/**", "CLAUDE.md")):
