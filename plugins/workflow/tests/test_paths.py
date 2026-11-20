@@ -412,6 +412,16 @@ class ReviewBypassTests(unittest.TestCase):
             self.assertEqual(rc, 1, out)
             self.assertIn("docs/.gitignore", out)
 
+    def test_a_gitignore_in_another_case_does_not_hide_a_folder(self):
+        # On a case-insensitive file system git reads `.GitIgnore` as the folder's ignore file.
+        tmp, repo = scratch_repo()
+        with tmp:
+            write(repo, "docs/.GitIgnore", "*\n")
+            write(repo, "docs/evil.txt", "x\n")
+            rc, out, _ = check(repo, "src/**")
+            self.assertEqual(rc, 1, out)
+            self.assertIn("docs/.GitIgnore", out)
+
     def test_ignore_submodules_config_does_not_hide_a_gitlink(self):
         tmp, repo = scratch_repo()
         with tmp:

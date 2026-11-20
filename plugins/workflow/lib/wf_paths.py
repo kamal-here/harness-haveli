@@ -19,7 +19,8 @@ Contract:
     - untracked files (not ignored)
   Diffs use `--ignore-submodules=none`, so no config hides a gitlink. "Ignored" means only the `.gitignore` files of the
   tree: `.git/info/exclude` and `core.excludesFile` are not read, so neither can hide a file. An ignored `.gitignore`
-  is checked like any untracked file (a `.gitignore` that ignores itself cannot hide its folder).
+  is checked like any untracked file (a `.gitignore` that ignores itself cannot hide its folder); the name is compared
+  without case, since a case-insensitive file system makes git read `.GitIgnore` too.
   Renames are listed as a deletion plus an addition (`--no-renames`), so the old path of a rename is checked too.
   A path that git ignores is checked against the deny list only (a stray `.env` is still a finding, `__pycache__` is not).
   A path is a violation when it matches the deny list (defaults, `.claude/one-way-doors` of the worktree and of BASE,
@@ -284,14 +285,19 @@ DIFF = ("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-text
 EXCLUDE = "--exclude-per-directory=.gitignore"
 
 
+def _is_ignore_file(path):
+    return os.path.basename(path).casefold() == ".gitignore"
+
+
 def changed(wt, base, head="HEAD"):
     """(checked, ignored): the paths to hold against the allow and deny lists, and the ignored files (deny list only)."""
     committed = _names(_git(wt, *DIFF, base + "..." + head, "--"))
     working = _names(_git(wt, *DIFF, "HEAD", "--"))
     untracked = _names(_git(wt, "ls-files", "-z", "--others", EXCLUDE))
     ignored = _names(_git(wt, "ls-files", "-z", "--others", "--ignored", EXCLUDE))
-    # A .gitignore that git ignores ignores itself: it would hide its whole folder, so it is checked in full.
-    loud = [n for n in ignored if os.path.basename(n) == ".gitignore"]
+    # A .gitignore that git ignores ignores itself: it would hide its whole folder, so it is checked in full. The name is
+    # compared without case: on a case-insensitive file system (macOS) git reads `.GitIgnore` as the folder's ignore file.
+    loud = [n for n in ignored if _is_ignore_file(n)]
     checked = sorted(set(committed) | set(working) | set(untracked) | set(loud))
     return checked, sorted(set(ignored) - set(checked))
 
@@ -444,7 +450,6 @@ def _sha(wt, ref):
 MAIN_LIMIT = 100          # changed paths a snapshot holds; more and `start` refuses (the state files have a size limit)
 MAIN_PATH_LIMIT = 300
 MAIN_BIG = 16 * 1024 * 1024
-IGNORE_FILE = ".gitignore"
 IGNORED_GITIGNORES = "(.gitignore files that git ignores)"
 MAIN_SKIP = ("WORKDIR", ".claude/worktrees")     # the work folder and the agents' own checkouts change all the time
 
@@ -500,7 +505,7 @@ def main_snapshot(root, deny):
             continue
         if denied_by(path, deny) and path not in snap:
             snap[path] = "!!"
-        elif os.path.basename(path) == IGNORE_FILE and path not in snap:
+        elif _is_ignore_file(path) and path not in snap:
             loud.append(path)
     if len(snap) > MAIN_LIMIT:
         raise PathsError("the main checkout has %d changed paths (limit %d); commit, stash or remove them before an afk run"

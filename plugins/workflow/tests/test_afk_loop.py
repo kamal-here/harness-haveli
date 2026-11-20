@@ -511,6 +511,17 @@ class MainCheckoutTests(unittest.TestCase):
         finally:
             env.close()
 
+    def test_a_gitignore_in_another_case_cannot_hide_a_folder(self):
+        # A case-insensitive file system (macOS default) makes git read `.GitIgnore` as `.gitignore`; on Linux the
+        # folder shows up as untracked instead. Either way the check blocks.
+        env = self.started()
+        try:
+            write(env.root, "hidden/.GitIgnore", "*\n")
+            write(env.root, "hidden/notes.txt", "x\n")
+            self.blocked(env, "gitignore")
+        finally:
+            env.close()
+
     def test_a_tracked_gitignore_edited_to_hide_a_new_file_blocks(self):
         env = self.started()
         try:
