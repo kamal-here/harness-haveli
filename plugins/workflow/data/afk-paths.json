@@ -36,6 +36,9 @@
     "**/.claude-plugin/**",
     "**/.mcp.json",
     "**/.lsp.json",
-    "plugins/*/bin/pyrun"
+    "plugins/*/bin/pyrun",
+    "**/afk-paths.json",
+    "**/gate-allow.json",
+    "**/gate-deny.json"
   ]
 }

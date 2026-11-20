@@ -702,6 +702,17 @@ class DenyAdditionsTests(unittest.TestCase):
             finally:
                 env.close()
 
+    def test_the_afk_and_gate_policy_files_are_denied_but_the_code_is_not(self):
+        # The live hooks and tools run from the installed plugin copy, so a worktree edit of lib/ reaches nobody before a
+        # merge; the policy files are denied so a merged slice cannot quietly widen what later afk runs and gates allow.
+        deny = wf_paths.default_deny()
+        for path in ("plugins/workflow/data/afk-paths.json", "plugins/workflow/data/gate-allow.json",
+                     "plugins/workflow/data/gate-deny.json"):
+            self.assertIsNotNone(wf_paths.denied_by(path, deny), path)
+        for path in ("plugins/workflow/lib/wf_guard.py", "plugins/workflow/data/ladder.json", "plugins/workflow/bin/wf-afk"):
+            self.assertIsNone(wf_paths.denied_by(path, deny), path)
+        self.assertIsNone(wf_paths.slice_path_problem("plugins/workflow/**", deny))
+
     def test_a_slice_under_a_nearby_path_is_not_refused(self):
         env = LoopEnv([("A", sl("A", kind="bug", paths=[".claude/notes/**", "docs/CLAUDE-notes.md"]))])
         try:
