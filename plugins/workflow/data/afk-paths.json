@@ -32,6 +32,10 @@
     "**/CLAUDE.local.md",
     ".claude/CLAUDE.md",
     ".claude/output-styles/**",
-    ".claude/rules/**"
+    ".claude/rules/**",
+    "**/.claude-plugin/**",
+    "**/.mcp.json",
+    "**/.lsp.json",
+    "plugins/*/bin/pyrun"
   ]
 }

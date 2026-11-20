@@ -679,6 +679,29 @@ class DenyAdditionsTests(unittest.TestCase):
             finally:
                 env.close()
 
+    def test_plugin_manifests_and_the_hook_runner_are_denied(self):
+        # A plugin manifest can declare hooks and MCP servers inline, and bin/pyrun runs every hook: all run outside the sandbox.
+        deny = wf_paths.default_deny()
+        for path in ("plugins/x/.claude-plugin/plugin.json", ".claude-plugin/marketplace.json", "plugins/x/.mcp.json",
+                     "plugins/x/.lsp.json", ".lsp.json", "plugins/x/bin/pyrun"):
+            self.assertIsNotNone(wf_paths.denied_by(path, deny), path)
+        for path in ("plugins/x/bin/wf-dag", "plugins/x/lib/a.py", "plugins/x/README.md"):
+            self.assertIsNone(wf_paths.denied_by(path, deny), path)
+
+    def test_a_plugin_manifest_inside_the_allow_list_breaks_the_path_check(self):
+        for path in ("plugins/demo/.claude-plugin/plugin.json", "plugins/demo/bin/pyrun", "plugins/demo/.mcp.json"):
+            env = LoopEnv([("A", sl("A", kind="bug", paths=["plugins/demo/**"]))])
+            try:
+                self.assertEqual(env.start("A")[0], 0)
+                env.adopt("A", "fix/me/tool/a")
+                write(env.repo, path, "x\n")
+                commit(env.repo)
+                rc, out, err = env.check("A")
+                self.assertEqual(rc, 1, path + out + err)
+                self.assertIn(path, out)
+            finally:
+                env.close()
+
     def test_a_slice_under_a_nearby_path_is_not_refused(self):
         env = LoopEnv([("A", sl("A", kind="bug", paths=[".claude/notes/**", "docs/CLAUDE-notes.md"]))])
         try:
