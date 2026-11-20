@@ -343,6 +343,45 @@ def _link_problem(wt, path, allow, deny):
     return None
 
 
+def _tree_entries(wt, head, paths):
+    """{path: (mode, blob sha)} of `paths` as the commit `head` holds them (mode 120000 is a symlink, 160000 a submodule)."""
+    out = {}
+    for i in range(0, len(paths), 100):
+        chunk = [p for p in paths[i:i + 100] if p and not p.startswith("-")]
+        if not chunk:
+            continue
+        p = _git(wt, "ls-tree", "-r", "-z", head, "--", *chunk)
+        for rec in p.stdout.split(b"\0"):
+            if not rec:
+                continue
+            meta, _, name = rec.partition(b"\t")
+            parts = meta.split()
+            if len(parts) == 3:
+                out[name.decode("utf-8", "replace")] = (parts[0].decode("ascii", "replace"), parts[2].decode("ascii", "replace"))
+    return out
+
+
+def _committed_link_problems(wt, head, paths, allow, deny):
+    """[(path, why)] for symlinks and submodule entries of the checked commit. A merge brings this tree, not the working tree:
+    a link that was committed and then replaced by a plain file on disk is still in the commit. The target is judged as text,
+    from the blob, with the same rule as a working-tree link."""
+    found = []
+    for path, (mode, sha) in sorted(_tree_entries(wt, head, paths).items()):
+        if mode == "160000":
+            found.append((path, "a submodule entry (mode 160000) in the checked commit"))
+        elif mode == "120000":
+            target = _git(wt, "cat-file", "blob", sha).stdout.decode("utf-8", "replace")
+            if not target or "\0" in target or target.startswith("/") or re.match(r"^[A-Za-z]:", target):
+                found.append((path, "a committed symlink to %s, which leaves the repository" % show(target[:80])))
+                continue
+            rel = os.path.normpath(os.path.join(os.path.dirname(path), target)).replace(os.sep, "/")
+            if rel == ".." or rel.startswith("../"):
+                found.append((path, "a committed symlink to %s, which leaves the repository" % show(target[:80])))
+            elif rel == "." or denied_by(rel, deny) or not allowed(rel, allow):
+                found.append((path, "a committed symlink to %s, which is outside the allow list or inside the deny list" % show(rel)))
+    return found
+
+
 def _on_branch(wt, branch):
     if not branch or branch.startswith("-") or "\0" in branch:
         raise PathsError("%r is not a branch name" % branch)
@@ -427,6 +466,12 @@ def check(worktree, base, allow, deny, branch=None):
             why.append(link)
         if why:
             found.append((path, "; ".join(why)))
+    flagged = {p for p, _ in found}
+    for path, why in _committed_link_problems(wt, head, paths, allow, deny):
+        if path in flagged:
+            found = [(p, w + "; " + why if p == path else w) for p, w in found]
+        else:
+            found.append((path, why))
     for path in ignored:
         g = denied_by(path, deny)
         if g:

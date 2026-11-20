@@ -320,5 +320,74 @@ class MessageFileTests(unittest.TestCase):
             env.close()
 
 
+class CommittedLinkTests(unittest.TestCase):
+    """M2: a merge brings the checked commit's tree, so symlinks are judged from the commit, not from the working tree."""
+
+    def check(self, repo, *allow):
+        from _afk_helpers import wf_paths as run_paths
+        return run_paths("check", "--worktree", repo, "--base", "main", "--allow", *allow)
+
+    def test_a_committed_link_that_leaves_the_repo_is_found_after_the_working_tree_copy_is_replaced(self):
+        from _afk_helpers import scratch_repo
+        tmp, repo = scratch_repo()
+        with tmp:
+            os.symlink("/etc/hosts", os.path.join(repo, "src", "hosts"))
+            os.symlink("../.git/config", os.path.join(repo, "src", "gitcfg"))
+            os.symlink("../README.md", os.path.join(repo, "src", "readme"))
+            commit(repo)
+            for name in ("hosts", "gitcfg", "readme"):          # an uncommitted plain file takes the link's place
+                os.remove(os.path.join(repo, "src", name))
+                write(repo, "src/" + name, "plain\n")
+            rc, out, err = self.check(repo, "src/**")
+            self.assertEqual(rc, 1, out + err)
+            for name in ("hosts", "gitcfg", "readme"):
+                self.assertIn("src/" + name, out)
+            self.assertIn("committed symlink", out)
+
+    def test_a_committed_link_inside_the_list_is_fine(self):
+        from _afk_helpers import scratch_repo
+        tmp, repo = scratch_repo()
+        with tmp:
+            os.symlink("a.py", os.path.join(repo, "src", "same"))
+            commit(repo)
+            rc, out, err = self.check(repo, "src/**")
+            self.assertEqual(rc, 0, out + err)
+
+    def test_a_committed_link_to_a_denied_place_is_found(self):
+        from _afk_helpers import scratch_repo
+        tmp, repo = scratch_repo()
+        with tmp:
+            os.symlink("../.github/workflows/ci.yml", os.path.join(repo, "src", "ci"))
+            os.symlink("/abs/target", os.path.join(repo, "src", "abs"))
+            commit(repo)
+            rc, out, err = self.check(repo, "src/**")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("src/ci", out)
+            self.assertIn("src/abs", out)
+
+    def test_a_committed_submodule_entry_is_refused(self):
+        from _afk_helpers import scratch_repo
+        tmp, repo = scratch_repo()
+        with tmp:
+            sha = git(repo, "rev-parse", "HEAD").strip()
+            git(repo, "update-index", "--add", "--cacheinfo", "160000,%s,src/sub" % sha)
+            git(repo, "commit", "-q", "-m", "gitlink")
+            rc, out, err = self.check(repo, "src/**")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("src/sub", out)
+            self.assertIn("submodule", out)
+
+    def test_the_commit_is_judged_not_the_branch_name_when_a_branch_is_given(self):
+        from _afk_helpers import scratch_repo, wf_paths as run_paths
+        tmp, repo = scratch_repo()
+        with tmp:
+            os.symlink("/etc/hosts", os.path.join(repo, "src", "hosts"))
+            commit(repo)
+            os.remove(os.path.join(repo, "src", "hosts"))
+            write(repo, "src/hosts", "plain\n")
+            rc, out, err = run_paths("check", "--worktree", repo, "--base", "main", "--branch", "feat/x", "--allow", "src/**")
+            self.assertEqual(rc, 1, out + err)
+
+
 if __name__ == "__main__":
     unittest.main()
