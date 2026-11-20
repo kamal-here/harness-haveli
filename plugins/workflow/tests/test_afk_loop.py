@@ -522,6 +522,14 @@ class MainCheckoutTests(unittest.TestCase):
         finally:
             env.close()
 
+    def test_a_file_named_like_the_gitignore_entry_cannot_hide_in_the_snapshot(self):
+        env = self.started()
+        try:
+            write(env.root, "(.gitignore files that git ignores)", "x\n")
+            self.blocked(env, ".gitignore files that git ignores")
+        finally:
+            env.close()
+
     def test_a_tracked_gitignore_edited_to_hide_a_new_file_blocks(self):
         env = self.started()
         try:

@@ -450,7 +450,9 @@ def _sha(wt, ref):
 MAIN_LIMIT = 100          # changed paths a snapshot holds; more and `start` refuses (the state files have a size limit)
 MAIN_PATH_LIMIT = 300
 MAIN_BIG = 16 * 1024 * 1024
-IGNORED_GITIGNORES = "(.gitignore files that git ignores)"
+# The key of the one entry for every ignored .gitignore. It starts with NUL, which no git path can hold, so no file can
+# take its place in the snapshot.
+IGNORED_GITIGNORES = "\0ignored .gitignore files"
 MAIN_SKIP = ("WORKDIR", ".claude/worktrees")     # the work folder and the agents' own checkouts change all the time
 
 
