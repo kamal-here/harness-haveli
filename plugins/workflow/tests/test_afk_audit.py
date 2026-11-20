@@ -231,5 +231,94 @@ class StateRootTests(unittest.TestCase):
             env.close()
 
 
+class MessageFileTests(unittest.TestCase):
+    """H2: the merge command is run by the user's git, outside the sandbox, so the message file it names must be a plain
+    file of the work folder's reports, free of secrets."""
+
+    def merge_ready(self):
+        env = LoopEnv([("A", sl("A", kind="bug", paths=["src/**"]))])
+        env.build_through("A", "fix/me/tool/a")
+        return env
+
+    def finish(self, env, message):
+        return wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root, "--message", message)
+
+    def reports(self, env, name=""):
+        return os.path.join(os.path.dirname(env.plan), "reports", name)
+
+    def refused(self, env, message, word):
+        rc, out, err = self.finish(env, message)
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn(word, out)
+        self.assertNotIn("git merge", out)
+        self.assertEqual(env.status("A"), "merge-ready")
+        self.assertEqual(load(env.root)["mode"], "once")       # nothing was closed: finish can be run again with a good file
+
+    def test_a_message_that_is_a_link_is_refused(self):
+        env = self.merge_ready()
+        try:
+            secret = os.path.join(os.path.dirname(env.root), "id_ed25519")
+            write(os.path.dirname(env.root), "id_ed25519", "not for the history\n")
+            os.makedirs(self.reports(env), exist_ok=True)
+            os.symlink(secret, self.reports(env, "merge-a.txt"))
+            self.refused(env, self.reports(env, "merge-a.txt"), "message")
+        finally:
+            env.close()
+
+    def test_a_message_outside_the_reports_folder_is_refused(self):
+        env = self.merge_ready()
+        try:
+            outside = write(os.path.dirname(env.root), "msg.txt", "fine text\n")
+            self.refused(env, outside, "reports")
+            inside_plan = write(env.plan, "msg.txt", "fine text\n")
+            self.refused(env, inside_plan, "reports")
+            self.refused(env, self.reports(env, "../WORK-PLAN/msg.txt"), "reports")
+        finally:
+            env.close()
+
+    def test_a_message_in_a_folder_that_links_out_is_refused(self):
+        env = self.merge_ready()
+        try:
+            outside = os.path.join(os.path.dirname(env.root), "outside-reports")
+            write(outside, "merge-a.txt", "fine text\n")
+            os.makedirs(self.reports(env), exist_ok=True)
+            os.symlink(outside, self.reports(env, "linked"))
+            self.refused(env, self.reports(env, "linked/merge-a.txt"), "reports")
+        finally:
+            env.close()
+
+    def test_a_message_that_does_not_exist_or_holds_a_secret_is_refused(self):
+        env = self.merge_ready()
+        try:
+            self.refused(env, self.reports(env, "merge-a.txt"), "message")
+            write(self.reports(env), "merge-a.txt", "evidence: token ghp_" + "a1B2" * 9 + "\n")
+            self.refused(env, self.reports(env, "merge-a.txt"), "secret")
+        finally:
+            env.close()
+
+    def test_a_good_message_is_accepted_and_its_path_is_quoted(self):
+        env = self.merge_ready()
+        try:
+            msg = write(self.reports(env), "merge a;b.txt", "feat: add a\n\nwhy\n")
+            rc, out, err = self.finish(env, msg)
+            self.assertEqual(rc, 0, out + err)
+            self.assertIn("-F '%s' " % msg, out)
+            self.assertEqual(load(env.root)["mode"], "done")
+        finally:
+            env.close()
+
+    def test_a_blocked_slice_needs_no_message(self):
+        env = LoopEnv([("A", sl("A", kind="bug", paths=["src/**"]))])
+        try:
+            self.assertEqual(env.start("A")[0], 0)
+            env.adopt("A", "fix/me/tool/a")
+            write(env.repo, "loose.txt", "x\n")
+            env.check("A")
+            rc, out, err = self.finish(env, "/nonexistent/m.txt")
+            self.assertEqual(rc, 0, out + err)
+        finally:
+            env.close()
+
+
 if __name__ == "__main__":
     unittest.main()

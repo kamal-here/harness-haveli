@@ -19,6 +19,10 @@ def two_slices():
     return [("A", sl("A", kind="bug", paths=["src/**"])), ("B", sl("B", kind="polish", paths=["docs/**"]))]
 
 
+def MSG(env):
+    return write(os.path.join(os.path.dirname(env.plan), "reports"), "m.txt", "feat: a\n")
+
+
 class LoopEnv(Env):
     def loop(self, *extra, session="s1"):
         return wf_afk("loop", self.plan, "--session", session, "--root", self.root, *extra)
@@ -395,7 +399,7 @@ class MergeCommandTests(unittest.TestCase):
             wf_run("next", env.plan, "A", "--gate", "pass")
             self.assertEqual(env.check("A")[0], 0)
             wf_run("next", env.plan, "A", "--gate", "pass", "--review", "pass")
-            msg = os.path.join(os.path.dirname(env.plan), "reports", "merge-a.txt")
+            msg = write(os.path.join(os.path.dirname(env.plan), "reports"), "merge-a.txt", "feat: a\n")
             rc, out, err = wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root, "--message", msg)
             self.assertEqual(rc, 0, out + err)
             self.assertIn("git merge --no-ff -F %s %s" % (msg, sha), out)
@@ -418,7 +422,7 @@ class MergeCommandTests(unittest.TestCase):
             write(env.repo, "src/b.py", "B = 2\n")          # a background job commits after the last check
             commit(env.repo)
             later = git(env.repo, "rev-parse", "HEAD").strip()
-            rc, out, err = wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root, "--message", "/tmp/m.txt")
+            rc, out, err = wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root, "--message", MSG(env))
             self.assertEqual(rc, 0, out + err)
             self.assertIn(" " + sha, out)
             self.assertNotIn(later, out.replace("moved", ""))
@@ -433,7 +437,7 @@ class MergeCommandTests(unittest.TestCase):
             env.adopt("A", "fix/me/tool/a")
             write(env.repo, "loose.txt", "x\n")
             env.check("A")
-            rc, out, err = wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root, "--message", "/tmp/m.txt")
+            rc, out, err = wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root, "--message", MSG(env))
             self.assertEqual(rc, 0, out + err)
             self.assertNotIn("git merge", out)
         finally:

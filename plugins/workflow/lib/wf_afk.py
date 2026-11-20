@@ -57,7 +57,7 @@ import wf_loop  # noqa: E402
 import wf_paths  # noqa: E402
 import wf_run  # noqa: E402
 import wf_slices  # noqa: E402
-from _vendor import safefs, workdir  # noqa: E402
+from _vendor import safefs, secretscan, workdir  # noqa: E402
 from wf_loop import AfkError, SESSION_RX, read_state, state_paths, write_state  # noqa: E402,F401
 
 __all__ = ["pick", "refusal", "main"]
@@ -438,13 +438,38 @@ def _checked_commit(rec):
     return None
 
 
-def _merge_lines(a, s, rec):
+def _checked_message(a):
+    """The real path of the merge message file, after the checks that keep the user's own tools from reading anything else.
+    The merge command runs outside the sandbox: a link here would make the merge copy any readable file into main's
+    history. So the file must be a plain file inside <work>/reports, small, text and free of secrets. None without --message."""
+    if not getattr(a, "message", None):
+        return None
+    reports = os.path.join(os.path.realpath(os.path.dirname(a.dir)), "reports")
+    path = os.path.abspath(a.message)
+    try:
+        if os.path.islink(path):
+            raise AfkRefused("the message file %s is a link; it must be a plain file in %s" % (a.message, reports))
+        if not os.path.realpath(path).startswith(reports + os.sep):
+            raise AfkRefused("the message file %s is not inside %s (the work folder's reports)" % (a.message, reports))
+        text = safefs.read_text(reports, os.path.realpath(path), limit=64 * 1024)
+    except FileNotFoundError:
+        raise AfkRefused("the message file %s does not exist; write it with vc-prbody --out first" % a.message)
+    except (OSError, safefs.SafeFsError) as exc:
+        raise AfkRefused("the message file %s cannot be used as a message: %s" % (a.message, exc))
+    if "\0" in text:
+        raise AfkRefused("the message file %s is not text" % a.message)
+    if any(f.confidence == "high" for f in secretscan.scan_text(text)):
+        raise AfkRefused("the message file %s holds what looks like a secret; remove it" % a.message)
+    return os.path.realpath(path)
+
+
+def _merge_lines(a, s, rec, message=None):
     """The lines that tell the user what to merge: the checked commit, never the branch name (a branch can move after
     the check; the commit cannot)."""
     sha = _checked_commit(rec)
     if sha is None:
         return ["wf-afk: no passing path check is recorded for %s; do not merge it" % s.id]
-    msg = shlex.quote(os.path.abspath(a.message)) if getattr(a, "message", None) else "<message file>"
+    msg = shlex.quote(message) if message else "<message file>"
     lines = ["checked commit: %s" % sha, "merge: git merge --no-ff -F %s %s" % (msg, sha)]
     try:
         tip = wf_paths.branch_sha(_repo_with_git(a.dir, a.root), rec.get("branch"))
@@ -470,6 +495,7 @@ def cmd_finish(a):
     if s.status not in ("merge-ready", "blocked"):
         raise AfkRefused("%s is %s; the iteration ends only at merge-ready or blocked" % (sid, s.status))
     rec = wf_run.load_record(a.dir, sid, None)
+    message = _checked_message(a) if s.status == "merge-ready" else None      # before any state is changed
     lines = []
     if mode == "once":
         st.update(mode="done", result=s.status)
@@ -505,7 +531,7 @@ def cmd_finish(a):
             lines.append("next: %s" % nxt)
     write_state(sroot, session, st)
     if s.status == "merge-ready":
-        lines += _merge_lines(a, s, rec)
+        lines += _merge_lines(a, s, rec, message)
     print("\n".join(lines))
     print("run: util-state add --kind done --source wf-afk " + shlex.quote(text))
     return 0
