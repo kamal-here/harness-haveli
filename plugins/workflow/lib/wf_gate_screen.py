@@ -1124,7 +1124,7 @@ class _Screener(object):
         if name in a["shell"]["names"]:
             return self.allow_shell(name, info)
         if a["_python"].match(name):
-            return self.allow_python(name, info)
+            return self.allow_python(name, info, args)
         spec = a["commands"].get(name)
         if spec is None:
             if name in self.r["wrappers"]:
@@ -1134,9 +1134,42 @@ class _Screener(object):
             self.no("%s" % name)
         self.allow_spec(name, spec, head, args)
 
+    def flags_only(self, name, spec, args):
+        """Only the listed options (audit H1): a runner such as pytest or awk has options that write files, load code or read a
+        program from a file, and a deny list of them can never be complete. `plain` take no value, `value` take the next word,
+        `prefix` is a glued form (`--tb=short`, `-F,`), `value_prefix` maps an option to the start its value must have."""
+        plain, value = set(spec.get("plain", [])), set(spec.get("value", []))
+        prefix, vprefix = spec.get("prefix", []), spec.get("value_prefix", {})
+        k = 0
+        while k < len(args):
+            t = args[k].text
+            if t == "--":
+                return
+            if t.startswith("-") and len(t) > 1:
+                if t in plain:
+                    pass
+                elif t in value:
+                    if k + 1 >= len(args):
+                        self.no("%s %s needs a value" % (name, t))
+                    k += 1
+                elif t in vprefix:
+                    if k + 1 >= len(args) or not args[k + 1].text.startswith(vprefix[t]):
+                        self.no("%s %s may only take a value that starts with %s" % (name, t, vprefix[t]))
+                    k += 1
+                elif any(t.startswith(p) and (len(t) > len(p) or p.endswith("=")) for p in prefix):
+                    pass
+                elif any(t.startswith(o) and t[len(o):].startswith(v) for o, v in vprefix.items() if len(t) > len(o)):
+                    pass
+                else:
+                    self.no("%s %s is not an allowed option; it can write a file, load code or read a program from a file "
+                            "(allowed: %s)" % (name, t, " ".join(sorted(plain | value)[:12])))
+            k += 1
+
     def allow_spec(self, name, spec, head, args):
         if spec.get("bare") and "/" in head.text:
             self.no("%s must be called by its bare name" % name)
+        if "flags_only" in spec:
+            self.flags_only(name, spec["flags_only"], args)
         deny = spec.get("flags_deny", [])
         longs = [f for f in deny if f.startswith("--")]
         singles = "".join(f[1:] for f in deny if len(f) == 2 and f[0] == "-" and f[1] != "-")
@@ -1204,7 +1237,7 @@ class _Screener(object):
         if not any(fnmatch.fnmatchcase(path, g) for g in sh["script_globs"]):
             self.no("%s %s runs a file that is not one of the repo's tools (allowed: %s)" % (name, w.text, ", ".join(sh["script_globs"])))
 
-    def allow_python(self, name, info):
+    def allow_python(self, name, info, args=()):
         py = self.r["_allow"]["python"]
         if info is None or info["codes"]:
             return  # -c code already passed the deny screen's own allow-list
@@ -1212,6 +1245,12 @@ class _Screener(object):
             mod = info["module"].text
             if mod not in py["modules"]:
                 self.no("%s -m %s is not a listed module (allowed: %s)" % (name, mod, ", ".join(py["modules"])))
+            only = self.r["_allow"]["commands"].get(mod, {}).get("flags_only")
+            if only:                                  # `python3 -m pytest ...` takes the same options as `pytest ...`
+                at = next((i for i, w in enumerate(args) if w is info["module"]), None)
+                if at is None:
+                    self.no("%s -m %s: the options cannot be located" % (name, mod))
+                self.flags_only(mod, only, list(args)[at + 1:])
             return
         w = info["script"]
         if w is None:

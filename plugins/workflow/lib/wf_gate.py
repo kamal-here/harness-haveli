@@ -74,12 +74,14 @@ def child_env():
     env = {k: os.environ[k] for k in os.environ if k in _ENV_KEEP or k.startswith("LC_")}
     env.setdefault("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
     git_config = [("core.fsmonitor", "false"), ("core.pager", "cat"), ("core.sshCommand", "/usr/bin/false"),
-                  ("credential.helper", ""),
+                  ("credential.helper", ""), ("diff.external", ""), ("core.attributesFile", "/dev/null"),
                   ("core.hooksPath", "/dev/null")]
     env.update({
         "PYTHONDONTWRITEBYTECODE": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "PAGER": "cat",
         "GIT_EDITOR": "true", "GIT_ASKPASS": "/usr/bin/false", "SSH_ASKPASS": "/usr/bin/false",
         "GIT_ALLOW_PROTOCOL": "file", "NO_COLOR": "1", "CI": "true",
+        # no user or system git config, so a config file the check could write (XDG_CONFIG_HOME, ~/.gitconfig) is never read
+        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ATTR_NOSYSTEM": "1",
         "GIT_CONFIG_COUNT": str(len(git_config)),
     })
     for n, (k, v) in enumerate(git_config):

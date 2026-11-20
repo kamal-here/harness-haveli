@@ -301,7 +301,9 @@
     "AWS_",
     "NPM_",
     "GH_",
-    "GITHUB_"
+    "GITHUB_",
+    "XDG_",
+    "PYTEST"
   ],
   "env_setters": [
     "export",
@@ -931,11 +933,15 @@
   "awk_patterns": [
     "system\\s*\\(",
     "getline",
-    "print[f]?\\b[^;}\\n]*[|>]"
+    "(?<!\\|)\\|(?!\\|)",
+    "print[f]?\\b[\\s\\S]*>|>[\\s\\S]*print[f]?\\b",
+    "@(include|load|namespace)\\b"
   ],
   "sed_patterns": [
     "s(.).*?\\1.*?\\1[a-zA-Z0-9]*[ew]",
-    "(?:^|[;{}\\n]|[0-9$/])\\s*[ewEW]\\s+\\S"
+    "(?:^|[;{}!\\n]|[0-9$/])\\s*[ewEW]\\s+\\S",
+    "(?:^|[;{}!\\n])\\s*[wW]\\s*[/.~\\w]",
+    "(?:^|[;{}!\\n]|[0-9$/])\\s*[eE]\\s*(?:$|[;}\\n])"
   ],
   "cd_commands": [
     "cd",
