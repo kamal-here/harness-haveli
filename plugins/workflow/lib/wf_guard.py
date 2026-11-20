@@ -18,8 +18,10 @@ Contract:
        the allow list the checks use;
     2. in the main checkout: everything is denied except WORKDIR/*/reports/review/** (where the skill saves a review);
     3. in a linked worktree of this repository: denied when the path is on the deny list (data/afk-paths.json plus the
-       repo's .claude/one-way-doors; `.git` too) or outside the allow list of the slice that is running (the state's
-       `afk.allow`, taken by `wf-afk start`); with no slice running nothing is allowed;
+       repo's .claude/one-way-doors; `.git` too), when the worktree is not the slice's, or when the path is outside the
+       allow list of the slice that is running (the state's `afk.allow`, taken by `wf-afk start`); with no slice running
+       nothing is allowed. The slice's worktree is the one whose HEAD (read from its git folder, no process) is the
+       state's `branch`: the builder's first command renames its branch, and until it has, nothing it edits is allowed;
     4. anywhere else: another repository, a folder that only claims to be a worktree, a place outside the project.
   Not covered: Bash and any other tool. A `sh -c` can write what the Edit tool may not; `wf-paths` after every agent and the
   sandbox are the layers for that.
@@ -32,7 +34,7 @@ import os
 
 import wf_loop
 import wf_paths
-from _vendor import workdir
+from _vendor import safefs, workdir
 
 __all__ = ["decide", "EDIT_TOOLS"]
 
@@ -85,6 +87,19 @@ def _holder(target):
         if parent == d:
             return None
         d = parent
+
+
+def _head_of(top, dotgit):
+    """The text of HEAD of the linked worktree at `top` (read from its git folder, no process), or None."""
+    try:
+        gd = safefs.read_text(top, dotgit, limit=4096).strip()
+        if not gd.startswith("gitdir:"):
+            return None
+        gd = gd[len("gitdir:"):].strip()
+        gd = gd if os.path.isabs(gd) else os.path.join(top, gd)
+        return safefs.read_text(gd, os.path.join(gd, "HEAD"), limit=4096).strip()
+    except (OSError, ValueError):
+        return None
 
 
 def _relative(path, base):
@@ -177,6 +192,11 @@ def _judge(event, project_dir):
         raise _deny("%s is on the deny list (%s)" % (shown, denied))
     if phase != "running":
         raise _deny("%s: no slice is running in the afk loop, so no path may be changed" % shown)
+    branch = state.get("branch")
+    if not isinstance(branch, str) or not branch.strip() or branch.startswith("-"):
+        raise _ask("the afk state names no branch for the running slice")
+    if _head_of(top, dotgit) != "ref: refs/heads/" + branch:
+        raise _deny("%s is in a worktree that is not on %s, the branch of the running slice" % (shown, wf_paths.show(branch)[:80]))
     if not wf_paths.allowed(rel, allow):
         raise _deny("%s is outside the paths of slice %s (%s)" % (
             shown, state.get("slice") if isinstance(state.get("slice"), str) else "?", ", ".join(wf_paths.show(g) for g in allow)[:160]))

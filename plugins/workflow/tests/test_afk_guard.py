@@ -4,7 +4,7 @@ import os
 import tempfile
 import unittest
 
-from _loop_helpers import GUARD_HOOK, Repo, afk_dir, decision, edit_event, put_state, reason, run_hook, state_path, write
+from _loop_helpers import GUARD_HOOK, git, Repo, afk_dir, decision, edit_event, put_state, reason, run_hook, state_path, write
 
 HOOKS_JSON = os.path.join(os.path.dirname(GUARD_HOOK), "hooks.json")
 
@@ -23,6 +23,7 @@ class GuardCase(unittest.TestCase):
         kw.setdefault("phase", "running")
         kw.setdefault("slice", "A1")
         kw.setdefault("afk", {"allow": ["src/**"]})
+        kw.setdefault("branch", "fix/a")
         return put_state(self.root, **kw)
 
     def guard(self, path, cwd=None, **kw):
@@ -150,6 +151,50 @@ class DeniedTests(GuardCase):
         self.active(afk={"allow": ["src/a.py"]})
         self.assertEqual(self.guard(os.path.join(self.wt, "src", "a.py"))[0], None)
         self.assertEqual(self.guard(os.path.join(self.wt, "src", "b.py"))[0], "deny")
+
+
+class BoundWorktreeTests(GuardCase):
+    """Only the worktree on the running slice's branch may be edited: another linked worktree of the repo is not the slice's."""
+
+    def other(self, branch="fix/b"):
+        other = os.path.join(os.path.dirname(self.root), "wt-b")
+        git(self.root, "worktree", "add", "-q", "-b", branch, other, "main")
+        return other
+
+    def test_another_linked_worktree_of_the_repository_is_denied(self):
+        self.active()
+        other = self.other()
+        verdict, out = self.guard(os.path.join(other, "src", "a.py"))
+        self.assertEqual(verdict, "deny")
+        self.assertIn("fix/a", reason(out))
+        self.assertEqual(self.guard(os.path.join(other, "src", "a.py"), cwd=other, agent=True)[0], "deny")
+        self.assertEqual(self.guard(os.path.join(self.wt, "src", "a.py"))[0], None)
+
+    def test_the_bound_worktree_is_found_by_its_branch_not_its_folder_name(self):
+        self.active(branch="fix/b")
+        other = self.other()
+        self.assertEqual(self.guard(os.path.join(other, "src", "a.py"))[0], None)
+        self.assertEqual(self.guard(os.path.join(self.wt, "src", "a.py"))[0], "deny")
+
+    def test_a_worktree_on_a_detached_head_is_denied(self):
+        self.active()
+        git(self.wt, "checkout", "-q", "--detach")
+        self.assertEqual(self.guard(os.path.join(self.wt, "src", "a.py"))[0], "deny")
+
+    def test_a_builder_that_has_not_renamed_its_branch_yet_is_denied_until_it_does(self):
+        self.active()
+        git(self.wt, "branch", "-m", "worktree-agent-123")
+        self.assertEqual(self.guard(os.path.join(self.wt, "src", "a.py"))[0], "deny")
+        git(self.wt, "branch", "-m", "fix/a")
+        self.assertEqual(self.guard(os.path.join(self.wt, "src", "a.py"))[0], None)
+
+    def test_a_running_state_without_a_branch_asks(self):
+        self.active(branch=None)
+        rc, out, err = run_hook(GUARD_HOOK, edit_event(os.path.join(self.wt, "src", "a.py"), cwd=self.wt), cwd=self.wt, strict=True)
+        self.assertEqual(decision(out), "ask", out)
+        self.active(branch="")
+        rc, out, err = run_hook(GUARD_HOOK, edit_event(os.path.join(self.wt, "src", "a.py"), cwd=self.wt), cwd=self.wt, strict=True)
+        self.assertEqual(decision(out), "ask", out)
 
 
 class SubagentTests(GuardCase):
