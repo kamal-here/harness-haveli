@@ -40,7 +40,7 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/version-control:worktree`: Add, list or remove a git worktree under .claude/worktrees/ for parallel work...
 
 ## workflow
-- `/workflow:afk`: Build one slice unattended in one supervised iteration and mark it merge-ready
+- `/workflow:afk`: Build slices unattended and mark them merge-ready
 - `/workflow:glossary`: Build and keep a project glossary (GLOSSARY.md at the repo root) from...
 - `/workflow:grill`: Ask you one multiple-choice question at a time about an idea
 - `/workflow:run`: Dispatch ready slices, gate and review them, print merge commands

@@ -1,8 +1,8 @@
 ---
 name: afk
-description: Build one slice unattended in one supervised iteration and mark it merge-ready. Mode once.
+description: Build slices unattended and mark them merge-ready: one supervised iteration (once) or a bounded loop (loop, status, stop).
 disable-model-invocation: true
-argument-hint: "once [<work>] [--dry-run]"
+argument-hint: "once [<work>] [--dry-run] | loop [<work>] [--max N] | status | stop"
 model: sonnet
 effort: medium
 allowed-tools: Read Grep Glob Write Agent Bash(wf-afk *) Bash(wf-gate *) Bash(wf-dag *) Bash(wf-run adopt *) Bash(wf-run next *) Bash(wf-run brief *) Bash(brief-lint *) Bash(util-work *) Bash(util-state add *) Bash(vc-prbody *)
@@ -12,7 +12,7 @@ metadata:
 ---
 # afk
 
-Scripts decide, you relay. `wf-afk pick` says which slice an unattended agent may build, `wf-gate` says whether it passes, `wf-afk check` says whether the agent stayed inside the slice's paths, `wf-run next` says what comes next. This is a one-way door: an unattended agent must never touch secrets, hooks, guards, CI or money code, so when a script refuses, stop. You never merge, never push, and never edit a slice file, a status or a state file by hand. Read the mode from `$ARGUMENTS`; only `once` exists so far. For anything else print the usage line and stop.
+Scripts decide, you relay. `wf-afk pick` says which slice an unattended agent may build, `wf-gate` says whether it passes, `wf-afk check` says whether the agent stayed inside the slice's paths, `wf-run next` says what comes next. This is a one-way door: an unattended agent must never touch secrets, hooks, guards, CI or money code, so when a script refuses, stop. You never merge, never push, and never edit a slice file, a status or a state file by hand. Read the mode from `$ARGUMENTS`: `once`, `loop`, `status` or `stop`. For anything else print the usage line and stop.
 
 ## Mode: once
 One iteration, one slice. `<work>` is the folder above `DIR`.
@@ -37,16 +37,35 @@ One iteration, one slice. `<work>` is the folder above `DIR`.
    - `merge-ready`: go to step 8.
    - `blocked`: run the `util-state add --kind blocker ...` command it printed.
    Done when: the slice is `merge-ready` or `blocked`.
-8. For a merge-ready slice run `vc-prbody --branch <branch> --door two-way [--base <the base: value> for a stacked slice] --blast "<one sentence>" --what "<slice title>" --evidence "<gate counts, path check, review result>" --out <work>/reports/merge-<slug>.txt`, and print `git merge --no-ff -F <that file> <branch>` for the user to run from the main checkout.
-   Done when: the message file exists and the command is printed.
-9. Run `wf-afk finish DIR <id> --session ${CLAUDE_SESSION_ID}`, then the `util-state add --kind done` command it printed. Run `wf-dag build DIR`, then `wf-dag board DIR` and show the board.
-   Done when: `finish` exits 0 and the state says `mode: done`.
+8. For a merge-ready slice run `vc-prbody --branch <branch> --door two-way [--base <the base: value> for a stacked slice] --blast "<one sentence>" --what "<slice title>" --evidence "<gate counts, path check, review result>" --out <work>/reports/merge-<slug>.txt`.
+   Done when: the message file exists.
+9. Run `wf-afk finish DIR <id> --session ${CLAUDE_SESSION_ID} --message <the message file of step 8>` (without `--message` for a blocked slice), then the `util-state add --kind done` command it printed. Print its `merge:` line unchanged for the user to run from the main checkout: it names the checked commit (a sha), never the branch, because the branch can move after the check. Run `wf-dag build DIR`, then `wf-dag board DIR` and show the board.
+   Done when: `finish` exits 0 and the state says `mode: done` (in a loop: `phase: idle`).
 10. End with the slice id, its status, the gate counts and one status line:
     - `DONE`: the slice is merge-ready.
     - `BLOCKED`: the slice is blocked, or nothing could be picked. Say why in one sentence and name the path or reason the script printed.
 
+## Mode: loop
+`/workflow:afk loop [<work>] [--max N]` runs `once` again and again, unattended, up to `--max` iterations (default 3, hard cap 10; a larger number is cut to 10). Two hooks of this plugin watch it: a Stop hook decides after each turn whether the loop goes on, and an edit guard denies edits to the main checkout, the plan folder, `reports/run` and `WORKDIR/.sessions`, and any edit outside the running slice's paths or inside the deny list (subagents too). You cannot change that state, and you never touch those files: not with Write, not with Bash.
+
+1. Find the plan folder and run `wf-dag check DIR`, as in `once` step 1.
+2. Run `wf-afk loop DIR --session ${CLAUDE_SESSION_ID} [--max N]` and show its output. It refuses with a reason when a loop is already active or nothing can be picked: print it and stop.
+   Done when: it printed `loop started` and `iteration 1 of <max>`.
+3. Run one iteration: the steps 2 to 9 of `once`, with the same scripts. `wf-afk start` and `wf-afk finish` keep the loop going; `finish` records the result and the next slice to pick. When a script refuses or blocks a slice, do not work around it.
+4. End the turn with the `once` report (slice id, status, gate counts, merge line, one status line). When `finish` says the loop ends (a blocked slice, or nothing left to pick), end your final message with the sentinel it names. Do not add the sentinel at any other time.
+   Done when: `finish` exited 0 and you ended your turn.
+5. The Stop hook then either ends the loop or blocks with "Run the next /workflow:afk iteration for <id>". On that block run steps 3 and 4 again for the slice it names (`wf-afk start` still checks that it is the pick).
+
+The loop ends at the max, on a blocked slice, when nothing is left to pick, on the sentinel, when a slice is still running at the end of a turn, or when `WORKDIR/.sessions/afk/STOP` exists. Merging stays yours.
+
+## Mode: status
+Run `wf-afk status` and show the output unchanged. It lists every afk session of the project: mode, iteration of max, phase, the running slice, the next pick and the last result.
+
+## Mode: stop
+Run `wf-afk stop` and show the output unchanged. It writes the STOP file and ends every loop of the project. Run it before `/utility:fresh`: a restart does not see the loop and the guard stays on until the state says `done`.
+
 ## Notes
 - The deny list is `${CLAUDE_PLUGIN_ROOT}/data/afk-paths.json`, plus the optional `.claude/one-way-doors` of the repo (one glob per line). The allow list is always the slice's own `paths`; no caller can widen it.
 - `wf-afk pick` refuses HITL slices, `door: one-way`, `needs: network` and `needs: secrets`, slices with no `paths`, and slices whose paths name a denied place. Order: kind bug, infra, tracer, polish, refactor, then id.
-- State lives in `WORKDIR/.sessions/afk/<session id>.json`; a state path that links out of `WORKDIR/.sessions` is refused. The gate is a user-run tool and hooks never call it.
+- State lives in `WORKDIR/.sessions/afk/<session id>.json` (`mode: once|loop|done`); a state path that links out of `WORKDIR/.sessions` is refused. The gate is a user-run tool and hooks never call it.
 - Details and the exit codes: `README.md` section afk.
