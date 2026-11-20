@@ -195,6 +195,11 @@ def cmd_start(a):
     in_loop = old is not None and old.get("mode") == "loop"
     if in_loop:
         _usable_loop(old, a.dir, sroot)
+    else:
+        # A loop's cap counts turns. Another --session value is free text, so it must not start a slice while any loop is active.
+        for other, _ in _loops(sroot):
+            raise AfkRefused("an afk loop is active for session %s; this session cannot start a slice beside it "
+                             "(use that session id, or run `/workflow:afk stop`)" % other)
     s = wf_run.find_slice(a.dir, sid)
     p = pick(a.dir, _repo_root(a.dir, a.root), a.deny, a.main, a.branch_prefix, a.worktrees)
     picked = p["picked"]
