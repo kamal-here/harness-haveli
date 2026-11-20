@@ -17,7 +17,8 @@ Contract:
       action "block": the loop goes on (new_state has the next iteration; reason is the prompt for the model)
       action "end": the loop is over (new_state is mode `done` with the result; reason says why)
       The first rule that applies wins: STOP file; `<afk-done/>` in the last message; bad numbers; a slice still running
-      (the iteration ended without `wf-afk finish`); the last slice went blocked; nothing left to pick (or a next id that
+      (the iteration ended without `wf-afk finish`: the loop ends but the slice stays `running` in the state, so the edit guard
+      keeps judging it until `wf-afk finish` closes it or the user runs `wf-afk stop --abandon`); the last slice went blocked; nothing left to pick (or a next id that
       is not a plain id: it is quoted to the model, so nothing else may get through); the iteration reached the max
       (cut at the hard cap). Otherwise the iteration counts up and the loop continues.
 
@@ -135,7 +136,9 @@ def loop_numbers(state):
 
 def _end(state, result):
     new = dict(state)
-    new.update(mode="done", result=result, phase="idle", ended_by="afk_stop")
+    new.update(mode="done", result=result, ended_by="afk_stop")
+    if new.get("phase") != "running":
+        new["phase"] = "idle"             # a running slice keeps its phase, slice and allow list: the guard goes on judging it
     return "end", new, result
 
 

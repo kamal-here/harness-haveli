@@ -195,7 +195,10 @@ def cmd_start(a):
     in_loop = old is not None and old.get("mode") == "loop"
     if in_loop:
         _usable_loop(old, a.dir, sroot)
-    else:
+    for other, st in _running(sroot):
+        raise AfkRefused("slice %s may still be running (session %s): close it with `wf-afk finish`, or end it with "
+                         "`wf-afk stop --abandon`" % (st.get("slice"), other))
+    if not in_loop:
         # A loop's cap counts turns. Another --session value is free text, so it must not start a slice while any loop is active.
         for other, _ in _loops(sroot):
             raise AfkRefused("an afk loop is active for session %s; this session cannot start a slice beside it "
@@ -319,7 +322,8 @@ def _state_snapshot(root, sid, plan):
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if name.endswith(".json") and SESSION_RX.match(name[:-5]) and ".." not in name:
             st = read_state(root, name[:-5])
-            if st.get("slice") == sid and st.get("plan") == plan and st.get("mode") in ("once", "loop"):
+            if st.get("slice") == sid and st.get("plan") == plan and (
+                    st.get("mode") in ("once", "loop") or (st.get("mode") == "done" and st.get("phase") == "running")):
                 hits.append(st)
     if len(hits) != 1:
         raise wf_paths.PathsError("%d afk session state(s) under %s run %s; exactly one must" % (len(hits), folder, sid))
@@ -435,18 +439,27 @@ def cmd_finish(a):
     session = _session(a.session)
     sroot = _state_root(a)
     st = read_state(sroot, session)
-    loop = st is not None and st.get("mode") == "loop"
-    if st is None or st.get("mode") not in ("once", "loop") or st.get("slice") != sid or (loop and st.get("phase") != "running"):
+    mode = st.get("mode") if st is not None else None
+    # A loop that was stopped with this slice running is `done` but still `running`: finish closes it.
+    if st is None or st.get("slice") != sid or not (mode == "once" or (mode in ("loop", "done") and st.get("phase") == "running")):
         raise AfkRefused("this session has no `once` or running loop state for %s; run `wf-afk start` first" % sid)
+    loop = mode == "loop"
     s = wf_run.find_slice(a.dir, sid)
     if s.status not in ("merge-ready", "blocked"):
         raise AfkRefused("%s is %s; the iteration ends only at merge-ready or blocked" % (sid, s.status))
     rec = wf_run.load_record(a.dir, sid, None)
     lines = []
-    if not loop:
+    if mode == "once":
         st.update(mode="done", result=s.status)
         text = "afk once: %s is %s" % (sid, s.status)
         lines.append("wf-afk: %s (state: done)" % text)
+    elif mode == "done":
+        results = (st.get("results") if isinstance(st.get("results"), list) else [])[-(wf_loop.HARD_CAP * 2):]
+        results.append({"iteration": st.get("iteration"), "slice": sid, "result": s.status})
+        st.update(phase="idle", slice=None, last_result=s.status, last_slice=sid, results=results)
+        st.pop("afk", None)
+        text = "afk loop (stopped): %s is %s" % (sid, s.status)
+        lines.append("wf-afk: %s (state: done, idle; the guard is off)" % text)
     else:
         mx, it = wf_loop.loop_numbers(st)
         nxt = None
@@ -477,6 +490,11 @@ def cmd_finish(a):
 
 
 # ---------------------------------------------------------------- loop, status, stop
+
+def _running(sroot):
+    """[(session, state)] of every state whose slice may still run, whatever its mode (a stopped loop keeps its slice)."""
+    return [(sid, st) for sid, st, _ in wf_loop.session_states(sroot) if st is not None and st.get("phase") == "running"]
+
 
 def _loops(sroot):
     return [(sid, st) for sid, st, _ in wf_loop.session_states(sroot) if st is not None and st.get("mode") == "loop"]
@@ -555,11 +573,22 @@ def cmd_stop(a):
         raise AfkError("cannot write the STOP file %s: %s" % (stop, exc))
     failed = 0
     for sid, st, problem in rows:
-        if st is not None and st.get("mode") != "loop":
+        running = st is not None and st.get("phase") == "running"
+        if st is not None and st.get("mode") != "loop" and not (a.abandon and running):
             continue
         new = dict(st or {"version": 1, "session_id": sid})
-        new.update(mode="done", phase="idle",
-                   result="stopped: /workflow:afk stop" if st is not None else "stopped: the old state was unreadable and was replaced")
+        new.update(mode="done", result="stopped: /workflow:afk stop" if st is not None
+                   else "stopped: the old state was unreadable and was replaced")
+        if running and a.abandon:
+            new.update(phase="idle", slice=None, result="abandoned: /workflow:afk stop --abandon")
+            new.pop("afk", None)
+            print("wf-afk: abandoned slice %s of session %s: it stays in-progress in the plan; set it ready or blocked "
+                  "yourself, and remove its worktree" % (st.get("slice"), sid))
+        elif running:
+            print("wf-afk: slice %s of session %s may still run: the edit guard stays on until `wf-afk finish` closes it "
+                  "(or `wf-afk stop --abandon`, by you)" % (st.get("slice"), sid))
+        else:
+            new["phase"] = "idle"
         try:
             write_state(sroot, sid, new)
             print("wf-afk: stopped session %s" % sid)
@@ -634,6 +663,8 @@ def main(argv=None):
 
     p = sub.add_parser("stop", help="end every afk loop of the project")
     p.add_argument("--root", help="the repository (default: found from the current folder)")
+    p.add_argument("--abandon", action="store_true",
+                   help="also release a slice that may still run (the edit guard goes off for it); only the user runs this")
     p.set_defaults(fn=cmd_stop)
 
     a = ap.parse_args(argv)

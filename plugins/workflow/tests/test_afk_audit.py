@@ -59,5 +59,91 @@ class OneSlicePerIterationTests(unittest.TestCase):
             env.close()
 
 
+class RunningSliceKeepsTheGuardTests(unittest.TestCase):
+    """M1: ending a loop must not switch the guard off while a slice may still run."""
+
+    def setUp(self):
+        from _loop_helpers import Repo
+        self.repo = Repo()
+        self.root = self.repo.root
+
+    def tearDown(self):
+        self.repo.close()
+
+    def running(self, **kw):
+        kw.setdefault("phase", "running")
+        kw.setdefault("slice", "A1")
+        kw.setdefault("afk", {"allow": ["src/**"]})
+        kw.setdefault("branch", "fix/a")
+        return put_state(self.root, **kw)
+
+    def guard(self, path, cwd=None):
+        cwd = cwd or self.root
+        rc, out, err = run_hook(GUARD_HOOK, edit_event(path, cwd=cwd, agent=True), cwd=cwd, strict=True)
+        self.assertEqual(rc, 0, err)
+        return decision(out)
+
+    def test_the_stop_hook_ending_a_loop_with_a_running_slice_keeps_the_slice_and_its_allow_list(self):
+        self.running(max=5, iteration=1)
+        rc, out, err = run_hook(STOP_HOOK, stop_event(cwd=self.root), cwd=self.root)
+        self.assertEqual((rc, out.strip()), (0, ""))
+        st = load(self.root)
+        self.assertEqual((st["mode"], st["phase"], st["slice"], st["afk"]["allow"]), ("done", "running", "A1", ["src/**"]))
+        self.assertIn("finish", st["result"])
+
+    def test_the_guard_still_judges_a_done_state_while_its_slice_runs(self):
+        self.running(mode="done")
+        self.assertEqual(self.guard(os.path.join(self.root, "README.md")), "deny")
+        self.assertEqual(self.guard(os.path.join(self.root, "WORKDIR", "w", "WORK-PLAN", "slices", "01-a.md")), "deny")
+        self.assertEqual(self.guard(os.path.join(self.repo.wt, "docs", "x.md"), cwd=self.repo.wt), "deny")
+        self.assertEqual(self.guard(os.path.join(self.repo.wt, "src", "a.py"), cwd=self.repo.wt), None)
+
+    def test_a_done_state_with_no_running_slice_is_silent(self):
+        put_state(self.root, mode="done", phase="idle")
+        self.assertEqual(self.guard(os.path.join(self.root, "README.md")), None)
+
+    def test_stop_ends_the_loop_but_keeps_the_guard_on_for_a_running_slice(self):
+        self.running()
+        self.assertEqual(wf_afk("stop", "--root", self.root)[0], 0)
+        st = load(self.root)
+        self.assertEqual((st["mode"], st["phase"], st["slice"]), ("done", "running", "A1"))
+        self.assertEqual(self.guard(os.path.join(self.root, "README.md")), "deny")
+
+    def test_stop_abandon_releases_the_running_slice_and_the_guard(self):
+        self.running()
+        rc, out, err = wf_afk("stop", "--abandon", "--root", self.root)
+        self.assertEqual(rc, 0, out + err)
+        st = load(self.root)
+        self.assertEqual((st["mode"], st["phase"], st["slice"]), ("done", "idle", None))
+        self.assertNotIn("afk", st)
+        self.assertIn("abandon", out)
+        self.assertEqual(self.guard(os.path.join(self.root, "README.md")), None)
+
+    def test_the_slice_is_closed_by_finish_and_start_is_refused_until_then(self):
+        env = LoopEnv(two_slices())
+        try:
+            self.assertEqual(env.loop()[0], 0)
+            self.assertEqual(env.start("A")[0], 0)
+            rc, out, err = run_hook(STOP_HOOK, stop_event(cwd=env.root), cwd=env.root)
+            self.assertEqual(load(env.root)["phase"], "running")
+            for session in ("s1", "FAKE1"):
+                rc, out, err = env.start("B", session)
+                self.assertEqual(rc, 1, (session, out, err))
+                self.assertIn("A", out)
+            self.assertEqual(env.status("B"), "ready")
+            env.adopt("A", "fix/me/tool/a")
+            self.assertEqual(env.check("A")[0], 0)
+            wf_run("next", env.plan, "A", "--gate", "pass")
+            self.assertEqual(env.check("A")[0], 0)
+            wf_run("next", env.plan, "A", "--gate", "pass", "--review", "pass")
+            rc, out, err = env.finish("A")
+            self.assertEqual(rc, 0, out + err)
+            st = load(env.root)
+            self.assertEqual((st["mode"], st["phase"], st["slice"], st["last_result"]), ("done", "idle", None, "merge-ready"))
+            self.assertNotIn("afk", st)
+        finally:
+            env.close()
+
+
 if __name__ == "__main__":
     unittest.main()

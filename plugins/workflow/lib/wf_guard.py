@@ -132,11 +132,12 @@ def _judge(event, project_dir):
     if state is None:
         return None
     mode = state.get("mode")
-    if mode in ("once", "done"):
-        return None
-    if mode != "loop":
-        raise _ask("the afk state of this session has an unknown mode")
     phase = state.get("phase")
+    # A loop that ended (stop, the Stop hook) with a slice still running keeps the guard on: its builder may still be working.
+    if mode == "once" or (mode == "done" and phase != "running"):
+        return None
+    if mode not in ("loop", "done"):
+        raise _ask("the afk state of this session has an unknown mode")
     allow = []
     if phase == "running":
         afk = state.get("afk")
