@@ -17,7 +17,8 @@ Contract:
       ID must be the slice `pick` returns. Then `wf-run start` (status in-progress, run record) and the state file
       WORKDIR/.sessions/afk/<SID>.json {version, mode: "once", session_id, slice, ...}. The state path is checked first:
       WORKDIR, .sessions and afk must be real folders, never links, and the file is written through safefs, so nothing
-      is written outside WORKDIR/.sessions. A state of mode `loop` is never overwritten.
+      is written outside WORKDIR/.sessions. A state of mode `loop` is never overwritten. In a loop, one slice per
+      iteration: a start in an iteration that already has a result is refused (the Stop hook counts the turns).
   wf-afk brief DIR ID [--note PATH] [--out FILE]
       The build brief plus the afk rules and the line `git log -5 --oneline`. Before `wf-run adopt` it is the isolated brief
       of round 1 (the builder renames its branch first); after it, the brief of a fix round in the recorded worktree.
@@ -242,6 +243,10 @@ def _usable_loop(st, plan, sroot):
             why = "its phase is neither idle nor running"
         elif it > mx:
             why = "iteration %d is past the max %d" % (it, mx)
+        elif not isinstance(st.get("results", []), list) or any(
+                not isinstance(r, dict) or r.get("iteration") == it for r in st.get("results", [])):
+            # One slice per iteration: the cap counts turns, so a second start in the same turn would get past it.
+            why = "iteration %d already built a slice; the next one starts after the Stop hook counts the turn" % it
         elif os.path.lexists(wf_loop.stop_file(sroot)):
             why = "the STOP file exists, so the loop is ending"
     if why:

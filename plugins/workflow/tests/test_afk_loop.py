@@ -227,6 +227,39 @@ class LoopIterationTests(unittest.TestCase):
         finally:
             env.close()
 
+    def test_a_second_slice_in_the_same_iteration_is_refused(self):
+        # The cap counts turns; without this, one turn could start, finish and start again past any --max.
+        env = LoopEnv(two_slices())
+        try:
+            env.loop("--max", "1")
+            env.build_through("A", "fix/me/tool/a")
+            self.assertEqual(env.finish("A")[0], 0)
+            git(env.repo, "checkout", "-q", "--detach")
+            rc, out, err = env.start("B")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("iteration 1", out)
+            self.assertEqual(env.status("B"), "ready")
+            st = load(env.root)
+            self.assertEqual((st["phase"], st["slice"]), ("idle", None))
+        finally:
+            env.close()
+
+    def test_a_slice_after_a_blocked_one_in_the_same_iteration_is_refused(self):
+        env = LoopEnv(two_slices())
+        try:
+            env.loop()
+            self.assertEqual(env.start("A")[0], 0)
+            env.adopt("A", "fix/me/tool/a")
+            write(env.repo, "loose.txt", "x\n")
+            self.assertEqual(env.check("A")[0], 1)
+            self.assertEqual(env.finish("A")[0], 0)
+            git(env.repo, "checkout", "-q", "--detach")
+            rc, out, err = env.start("B")
+            self.assertEqual(rc, 1, out + err)
+            self.assertEqual(env.status("B"), "ready")
+        finally:
+            env.close()
+
     def test_the_second_iteration_starts_after_the_first_finished(self):
         env = LoopEnv(two_slices())
         try:
