@@ -130,6 +130,24 @@ for _n, _cmd in enumerate(ALLOWED):
     setattr(AuditCases, "test_allows_%03d" % _n, _allowed(_cmd))
 
 
+class RedactionTests(unittest.TestCase):
+    """L3: output lines with an unquoted KEY=value or a credential inside a URL never reach a report."""
+
+    def test_unquoted_secret_assignments_and_url_credentials_are_removed(self):
+        text = "\n".join(["API_KEY=abcdefghijklmnop", "DB_PASSWORD=hunter2hunter2", "github_token: ghx0123456789abcdef",
+                          "origin https://user:tok3nValue@example.com/x.git (fetch)", "all good: 12 passed"])
+        out = wf_gate.redact(text).split("\n")
+        self.assertEqual(out[-1], "all good: 12 passed")
+        for line in out[:-1]:
+            self.assertIn("redacted", line)
+        self.assertNotIn("abcdefghijklmnop", "\n".join(out))
+        self.assertNotIn("tok3nValue", "\n".join(out))
+
+    def test_ordinary_lines_stay(self):
+        text = "tokens: 12\nkey order: ascending\nPASSED tests/test_a.py\nurl https://example.com/a/b\nuser@host:path"
+        self.assertEqual(wf_gate.redact(text), text)
+
+
 class ChildEnvTests(unittest.TestCase):
     def test_the_gate_children_run_git_without_user_or_system_config(self):
         env = wf_gate.child_env()
