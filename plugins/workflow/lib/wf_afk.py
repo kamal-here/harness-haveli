@@ -52,23 +52,20 @@ if LIB not in sys.path:
     sys.path.insert(0, LIB)
 
 import wf_frontier as frontier  # noqa: E402
+import wf_loop  # noqa: E402
 import wf_paths  # noqa: E402
 import wf_run  # noqa: E402
 import wf_slices  # noqa: E402
 from _vendor import safefs, workdir  # noqa: E402
+from wf_loop import AfkError, SESSION_RX, read_state, state_paths, write_state  # noqa: E402,F401
 
 __all__ = ["pick", "refusal", "main"]
 
 KIND_ORDER = ("bug", "infra", "tracer", "polish", "refactor")
-SESSION_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
 class AfkRefused(Exception):
     """A refused request: print it, exit 1."""
-
-
-class AfkError(Exception):
-    """An unsafe path or a broken environment: print it on stderr, exit 2."""
 
 
 # ---------------------------------------------------------------- pick
@@ -180,53 +177,7 @@ def cmd_pick(a):
 # ---------------------------------------------------------------- state
 
 def _session(sid):
-    if not isinstance(sid, str) or not SESSION_RX.match(sid) or ".." in sid:
-        raise AfkError("%r is not a session id (letters, digits, '.', '_', '-'; at most 128)" % (sid,))
-    return sid
-
-
-def _real_dir(path, what):
-    """`path` must be a real folder, not a link, or absent."""
-    if os.path.islink(path):
-        raise AfkError("%s is a link (%s); refusing to write state through it" % (what, path))
-    if os.path.lexists(path) and not os.path.isdir(path):
-        raise AfkError("%s is not a folder (%s)" % (what, path))
-
-
-def state_paths(root, session):
-    """(sessions folder, state file) under <root>/WORKDIR/.sessions/afk; refuses a link anywhere on the way."""
-    root = os.path.realpath(root)
-    work = os.path.join(root, "WORKDIR")
-    sessions = os.path.join(work, ".sessions")
-    for path, what in ((work, "WORKDIR"), (sessions, "WORKDIR/.sessions"), (os.path.join(sessions, "afk"), "WORKDIR/.sessions/afk")):
-        _real_dir(path, what)
-    return sessions, os.path.join(sessions, "afk", "%s.json" % _session(session))
-
-
-def read_state(root, session):
-    sessions, path = state_paths(root, session)
-    try:
-        text = safefs.read_text(sessions, path, limit=64 * 1024)
-    except FileNotFoundError:
-        return None
-    except (OSError, safefs.SafeFsError) as exc:
-        raise AfkError("cannot read the afk state %s: %s" % (path, exc))
-    try:
-        st = json.loads(text)
-    except ValueError:
-        raise AfkError("the afk state %s is not valid JSON; remove it yourself if no loop is running" % path)
-    if not isinstance(st, dict):
-        raise AfkError("the afk state %s is not an object" % path)
-    return st
-
-
-def write_state(root, session, state):
-    sessions, path = state_paths(root, session)
-    try:
-        safefs.write_text_atomic(sessions, path, json.dumps(state, indent=2, sort_keys=True) + "\n")
-    except (OSError, safefs.SafeFsError) as exc:
-        raise AfkError("cannot write the afk state %s: %s" % (path, exc))
-    return path
+    return wf_loop._session(sid)
 
 
 def _state_root(a):
@@ -240,8 +191,9 @@ def cmd_start(a):
     session = _session(a.session)
     sroot = _state_root(a)
     old = read_state(sroot, session)                      # also proves the state path is safe, before anything changes
-    if old is not None and old.get("mode") == "loop":
-        raise AfkRefused("an afk loop is active for this session (mode loop); run /workflow:afk stop first")
+    in_loop = old is not None and old.get("mode") == "loop"
+    if in_loop:
+        _usable_loop(old, a.dir, sroot)
     s = wf_run.find_slice(a.dir, sid)
     p = pick(a.dir, _repo_root(a.dir, a.root), a.deny, a.main, a.branch_prefix, a.worktrees)
     picked = p["picked"]
@@ -258,16 +210,42 @@ def cmd_start(a):
     # and base, the base commit, and the git config and hooks. The run record and the state each keep a copy.
     snap = {"allow": list(picked["paths"]), "blocked_by": list(s.blocked_by), "branch": picked["branch"],
             "base": picked["base"], "base_sha": wf_paths.branch_sha(repo, picked["base"]),
-            "gitdir": wf_paths.gitdir_fingerprint(repo)}
+            "gitdir": wf_paths.gitdir_fingerprint(repo), "main": wf_paths.main_snapshot(repo, wf_paths.deny_globs(repo, a.deny))}
     a.exclude = ({r["id"] for r in p["refused"]} | {d["id"] for d in p["eligible"]}) - {sid}
     wf_run.cmd_start(a)
     rec = wf_run.load_record(a.dir, sid, None)
     rec["afk"] = dict(snap, session_id=session)
     wf_run.save_record(a.dir, sid, rec, None)
-    path = write_state(sroot, session, {"version": 1, "mode": "once", "session_id": session, "slice": sid, "iteration": 1,
-                                        "branch": picked["branch"], "base": picked["base"], "plan": a.dir, "afk": snap})
+    if in_loop:
+        state = dict(old, phase="running", slice=sid, branch=picked["branch"], base=picked["base"], afk=snap)
+    else:
+        state = {"version": 1, "mode": "once", "session_id": session, "slice": sid, "iteration": 1,
+                 "branch": picked["branch"], "base": picked["base"], "plan": a.dir, "afk": snap}
+    path = write_state(sroot, session, state)
     print("wf-afk: %s started; state %s" % (sid, path))
     return 0
+
+
+def _usable_loop(st, plan, sroot):
+    """A loop state `start` may continue: this plan, whole numbers, no slice running, the iteration within the max, no STOP file."""
+    why = None
+    try:
+        mx, it = wf_loop.loop_numbers(st)
+    except ValueError as exc:
+        why = str(exc)
+    else:
+        if st.get("plan") != plan:
+            why = "it belongs to another plan folder (%s)" % st.get("plan")
+        elif st.get("phase") == "running":
+            why = "slice %s is still running: close it with `wf-afk finish`" % st.get("slice")
+        elif st.get("phase") != "idle":
+            why = "its phase is neither idle nor running"
+        elif it > mx:
+            why = "iteration %d is past the max %d" % (it, mx)
+        elif os.path.lexists(wf_loop.stop_file(sroot)):
+            why = "the STOP file exists, so the loop is ending"
+    if why:
+        raise AfkRefused("the afk loop of this session cannot start a slice: %s (run /workflow:afk stop, then loop again)" % why)
 
 
 # ---------------------------------------------------------------- brief
@@ -320,7 +298,7 @@ def _expected(a, s):
     return frontier.branch_of(s, prefix, a.main), bases
 
 
-SNAP_KEYS = ("allow", "blocked_by", "branch", "base", "base_sha", "gitdir")
+SNAP_KEYS = ("allow", "blocked_by", "branch", "base", "base_sha", "gitdir", "main")
 
 
 def _state_snapshot(root, sid, plan):
@@ -377,6 +355,11 @@ def _run_check(a, s, rec, afk):
         raise wf_paths.PathsError("the base branch %s moved since start (was %s); finish this iteration, set the slice "
                                   "ready again and run `wf-afk start` to build it on the new base" % (base, snap["base_sha"][:12]))
     deny = wf_paths.deny_globs(repo, a.deny)
+    # The main checkout is not the agent's: what git status reports there must be what it was at start.
+    touched = wf_paths.main_changes(snap["main"], wf_paths.main_snapshot(repo, deny))
+    if touched:
+        raise wf_paths.PathsError("the main checkout changed during the iteration: %s%s" % (
+            ", ".join(wf_paths.show(t) for t in touched[:5]), " ..." if len(touched) > 5 else ""))
     res = wf_paths.check(wt, snap["base_sha"], afk["allow"], deny, branch=branch)
     return res, res.head          # the commit the diff covered, resolved before it ran
 
@@ -410,28 +393,177 @@ def cmd_check(a):
 
 # ---------------------------------------------------------------- finish
 
+def _checked_commit(rec):
+    """The branch commit the last passing path check covered, or None."""
+    for e in reversed(rec.get("events", []) if isinstance(rec, dict) else []):
+        if e.get("action") == "path-check":
+            head = e.get("head")
+            return head if e.get("result") == "pass" and isinstance(head, str) and re.match(r"^[0-9a-f]{40}$", head) else None
+    return None
+
+
+def _merge_lines(a, s, rec):
+    """The lines that tell the user what to merge: the checked commit, never the branch name (a branch can move after
+    the check; the commit cannot)."""
+    sha = _checked_commit(rec)
+    if sha is None:
+        return ["wf-afk: no passing path check is recorded for %s; do not merge it" % s.id]
+    msg = shlex.quote(os.path.abspath(a.message)) if getattr(a, "message", None) else "<message file>"
+    lines = ["checked commit: %s" % sha, "merge: git merge --no-ff -F %s %s" % (msg, sha)]
+    try:
+        tip = wf_paths.branch_sha(_repo_with_git(a.dir, a.root), rec.get("branch"))
+    except (wf_paths.PathsError, AfkError, OSError):
+        tip = None
+    if tip is not None and tip != sha:
+        lines.append("warning: branch %s moved after the last check (now at %s); merge only the checked commit above"
+                     % (rec.get("branch"), tip[:12]))
+    return lines
+
+
 def cmd_finish(a):
     sid = wf_run._safe_id(a.id)
     session = _session(a.session)
     sroot = _state_root(a)
     st = read_state(sroot, session)
-    if st is None or st.get("mode") != "once" or st.get("slice") != sid:
-        raise AfkRefused("this session has no `once` state for %s; run `wf-afk start` first" % sid)
+    loop = st is not None and st.get("mode") == "loop"
+    if st is None or st.get("mode") not in ("once", "loop") or st.get("slice") != sid or (loop and st.get("phase") != "running"):
+        raise AfkRefused("this session has no `once` or running loop state for %s; run `wf-afk start` first" % sid)
     s = wf_run.find_slice(a.dir, sid)
     if s.status not in ("merge-ready", "blocked"):
         raise AfkRefused("%s is %s; the iteration ends only at merge-ready or blocked" % (sid, s.status))
-    st.update(mode="done", result=s.status)
+    rec = wf_run.load_record(a.dir, sid, None)
+    lines = []
+    if not loop:
+        st.update(mode="done", result=s.status)
+        text = "afk once: %s is %s" % (sid, s.status)
+        lines.append("wf-afk: %s (state: done)" % text)
+    else:
+        mx, it = wf_loop.loop_numbers(st)
+        nxt = None
+        if s.status != "blocked":
+            try:
+                p = pick(a.dir, _repo_root(a.dir, a.root), a.deny, a.main, a.branch_prefix, a.worktrees)
+                nxt = p["picked"]["id"] if p["picked"] else None
+            except Exception:                  # one-way door: when the next pick cannot be worked out, the loop ends
+                nxt = None
+        results = (st.get("results") if isinstance(st.get("results"), list) else [])[-(wf_loop.HARD_CAP * 2):]
+        results.append({"iteration": it, "slice": sid, "result": s.status})
+        st.update(phase="idle", slice=None, next=nxt, last_result=s.status, last_slice=sid, results=results)
+        st.pop("afk", None)
+        text = "afk loop: %s is %s (iteration %d of %d)" % (sid, s.status, it, mx)
+        lines.append("wf-afk: %s (state: loop, idle)" % text)
+        if s.status == "blocked":
+            lines.append("the loop ends: a blocked slice stops it. End your final message with %s" % wf_loop.SENTINEL)
+        elif nxt is None:
+            lines.append("nothing is left to pick. End your final message with %s" % wf_loop.SENTINEL)
+        else:
+            lines.append("next: %s" % nxt)
     write_state(sroot, session, st)
-    text = "afk once: %s is %s" % (sid, s.status)
-    print("wf-afk: %s (state: done)" % text)
+    if s.status == "merge-ready":
+        lines += _merge_lines(a, s, rec)
+    print("\n".join(lines))
     print("run: util-state add --kind done --source wf-afk " + shlex.quote(text))
     return 0
+
+
+# ---------------------------------------------------------------- loop, status, stop
+
+def _loops(sroot):
+    return [(sid, st) for sid, st, _ in wf_loop.session_states(sroot) if st is not None and st.get("mode") == "loop"]
+
+
+def cmd_loop(a):
+    session = _session(a.session)
+    sroot = _state_root(a)
+    mx = wf_loop.DEFAULT_MAX if a.max is None else a.max
+    if mx < 1:
+        raise AfkRefused("--max must be a whole number of at least 1")
+    note = ""
+    if mx > wf_loop.HARD_CAP:
+        note = "--max %d is over the hard cap, so the loop is cut to %d iterations" % (mx, wf_loop.HARD_CAP)
+        mx = wf_loop.HARD_CAP
+    read_state(sroot, session)                           # an unreadable state of this session stops here (exit 2)
+    for sid, _ in _loops(sroot):
+        raise AfkRefused("an afk loop is already active for session %s; run `/workflow:afk stop` first" % sid)
+    p = pick(a.dir, _repo_root(a.dir, a.root), a.deny, a.main, a.branch_prefix, a.worktrees)
+    if p["picked"] is None:
+        raise AfkRefused(render(p).rstrip("\n"))
+    stop = wf_loop.stop_file(sroot)
+    if os.path.lexists(stop):
+        try:
+            safefs.remove_file(os.path.dirname(os.path.dirname(stop)), stop)
+        except (OSError, safefs.SafeFsError) as exc:
+            raise AfkError("cannot remove the old STOP file %s: %s" % (stop, exc))
+    write_state(sroot, session, {"version": 1, "mode": "loop", "session_id": session, "plan": a.dir, "max": mx, "iteration": 1,
+                                 "phase": "idle", "slice": None, "next": p["picked"]["id"], "results": []})
+    d = p["picked"]
+    print("wf-afk: loop started for session %s: iteration 1 of %d (hard cap %d)" % (session, mx, wf_loop.HARD_CAP))
+    if note:
+        print("note: " + note)
+    print("first slice: %s  %s  %s" % (d["id"], d["kind"] or "no kind", d["branch"]))
+    print("The Stop hook ends the loop at the max, on a blocked slice, when nothing is left, on `%s` or on the STOP file." % wf_loop.SENTINEL)
+    print("End it yourself with /workflow:afk stop. Run that before /utility:fresh: a restart does not see the loop.")
+    return 0
+
+
+def cmd_status(a):
+    sroot = os.path.abspath(a.root) if a.root else workdir.find_root(os.getcwd())
+    rows = wf_loop.session_states(sroot)
+    stop = os.path.lexists(wf_loop.stop_file(sroot))
+    lines, active = [], 0
+    for sid, st, problem in rows:
+        if st is None:
+            lines.append("%s  unreadable: %s" % (sid, problem))
+            continue
+        mode = st.get("mode")
+        if mode == "loop":
+            active += 1
+            try:
+                mx, it = wf_loop.loop_numbers(st)
+                where = "iteration %d of %d" % (it, mx)
+            except ValueError:
+                where = "iteration and max unusable"
+            lines.append("%s  loop  %s  phase %s  slice %s  next %s  last result %s" % (
+                sid, where, st.get("phase"), st.get("slice") or "-", st.get("next") or "none", st.get("last_result") or "-"))
+        else:
+            lines.append("%s  %s%s" % (sid, mode, "  " + str(st["result"]) if st.get("result") else ""))
+    print("wf-afk: %s" % ("%d afk loop(s) active" % active if active else "no afk loop is active"))
+    for line in lines:
+        print("  " + line)
+    if stop:
+        print("STOP file present: every loop ends at the end of its turn (a new loop clears it)")
+    return 0
+
+
+def cmd_stop(a):
+    sroot = os.path.abspath(a.root) if a.root else workdir.find_root(os.getcwd())
+    rows = wf_loop.session_states(sroot)
+    stop = wf_loop.stop_file(sroot)
+    try:
+        safefs.write_text_atomic(os.path.dirname(os.path.dirname(stop)), stop, "stop\n")
+    except (OSError, safefs.SafeFsError) as exc:
+        raise AfkError("cannot write the STOP file %s: %s" % (stop, exc))
+    failed = 0
+    for sid, st, problem in rows:
+        if st is not None and st.get("mode") != "loop":
+            continue
+        new = dict(st or {"version": 1, "session_id": sid})
+        new.update(mode="done", phase="idle",
+                   result="stopped: /workflow:afk stop" if st is not None else "stopped: the old state was unreadable and was replaced")
+        try:
+            write_state(sroot, sid, new)
+            print("wf-afk: stopped session %s" % sid)
+        except AfkError as exc:
+            failed += 1
+            print("wf-afk: could not clear the state of session %s: %s" % (sid, exc), file=sys.stderr)
+    print("wf-afk: STOP file written; every loop of this project ends at the end of its turn")
+    return 2 if failed else 0
 
 
 # ---------------------------------------------------------------- cli
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="wf-afk", description="Bookkeeping for /workflow:afk once")
+    ap = argparse.ArgumentParser(prog="wf-afk", description="Bookkeeping for /workflow:afk once and loop")
     sub = ap.add_subparsers(dest="cmd")
     sub.required = True
 
@@ -472,17 +604,35 @@ def main(argv=None):
     p.set_defaults(fn=cmd_check)
 
     p = sub.add_parser("finish", help="end the iteration in the state file")
-    common(p)
+    common(p, True)
+    denyopt(p)
     p.add_argument("id")
     p.add_argument("--session", required=True)
+    p.add_argument("--message", help="the merge message file (vc-prbody --out); named in the printed merge command")
     p.set_defaults(fn=cmd_finish)
 
+    p = sub.add_parser("loop", help="start the afk loop of this session (state only; the iteration is the skill's)")
+    common(p, True)
+    denyopt(p)
+    p.add_argument("--session", required=True, help="the session id (${CLAUDE_SESSION_ID})")
+    p.add_argument("--max", type=int, default=None, help="iterations, default %d, hard cap %d" % (wf_loop.DEFAULT_MAX, wf_loop.HARD_CAP))
+    p.set_defaults(fn=cmd_loop)
+
+    p = sub.add_parser("status", help="show the afk loops of the project")
+    p.add_argument("--root", help="the repository (default: found from the current folder)")
+    p.set_defaults(fn=cmd_status)
+
+    p = sub.add_parser("stop", help="end every afk loop of the project")
+    p.add_argument("--root", help="the repository (default: found from the current folder)")
+    p.set_defaults(fn=cmd_stop)
+
     a = ap.parse_args(argv)
-    plan = os.path.abspath(a.dir)
-    if not os.path.isdir(plan):
-        print("wf-afk: not a folder: %s" % a.dir, file=sys.stderr)
-        return 2
-    a.dir = plan
+    if hasattr(a, "dir"):
+        plan = os.path.abspath(a.dir)
+        if not os.path.isdir(plan):
+            print("wf-afk: not a folder: %s" % a.dir, file=sys.stderr)
+            return 2
+        a.dir = plan
     try:
         return a.fn(a)
     except (AfkRefused, wf_run.RunError, frontier.FrontierError) as exc:

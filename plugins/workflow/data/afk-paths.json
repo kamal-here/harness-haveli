@@ -23,6 +23,10 @@
     "**/guards.json",
     "**/hooks.json",
     ".mcp.json",
-    ".gitmodules"
+    ".gitmodules",
+    ".claude/agents/**",
+    ".claude/skills/**",
+    ".claude/commands/**",
+    "CLAUDE.md"
   ]
 }

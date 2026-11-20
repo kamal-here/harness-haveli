@@ -43,6 +43,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from collections import namedtuple
@@ -54,7 +55,8 @@ if LIB not in sys.path:
 from _vendor import safefs  # noqa: E402
 
 __all__ = ["PathsError", "Result", "same_repo", "gitdir_fingerprint", "branch_sha", "default_deny", "parse_deny_lines", "load_deny_file", "doors_globs", "deny_globs",
-           "glob_match", "denied_by", "allowed", "slice_path_problem", "check", "render", "main"]
+           "glob_match", "denied_by", "allowed", "slice_path_problem", "check", "main_snapshot", "main_changes", "MAIN_LIMIT",
+           "render", "main"]
 
 DATA = os.path.join(os.path.dirname(LIB), "data", "afk-paths.json")
 DOORS = ".claude/one-way-doors"
@@ -433,6 +435,82 @@ def _sha(wt, ref):
     if p.returncode != 0:
         raise PathsError("%s was not found in %s" % (ref, wt))
     return p.stdout.decode("ascii", "replace").strip()
+
+
+# ---------------------------------------------------------------- the main checkout
+
+# An unattended agent runs next to the main checkout and the sandbox lets it write there. The edit guard sees only the edit
+# tools, so a snapshot taken at `start` and compared after every agent returns catches what the guard cannot see.
+MAIN_LIMIT = 100          # changed paths a snapshot holds; more and `start` refuses (the state files have a size limit)
+MAIN_PATH_LIMIT = 300
+MAIN_BIG = 16 * 1024 * 1024
+MAIN_SKIP = ("WORKDIR", ".claude/worktrees")     # the work folder and the agents' own checkouts change all the time
+
+
+def _skipped(path):
+    return any(path == s or path.startswith(s + "/") for s in MAIN_SKIP)
+
+
+def _file_fingerprint(full):
+    """What a file holds, in one short string: link target, content hash, or a size marker for a very large file."""
+    try:
+        st = os.lstat(full)
+    except FileNotFoundError:
+        return "missing"
+    except OSError as exc:
+        raise PathsError("cannot read %s: %s" % (full, exc))
+    if stat.S_ISLNK(st.st_mode):
+        return "link:" + os.readlink(full)
+    if stat.S_ISDIR(st.st_mode):
+        return "dir"
+    if not stat.S_ISREG(st.st_mode):
+        return "special"
+    if st.st_size > MAIN_BIG:
+        return "big:%d:%d" % (st.st_size, st.st_mtime_ns)
+    h = hashlib.sha256()
+    try:
+        with open(full, "rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+    except OSError as exc:
+        raise PathsError("cannot read %s: %s" % (full, exc))
+    return h.hexdigest()
+
+
+def main_snapshot(root, deny):
+    """{path: "<status> <fingerprint>"} of what is changed in the main checkout at `root`: tracked changes and untracked
+    files (git status), plus ignored files that the deny list names (a `.env` that .gitignore hides). WORKDIR and
+    `.claude/worktrees` are left out. Read only: git runs without locks, hooks, filters or fsmonitor. More than MAIN_LIMIT
+    paths, or a path longer than MAIN_PATH_LIMIT, is an error: the caller refuses to start."""
+    root = os.path.realpath(root)
+    _no_exec_config(root)
+    p = _git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", ".",
+             ":(exclude)WORKDIR", ":(exclude).claude/worktrees")
+    snap = {}
+    for entry in (e for e in p.stdout.split(b"\0") if e):
+        text = entry.decode("utf-8", "replace")
+        if len(text) < 4 or text[2] != " ":
+            raise PathsError("git status printed an entry I cannot read: %r" % text[:80])
+        snap[text[3:]] = text[:2]
+    for path in _names(_git(root, "ls-files", "-z", "--others", "--ignored", EXCLUDE)):
+        if not _skipped(path) and denied_by(path, deny) and path not in snap:
+            snap[path] = "!!"
+    if len(snap) > MAIN_LIMIT:
+        raise PathsError("the main checkout has %d changed paths (limit %d); commit, stash or remove them before an afk run"
+                         % (len(snap), MAIN_LIMIT))
+    out = {}
+    for path, code in snap.items():
+        if len(path) > MAIN_PATH_LIMIT:
+            raise PathsError("a changed path of the main checkout is longer than %d characters" % MAIN_PATH_LIMIT)
+        out[path] = "%s %s" % (code, _file_fingerprint(os.path.join(root, path)))
+    return out
+
+
+def main_changes(before, now):
+    """The paths whose entry differs between two snapshots, sorted."""
+    if not isinstance(before, dict) or not isinstance(now, dict):
+        raise PathsError("the snapshot of the main checkout is missing; start the slice with `wf-afk start`")
+    return sorted(k for k in set(before) | set(now) if before.get(k) != now.get(k))
 
 
 # ---------------------------------------------------------------- output
