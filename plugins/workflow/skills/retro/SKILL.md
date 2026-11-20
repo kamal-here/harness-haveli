@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Look back at a session, a pull request branch or a week of work, propose small fixes in five buckets for you to pick, and close the finished slices you approve.
+description: Look back at a session, PR or week and propose small fixes. You pick which of five buckets to keep and which finished slices to close.
 disable-model-invocation: true
 argument-hint: "session | pr <branch> | week"
 model: sonnet
