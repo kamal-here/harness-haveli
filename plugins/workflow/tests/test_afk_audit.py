@@ -189,6 +189,34 @@ class StateRootTests(unittest.TestCase):
             tmp.cleanup()
             env.close()
 
+    def test_a_plan_path_with_two_workdir_folders_is_refused(self):
+        import shutil
+        env = LoopEnv(two_slices())
+        try:
+            inner = os.path.join(env.root, "WORKDIR", "work", "WORKDIR", "inner", "WORK-PLAN")
+            shutil.copytree(env.plan, inner)
+            rc, out, err = wf_afk("loop", inner, "--session", "s1")
+            self.assertEqual(rc, 2, out + err)
+            self.assertIn("WORKDIR", err)
+            self.assertEqual(os.listdir(os.path.join(env.root, "WORKDIR", "work")).count(".sessions"), 0)
+            self.assertFalse(os.path.exists(state_path(env.root)))
+        finally:
+            env.close()
+
+    def test_a_plan_inside_a_linked_worktree_is_refused_because_the_hooks_look_in_the_main_checkout(self):
+        import shutil
+        env = LoopEnv(two_slices())
+        try:
+            plan = os.path.join(env.repo, "WORKDIR", "work", "WORK-PLAN")
+            shutil.copytree(env.plan, plan)
+            rc, out, err = wf_afk("loop", plan, "--session", "s1", "--root", env.repo)
+            self.assertEqual(rc, 2, out + err)
+            self.assertFalse(os.path.exists(os.path.join(env.repo, "WORKDIR", ".sessions")))
+            rc, out, err = wf_afk("loop", plan, "--session", "s1")
+            self.assertEqual(rc, 2, out + err)
+        finally:
+            env.close()
+
     def test_the_root_may_be_left_out_or_given_through_a_link(self):
         env = LoopEnv(two_slices())
         try:

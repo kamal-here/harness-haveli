@@ -184,7 +184,7 @@ def _session(sid):
 def _plan_project(plan):
     """The project a plan folder belongs to: the folder above the nearest WORKDIR on its path, or None."""
     parts = os.path.realpath(plan).split(os.sep)
-    if "WORKDIR" not in parts:
+    if parts.count("WORKDIR") != 1:            # none, or a nested WORKDIR: the hooks and this tool might pick different projects
         return None
     return os.sep.join(parts[:len(parts) - parts[::-1].index("WORKDIR") - 1]) or os.sep
 
@@ -194,8 +194,14 @@ def _state_root(a):
     nowhere else: a `--root` that names another folder would hide a loop from them (or start a second one they never see)."""
     root = _plan_project(a.dir)
     if root is None:
-        raise AfkError("the plan folder %s is not inside a WORKDIR folder, so the afk state and the hooks could not find each "
+        raise AfkError("the plan folder %s is not inside one WORKDIR folder, so the afk state and the hooks could not find each "
                        "other; use a plan under <project>/WORKDIR/<work>/WORK-PLAN" % a.dir)
+    # The hooks resolve the project with workdir.find_root (a linked worktree leads to its main checkout). Both ways of
+    # finding it must agree, or the state would sit where no hook looks.
+    hooks_root = os.path.realpath(workdir.find_root(a.dir))
+    if root != hooks_root:
+        raise AfkError("the plan folder %s belongs to %s by its path but the hooks would look in %s; keep the plan under the main "
+                       "checkout's WORKDIR" % (a.dir, root, hooks_root))
     if a.root and os.path.realpath(a.root) != root:
         raise AfkError("--root %s is not the project of the plan folder (%s); the afk state must sit where the hooks look" % (a.root, root))
     return root

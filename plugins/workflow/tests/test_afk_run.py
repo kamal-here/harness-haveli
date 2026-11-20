@@ -35,13 +35,6 @@ class Env(object):
         self.plan = os.path.join(self.root, "WORKDIR", "work", "WORK-PLAN")
         shutil.copytree(plan, self.plan)
 
-    def move_root(self, root):
-        """Make `root` the project: the plan moves into its WORKDIR (the state must sit with the plan)."""
-        os.makedirs(os.path.join(root, "WORKDIR", "work"), exist_ok=True)
-        plan = os.path.join(root, "WORKDIR", "work", "WORK-PLAN")
-        shutil.copytree(self.plan, plan)
-        self.root, self.plan = root, plan
-
     def close(self):
         self.plan_tmp.cleanup()
         self.tmp.cleanup()
@@ -427,7 +420,6 @@ class CheckTests(unittest.TestCase):
         try:
             git(env.repo, "worktree", "add", "-q", "-b", "fix/me/tool/a", os.path.join(os.path.dirname(env.repo), "wt"), "main")
             wt = os.path.join(os.path.dirname(env.repo), "wt")
-            env.move_root(env.repo)                                       # the repo that holds WORKDIR
             self.assertEqual(env.start("A")[0], 0)
             git(decoy, "branch", "-m", "fix/me/tool/a")
             self.assertEqual(wf_run("adopt", env.plan, "A", "--worktree", decoy)[0], 0)
@@ -444,7 +436,6 @@ class CheckTests(unittest.TestCase):
         try:
             wt = os.path.join(os.path.dirname(env.repo), "wt")
             git(env.repo, "worktree", "add", "-q", "-b", "fix/me/tool/a", wt, "main")
-            env.move_root(env.repo)
             self.assertEqual(env.start("A")[0], 0)
             self.assertEqual(wf_run("adopt", env.plan, "A", "--worktree", wt)[0], 0)
             write(wt, "src/a.py", "A = 2\n")
