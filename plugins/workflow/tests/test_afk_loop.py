@@ -402,7 +402,7 @@ class MergeCommandTests(unittest.TestCase):
             msg = write(os.path.join(os.path.dirname(env.plan), "reports"), "merge-a.txt", "feat: a\n")
             rc, out, err = wf_afk("finish", env.plan, "A", "--session", "s1", "--root", env.root, "--message", msg)
             self.assertEqual(rc, 0, out + err)
-            self.assertIn("git merge --no-ff -F %s %s" % (msg, sha), out)
+            self.assertIn("git merge --no-ff -m 'feat: a' %s" % sha, out)
             self.assertNotIn("fix/me/tool/a\n", out.split("git merge")[1])
         finally:
             env.close()

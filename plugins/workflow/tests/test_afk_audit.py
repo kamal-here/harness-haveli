@@ -296,14 +296,70 @@ class MessageFileTests(unittest.TestCase):
         finally:
             env.close()
 
-    def test_a_good_message_is_accepted_and_its_path_is_quoted(self):
+    def merge_line(self, out):
+        # the quoted message may span lines: the command runs from "merge: " to the "run: " line that follows
+        return "merge: " + out.split("merge: ", 1)[1].split("\nrun: ", 1)[0].rstrip("\n")
+
+    def test_the_message_is_printed_inside_the_command_and_survives_quotes_newlines_and_substitutions(self):
+        import shlex
+        import subprocess
         env = self.merge_ready()
         try:
-            msg = write(self.reports(env), "merge a;b.txt", "feat: add a\n\nwhy\n")
+            text = ("feat: it's \"quoted\"\n\nbody $(touch PWNED1) and `touch PWNED2` ; touch PWNED3\n"
+                    "line with \\ backslash and 'single' and ${HOME}")
+            msg = write(self.reports(env), "merge a;b.txt", text + "\n")
             rc, out, err = self.finish(env, msg)
             self.assertEqual(rc, 0, out + err)
-            self.assertIn("-F '%s' " % msg, out)
+            line = self.merge_line(out)
+            self.assertNotIn(self.reports(env), line)               # no agent-writable path is named
+            self.assertNotIn("-F", line.split())
+            words = shlex.split(line[len("merge: "):])
+            self.assertEqual(words[:4], ["git", "merge", "--no-ff", "-m"])
+            self.assertEqual(words[4], text)
+            self.assertEqual(len(words), 6)
+            # run the printed arguments through a real shell: the text is one argument, nothing in it runs
+            work = os.path.join(os.path.dirname(env.root), "shell-check")
+            os.makedirs(work)
+            p = subprocess.run(["sh", "-c", 'set -- %s; printf %%s "$2"' % line.split("--no-ff ", 1)[1]],
+                               capture_output=True, text=True, cwd=work)
+            self.assertEqual(p.stdout, text)
+            self.assertEqual(os.listdir(work), [])
             self.assertEqual(load(env.root)["mode"], "done")
+        finally:
+            env.close()
+
+    def test_changing_the_file_after_finish_changes_nothing_that_was_printed(self):
+        env = self.merge_ready()
+        try:
+            msg = write(self.reports(env), "merge-a.txt", "feat: a\n")
+            rc, out, err = self.finish(env, msg)
+            line = self.merge_line(out)
+            write(self.reports(env), "merge-a.txt", "evil\n")
+            self.assertIn("feat: a", line)
+            self.assertNotIn("evil", line)
+        finally:
+            env.close()
+
+    def test_a_hard_link_to_another_file_is_refused(self):
+        env = self.merge_ready()
+        try:
+            secret = write(os.path.dirname(env.root), "id_ed25519", "not for the history\n")
+            os.makedirs(self.reports(env), exist_ok=True)
+            os.link(secret, self.reports(env, "merge-a.txt"))
+            self.refused(env, self.reports(env, "merge-a.txt"), "hard link")
+        finally:
+            env.close()
+
+    def test_a_pipe_a_big_file_and_an_empty_file_are_refused(self):
+        env = self.merge_ready()
+        try:
+            os.makedirs(self.reports(env), exist_ok=True)
+            os.mkfifo(self.reports(env, "pipe.txt"))
+            self.refused(env, self.reports(env, "pipe.txt"), "regular")
+            write(self.reports(env), "big.txt", "x" * (16 * 1024 + 1))
+            self.refused(env, self.reports(env, "big.txt"), "over")
+            write(self.reports(env), "empty.txt", "\n")
+            self.refused(env, self.reports(env, "empty.txt"), "empty")
         finally:
             env.close()
 

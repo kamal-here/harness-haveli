@@ -46,6 +46,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import sys
 
 LIB = os.path.dirname(os.path.abspath(__file__))
@@ -438,29 +439,53 @@ def _checked_commit(rec):
     return None
 
 
+MESSAGE_LIMIT = 16 * 1024
+
+
 def _checked_message(a):
-    """The real path of the merge message file, after the checks that keep the user's own tools from reading anything else.
-    The merge command runs outside the sandbox: a link here would make the merge copy any readable file into main's
-    history. So the file must be a plain file inside <work>/reports, small, text and free of secrets. None without --message."""
+    """The merge message, read once from --message after the checks that keep it from carrying anything else, or None without
+    --message. The merge command runs outside the sandbox and the file sits where the agent can write, so the text is printed
+    inside the command (quoted) and no later swap of the file can change what runs. The file must be a plain file of
+    <work>/reports: no link, no hard link (a second name for a key file), no pipe, owned by you, small, text, no secret."""
     if not getattr(a, "message", None):
         return None
     reports = os.path.join(os.path.realpath(os.path.dirname(a.dir)), "reports")
     path = os.path.abspath(a.message)
+    real = os.path.realpath(path)
+    if os.path.islink(path):
+        raise AfkRefused("the message file %s is a link; it must be a plain file in %s" % (a.message, reports))
+    if not real.startswith(reports + os.sep):
+        raise AfkRefused("the message file %s is not inside %s (the work folder's reports)" % (a.message, reports))
     try:
-        if os.path.islink(path):
-            raise AfkRefused("the message file %s is a link; it must be a plain file in %s" % (a.message, reports))
-        if not os.path.realpath(path).startswith(reports + os.sep):
-            raise AfkRefused("the message file %s is not inside %s (the work folder's reports)" % (a.message, reports))
-        text = safefs.read_text(reports, os.path.realpath(path), limit=64 * 1024)
+        fd = os.open(real, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))
     except FileNotFoundError:
         raise AfkRefused("the message file %s does not exist; write it with vc-prbody --out first" % a.message)
-    except (OSError, safefs.SafeFsError) as exc:
-        raise AfkRefused("the message file %s cannot be used as a message: %s" % (a.message, exc))
-    if "\0" in text:
-        raise AfkRefused("the message file %s is not text" % a.message)
+    except OSError as exc:
+        raise AfkRefused("the message file %s cannot be opened: %s" % (a.message, exc))
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise AfkRefused("the message file %s is not a regular file" % a.message)
+        if st.st_nlink != 1:
+            raise AfkRefused("the message file %s has %d names (a hard link); it must be a plain file of its own" % (a.message, st.st_nlink))
+        if hasattr(os, "geteuid") and st.st_uid != os.geteuid():
+            raise AfkRefused("the message file %s is not owned by you" % a.message)
+        if st.st_size > MESSAGE_LIMIT:
+            raise AfkRefused("the message file %s is over %d bytes" % (a.message, MESSAGE_LIMIT))
+        raw = os.read(fd, MESSAGE_LIMIT + 1)
+        now = os.stat(real)
+        if (now.st_ino, now.st_dev) != (st.st_ino, st.st_dev) or os.path.realpath(path) != real:
+            raise AfkRefused("the message file %s changed while it was read" % a.message)
+    finally:
+        os.close(fd)
+    if len(raw) > MESSAGE_LIMIT or b"\0" in raw:
+        raise AfkRefused("the message file %s is too long or not text" % a.message)
+    text = raw.decode("utf-8", "replace").strip("\n")
+    if not text.strip():
+        raise AfkRefused("the message file %s is empty" % a.message)
     if any(f.confidence == "high" for f in secretscan.scan_text(text)):
         raise AfkRefused("the message file %s holds what looks like a secret; remove it" % a.message)
-    return os.path.realpath(path)
+    return text
 
 
 def _merge_lines(a, s, rec, message=None):
@@ -469,8 +494,8 @@ def _merge_lines(a, s, rec, message=None):
     sha = _checked_commit(rec)
     if sha is None:
         return ["wf-afk: no passing path check is recorded for %s; do not merge it" % s.id]
-    msg = shlex.quote(message) if message else "<message file>"
-    lines = ["checked commit: %s" % sha, "merge: git merge --no-ff -F %s %s" % (msg, sha)]
+    msg = shlex.quote(message) if message else "'<merge message>'"
+    lines = ["checked commit: %s" % sha, "merge: git merge --no-ff -m %s %s" % (msg, sha)]
     try:
         tip = wf_paths.branch_sha(_repo_with_git(a.dir, a.root), rec.get("branch"))
     except (wf_paths.PathsError, AfkError, OSError):
