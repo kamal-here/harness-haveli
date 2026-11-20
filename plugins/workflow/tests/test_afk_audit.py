@@ -341,6 +341,66 @@ class MessageFileTests(unittest.TestCase):
         finally:
             env.close()
 
+    def test_control_and_format_characters_are_refused(self):
+        env = self.merge_ready()
+        try:
+            os.makedirs(self.reports(env), exist_ok=True)
+            bad = {"cr": "feat: a\rrm -rf nothing", "esc": "feat: \x1b[2Khidden", "del": "feat: a\x7f", "c1": "feat: a\x85b",
+                   "bidi": "feat: a \u202e gnirts", "zwsp": "feat: a\u200bb", "ls": "feat: a\u2028b", "bell": "feat: \x07"}
+            for name, text in bad.items():
+                write(self.reports(env), name + ".txt", text + "\n")
+                self.refused(env, self.reports(env, name + ".txt"), "control")
+        finally:
+            env.close()
+
+    def test_tabs_newlines_and_ordinary_unicode_are_fine(self):
+        env = self.merge_ready()
+        try:
+            msg = write(self.reports(env), "merge-a.txt", "feat: caf\u00e9 \u2713\n\n\tindented body\n")
+            rc, out, err = self.finish(env, msg)
+            self.assertEqual(rc, 0, out + err)
+            self.assertIn("caf\u00e9", out)
+        finally:
+            env.close()
+
+    def test_a_path_with_a_link_in_the_middle_is_never_opened_even_when_it_stays_inside_reports(self):
+        env = self.merge_ready()
+        try:
+            real_dir = os.path.join(self.reports(env), "real")
+            write(real_dir, "merge-a.txt", "feat: a\n")
+            os.symlink(real_dir, self.reports(env, "linked"))
+            self.refused(env, self.reports(env, "linked/merge-a.txt"), "link")
+        finally:
+            env.close()
+
+    def test_a_file_swapped_for_a_link_while_it_is_opened_is_not_read(self):
+        from unittest import mock
+        import wf_afk as W
+        env = self.merge_ready()
+        try:
+            secret = write(os.path.dirname(env.root), "id_ed25519", "ghp_" + "a1B2" * 9 + "\n")
+            msg = write(os.path.join(self.reports(env), "sub"), "merge-a.txt", "feat: a\n")
+            real_open = os.open
+            swapped = []
+
+            def swap_then_open(path, flags, *args, **kw):
+                if path == "merge-a.txt" and not swapped:         # the walk reaches the file: now the agent swaps it
+                    swapped.append(1)
+                    os.remove(msg)
+                    os.symlink(secret, msg)
+                return real_open(path, flags, *args, **kw)
+
+            class A(object):
+                dir = env.plan
+                message = msg
+            with mock.patch.object(W.os, "open", side_effect=swap_then_open):
+                with self.assertRaises(W.AfkRefused) as ctx:
+                    W._checked_message(A())
+            self.assertNotIn("ghp_", str(ctx.exception))
+            self.assertTrue(swapped)
+        finally:
+            env.close()
+
     def test_a_hard_link_to_another_file_is_refused(self):
         env = self.merge_ready()
         try:
