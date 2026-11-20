@@ -1,0 +1,37 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "--strict",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/afk_guard.py"
+            ],
+            "timeout": 5,
+            "onFailure": "block"
+          }
+        ],
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/afk_stop.py"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
