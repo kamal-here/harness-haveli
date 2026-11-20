@@ -181,8 +181,24 @@ def _session(sid):
     return wf_loop._session(sid)
 
 
+def _plan_project(plan):
+    """The project a plan folder belongs to: the folder above the nearest WORKDIR on its path, or None."""
+    parts = os.path.realpath(plan).split(os.sep)
+    if "WORKDIR" not in parts:
+        return None
+    return os.sep.join(parts[:len(parts) - parts[::-1].index("WORKDIR") - 1]) or os.sep
+
+
 def _state_root(a):
-    return os.path.abspath(a.root) if a.root else workdir.find_root(a.dir)
+    """Where the afk state lives. The hooks look in the project that holds the work folder, so the state goes there and
+    nowhere else: a `--root` that names another folder would hide a loop from them (or start a second one they never see)."""
+    root = _plan_project(a.dir)
+    if root is None:
+        raise AfkError("the plan folder %s is not inside a WORKDIR folder, so the afk state and the hooks could not find each "
+                       "other; use a plan under <project>/WORKDIR/<work>/WORK-PLAN" % a.dir)
+    if a.root and os.path.realpath(a.root) != root:
+        raise AfkError("--root %s is not the project of the plan folder (%s); the afk state must sit where the hooks look" % (a.root, root))
+    return root
 
 
 # ---------------------------------------------------------------- start

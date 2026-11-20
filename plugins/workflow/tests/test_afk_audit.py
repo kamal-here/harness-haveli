@@ -145,5 +145,63 @@ class RunningSliceKeepsTheGuardTests(unittest.TestCase):
             env.close()
 
 
+class StateRootTests(unittest.TestCase):
+    """The loop state must sit where the hooks look for it: the project that holds the plan's WORKDIR, whatever --root says."""
+
+    def test_a_loop_cannot_be_started_under_another_root(self):
+        env = LoopEnv(two_slices())
+        try:
+            decoy = os.path.join(os.path.dirname(env.root), "decoy")
+            os.makedirs(os.path.join(decoy, "WORKDIR"))
+            rc, out, err = wf_afk("loop", env.plan, "--session", "s1", "--root", decoy)
+            self.assertEqual(rc, 2, out + err)
+            self.assertIn("--root", err)
+            self.assertFalse(os.path.exists(os.path.join(decoy, "WORKDIR", ".sessions")))
+            self.assertFalse(os.path.exists(state_path(env.root)))
+        finally:
+            env.close()
+
+    def test_a_second_loop_cannot_hide_behind_another_root(self):
+        env = LoopEnv(two_slices())
+        try:
+            self.assertEqual(env.loop()[0], 0)
+            decoy = os.path.join(os.path.dirname(env.root), "decoy")
+            os.makedirs(os.path.join(decoy, "WORKDIR"))
+            rc, out, err = wf_afk("loop", env.plan, "--session", "s2", "--root", decoy)
+            self.assertEqual(rc, 2, out + err)
+            rc, out, err = wf_afk("start", env.plan, "A", "--session", "s2", "--root", decoy)
+            self.assertEqual(rc, 2, out + err)
+            self.assertEqual(env.status("A"), "ready")
+            self.assertFalse(os.path.exists(os.path.join(decoy, "WORKDIR", ".sessions")))
+        finally:
+            env.close()
+
+    def test_a_plan_outside_any_workdir_cannot_hold_state(self):
+        from _afk_helpers import make_work
+        env = LoopEnv(two_slices())
+        tmp, plan = make_work([("A", sl("A", kind="bug", paths=["src/**"]))])
+        try:
+            rc, out, err = wf_afk("loop", plan, "--session", "s1", "--root", env.root)
+            self.assertEqual(rc, 2, out + err)
+            self.assertIn("WORKDIR", err)
+            self.assertFalse(os.path.exists(state_path(env.root)))
+        finally:
+            tmp.cleanup()
+            env.close()
+
+    def test_the_root_may_be_left_out_or_given_through_a_link(self):
+        env = LoopEnv(two_slices())
+        try:
+            rc, out, err = wf_afk("loop", env.plan, "--session", "s1")
+            self.assertEqual(rc, 0, out + err)
+            self.assertEqual(wf_afk("stop", "--root", env.root)[0], 0)
+            link = os.path.join(os.path.dirname(env.root), "rootlink")
+            os.symlink(env.root, link)
+            rc, out, err = wf_afk("loop", env.plan, "--session", "s1", "--root", link)
+            self.assertEqual(rc, 0, out + err)
+        finally:
+            env.close()
+
+
 if __name__ == "__main__":
     unittest.main()
