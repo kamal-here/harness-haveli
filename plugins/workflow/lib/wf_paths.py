@@ -368,13 +368,15 @@ def _fold(path):
     return unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
 
 
-def _resolve_link(path, target, targets, near=lambda p: False):
+def _resolve_link(path, target, targets, near=lambda p: False, is_dir=lambda p: True):
     """Where the symlink at `path` (target text `target`) ends, as a path inside the repository, following committed links on
     the way and `..` after them the way the OS does; None when it leaves the repository, is absolute, or loops. `targets` is a
     function path -> link target text for a committed symlink, else None. A target with a NUL is refused: git writes the link
     with symlink(2), which ends the text at the NUL, so the OS follows another path than the whole text names. `near(p)` is
     True when `p` is no committed link but names one on a file system that ignores case or Unicode form: there the OS
-    follows that link, elsewhere it does not, so the end is unknown and the link is refused."""
+    follows that link, elsewhere it does not, so the end is unknown and the link is refused. `..` must follow a folder of the
+    checked tree (`is_dir`): after a name that is missing or a file the OS result depends on the tree that is merged, not on
+    this one (main may add a link there), so that is refused too."""
     if not target or "\0" in target or target.startswith("/") or re.match(r"^[A-Za-z]:", target) or "\\" in target:
         return None
     cur = path.split("/")[:-1]
@@ -385,7 +387,7 @@ def _resolve_link(path, target, targets, near=lambda p: False):
         if part in ("", "."):
             continue
         if part == "..":
-            if not cur:
+            if not cur or not is_dir("/".join(cur)):
                 return None
             cur.pop()
             continue
@@ -412,6 +414,8 @@ def _committed_link_problems(wt, head, paths, allow, deny):
     cache = {}
     folded = {_fold(p) for p, (mode, _) in tree.items() if mode == "120000"}
 
+    dirs = {p.rsplit("/", k)[0] for p in tree for k in range(1, p.count("/") + 1)}
+
     def near(p):
         return _fold(p) in folded
 
@@ -433,7 +437,7 @@ def _committed_link_problems(wt, head, paths, allow, deny):
             found.append((path, "a submodule entry (mode 160000) in the checked commit"))
         elif mode == "120000":
             target = targets(path)
-            end = _resolve_link(path, target, targets, near)
+            end = _resolve_link(path, target, targets, near, dirs.__contains__)
             if end is None:
                 found.append((path, "a committed symlink to %s, which leaves the repository, is absolute or loops" % show(target[:80])))
             elif not end or denied_by(end, deny) or not allowed(end, allow):

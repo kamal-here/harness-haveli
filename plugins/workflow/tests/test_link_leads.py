@@ -65,5 +65,31 @@ class CaseFoldedLinkLookupTests(unittest.TestCase):
             self.assertIn("src/l", out)
 
 
+class DotDotAfterMissingFolderTests(unittest.TestCase):
+    def test_dotdot_after_a_component_that_is_no_folder_of_the_commit_is_a_finding(self):
+        # src/x is not in the checked tree. Read lexically, x/../a.py is src/a.py; what the OS does depends on what src/x is
+        # in the tree that is merged (a link added on main later), so the check cannot know where it ends.
+        tmp, repo = scratch_repo()
+        with tmp:
+            add_link(repo, "src/l", b"x/../a.py")
+            add_link(repo, "src/m", b"a.py/../b.py")              # a file is no folder either
+            rc, out, err = check(repo, "src/**")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("src/l", out)
+            self.assertIn("src/m", out)
+
+    def test_dotdot_after_real_folders_passes_and_after_a_link_to_a_file_is_a_finding(self):
+        tmp, repo = scratch_repo({"src/deep/c.py": "C = 1\n"})
+        with tmp:
+            add_link(repo, "src/deep/up", b"../a.py")
+            add_link(repo, "src/down", b"deep/../b.py")
+            add_link(repo, "src/via", b"down/../a.py")              # down is a link to a file: the OS fails, so a finding
+            rc, out, err = check(repo, "src/**")
+            self.assertEqual(rc, 1, out + err)
+            self.assertNotIn("src/deep/up", out)
+            self.assertNotIn("src/down", out)
+            self.assertIn("src/via", out)
+
+
 if __name__ == "__main__":
     unittest.main()
