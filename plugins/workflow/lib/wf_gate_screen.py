@@ -425,7 +425,8 @@ class _Lexer(object):
             return
         text = "".join(self.buf)
         uq = "".join(self.uq)
-        glob = bool(re.search(r"[*?]|\[[^\[\]]+\]", uq)) or bool(_BRACE.search(uq)) or uq.startswith("~")
+        # A bracket expression may start with `]` (also after `!` or `^`) and may hold `[`: `[]x]`, `[!]x]`, `[[]` all expand.
+        glob = bool(re.search(r"[*?]|\[[!^]?\]?[^\]]*\]", uq)) or bool(_BRACE.search(uq)) or uq.startswith("~")
         meta = bool(re.search(r"[\[*?{]", uq)) or uq.startswith("~")
         self.toks.append(("w", _Word(text, self.dyn, glob, meta)))
         self.buf, self.uq, self.has, self.dyn = [], [], False, False

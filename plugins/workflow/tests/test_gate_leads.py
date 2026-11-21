@@ -109,6 +109,42 @@ FLAGS_ONLY_ALLOWED = [
 ]
 
 
+# Bracket forms the shell expands (a `]` first, after `!` or `^`, or `[[]`): every place that refuses an unsure word must see
+# them. Judged by the deny screen alone (no allow-list), where rm, redirects, find and `-m` decide on the word itself.
+BRACKET_REFUSED_DENY_ONLY = [
+    "rm []x]",
+    "rm -rf x[]y]",
+    "echo hi > []x]",
+    "echo hi > [^]x]",
+    "find []x] -delete",
+    "python3 -m []x]",
+    "python3 -m [[]",
+]
+BRACKET_REFUSED = [
+    "python3 [[].py",
+    "python3 []x].py",
+]
+
+
+class BracketGlobTests(unittest.TestCase):
+    def test_bracket_forms_are_unsure_words(self):
+        deny_only = s.load_rules(path=s.DEFAULT_RULES)
+        for c in BRACKET_REFUSED_DENY_ONLY:
+            with self.subTest(c=c):
+                self.assertFalse(s.screen(c, deny_only).ok, "expected a refusal for %r" % c)
+        full = s.load_rules()
+        for c in BRACKET_REFUSED:
+            with self.subTest(c=c):
+                self.assertFalse(s.screen(c, full).ok, "expected a refusal for %r" % c)
+
+    def test_plain_words_and_lone_brackets_still_pass(self):
+        full = s.load_rules()
+        for c in ("pytest tests/*.py", "test -f README.md", "[ -f README.md ]", "cat README.md", "ls docs"):
+            with self.subTest(c=c):
+                v = s.screen(c, full)
+                self.assertTrue(v.ok, "%r was refused: %s" % (c, v.reason))
+
+
 class GateLeadTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
