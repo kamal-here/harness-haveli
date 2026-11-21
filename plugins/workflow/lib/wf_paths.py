@@ -365,8 +365,9 @@ def _tree_modes(wt, head):
 def _resolve_link(path, target, targets):
     """Where the symlink at `path` (target text `target`) ends, as a path inside the repository, following committed links on
     the way and `..` after them the way the OS does; None when it leaves the repository, is absolute, or loops. `targets` is a
-    function path -> link target text for a committed symlink, else None."""
-    if not target or target.startswith("/") or re.match(r"^[A-Za-z]:", target) or "\\" in target:
+    function path -> link target text for a committed symlink, else None. A target with a NUL is refused: git writes the link
+    with symlink(2), which ends the text at the NUL, so the OS follows another path than the whole text names."""
+    if not target or "\0" in target or target.startswith("/") or re.match(r"^[A-Za-z]:", target) or "\\" in target:
         return None
     cur = path.split("/")[:-1]
     todo = target.split("/")
@@ -384,7 +385,8 @@ def _resolve_link(path, target, targets):
         text = targets("/".join(cur))
         if text is not None:
             hops += 1
-            if hops > MAX_LINK_HOPS or not text or text.startswith("/") or re.match(r"^[A-Za-z]:", text) or "\\" in text:
+            if hops > MAX_LINK_HOPS or not text or "\0" in text or text.startswith("/") or re.match(r"^[A-Za-z]:", text) \
+                    or "\\" in text:
                 return None
             cur.pop()
             todo = text.split("/") + todo
