@@ -91,5 +91,47 @@ class DotDotAfterMissingFolderTests(unittest.TestCase):
             self.assertIn("src/via", out)
 
 
+class FoldedTwinEntryTests(unittest.TestCase):
+    """Leads 9 and 10: names that a case-insensitive, HFS+ or Windows file system takes for another entry."""
+
+    def base_link(self, repo, *links):
+        git(repo, "checkout", "-q", "main")
+        for path, target in links:
+            add_link(repo, path, target)
+        git(repo, "checkout", "-q", "feat/x")
+        git(repo, "merge", "-q", "--ff-only", "main")
+
+    def test_an_exact_link_with_a_twin_in_another_case_is_a_finding(self):
+        # base: src/v -> sub (inside the list) and its twin src/V -> ../.github. On macOS only one of them is on disk, and
+        # src/l -> v/ci.yml may go through either; following the exact one alone says src/sub/ci.yml.
+        tmp, repo = scratch_repo({"src/sub/ci.yml": "x\n"})
+        with tmp:
+            self.base_link(repo, ("src/v", b"sub"), ("src/V", b"../.github"))
+            add_link(repo, "src/l", b"v/ci.yml")
+            rc, out, err = check(repo, "src/**")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("src/l", out)
+
+    def test_names_a_file_system_strips_or_shortens_are_findings(self):
+        # Windows drops a trailing dot or space and knows 8.3 short names; HFS+ ignores zero-width and bidi marks.
+        for target in (b"vendor./ci.yml", b"vendor /ci.yml", "ven\u200cdor/ci.yml".encode("utf-8"), b"VENDOR~1/ci.yml"):
+            with self.subTest(target=target):
+                tmp, repo = scratch_repo()
+                with tmp:
+                    self.base_link(repo, ("src/vendor", b"../.github"))
+                    add_link(repo, "src/l", target)
+                    rc, out, err = check(repo, "src/**")
+                    self.assertEqual(rc, 1, out + err)
+                    self.assertIn("src/l", out)
+
+    def test_ordinary_names_still_pass(self):
+        tmp, repo = scratch_repo({"src/sub/c.py": "C = 1\n"})
+        with tmp:
+            add_link(repo, "src/l", b"sub/c.py")
+            add_link(repo, "src/m", b"./a.py")
+            rc, out, err = check(repo, "src/**")
+            self.assertEqual(rc, 0, out + err)
+
+
 if __name__ == "__main__":
     unittest.main()

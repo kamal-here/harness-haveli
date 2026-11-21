@@ -368,18 +368,28 @@ def _fold(path):
     return unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
 
 
+def _odd_name(part):
+    """A link-target name that some file system reads as another name: Windows drops a trailing dot or space and maps 8.3
+    short names (`VENDOR~1`); HFS+ ignores zero-width and bidi marks (format characters)."""
+    return part.endswith((".", " ")) or re.search(r"~[0-9]", part) is not None or \
+        any(unicodedata.category(ch) == "Cf" for ch in part)
+
+
 def _resolve_link(path, target, targets, near=lambda p: False, is_dir=lambda p: True):
     """Where the symlink at `path` (target text `target`) ends, as a path inside the repository, following committed links on
     the way and `..` after them the way the OS does; None when it leaves the repository, is absolute, or loops. `targets` is a
     function path -> link target text for a committed symlink, else None. A target with a NUL is refused: git writes the link
     with symlink(2), which ends the text at the NUL, so the OS follows another path than the whole text names. `near(p)` is
-    True when `p` is no committed link but names one on a file system that ignores case or Unicode form: there the OS
-    follows that link, elsewhere it does not, so the end is unknown and the link is refused. `..` must follow a folder of the
+    True when an entry of the tree other than `p` has the same name on a file system that ignores case or Unicode form:
+    there the OS may take that entry, elsewhere it does not, so the end is unknown and the link is refused; so is a name
+    `_odd_name` flags. `..` must follow a folder of the
     checked tree (`is_dir`): after a name that is missing or a file the OS result depends on the tree that is merged, not on
     this one (main may add a link there), so that is refused too."""
     if not target or "\0" in target or target.startswith("/") or re.match(r"^[A-Za-z]:", target) or "\\" in target:
         return None
     cur = path.split("/")[:-1]
+    if any(near("/".join(cur[:k])) for k in range(1, len(cur) + 1)):
+        return None
     todo = target.split("/")
     hops = 0
     while todo:
@@ -391,10 +401,12 @@ def _resolve_link(path, target, targets, near=lambda p: False, is_dir=lambda p: 
                 return None
             cur.pop()
             continue
-        cur.append(part)
-        text = targets("/".join(cur))
-        if text is None and near("/".join(cur)):
+        if _odd_name(part):
             return None
+        cur.append(part)
+        if near("/".join(cur)):
+            return None
+        text = targets("/".join(cur))
         if text is not None:
             hops += 1
             if hops > MAX_LINK_HOPS or not text or "\0" in text or text.startswith("/") or re.match(r"^[A-Za-z]:", text) \
@@ -412,12 +424,14 @@ def _committed_link_problems(wt, head, paths, allow, deny):
     or inside the deny list is a finding."""
     tree = _tree_modes(wt, head)
     cache = {}
-    folded = {_fold(p) for p, (mode, _) in tree.items() if mode == "120000"}
-
     dirs = {p.rsplit("/", k)[0] for p in tree for k in range(1, p.count("/") + 1)}
+    twins = {}
+    for p in list(tree) + list(dirs):
+        twins.setdefault(_fold(p), set()).add(p)
 
     def near(p):
-        return _fold(p) in folded
+        same = twins.get(_fold(p))
+        return bool(same) and same != {p}
 
     def targets(p):
         entry = tree.get(p)
