@@ -1332,6 +1332,8 @@ class _Screener(object):
             t = args[k].text
             if t == "--":
                 return
+            if _option_like(args[k]):          # `$X`, `$(...)` or `*` may become any option, -p or --junitxml included
+                self.no("%s %s may expand to an option the screen cannot see; write the words out" % (name, t[:40]))
             if t.startswith("-") and len(t) > 1:
                 if t in plain:
                     pass

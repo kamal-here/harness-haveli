@@ -1,5 +1,5 @@
-"""Held leads of the final W8 review (2026-11-21) on the gate screen: sed commands and options. Each refused case was
-accepted before its fix; the allowed cases are ordinary checks."""
+"""Held leads of the final W8 review (2026-11-21) on the gate screen: sed commands and options, and dynamic words where only
+listed options may stand. Each refused case was accepted before its fix; the allowed cases are ordinary checks."""
 import unittest
 
 from _helpers import LIB  # noqa: F401  (puts lib/ on sys.path)
@@ -65,6 +65,24 @@ SED_ALLOWED = [
     "sed -n 1p docs/*.md",
 ]
 
+FLAGS_ONLY_REFUSED = [
+    'export X=--junitxml=/tmp/o.xml; pytest $X',
+    'pytest "$X"',
+    'pytest $(echo --junitxml=/tmp/o)',
+    'pytest `echo -p` evil',
+    'python3 -m pytest $X',
+    'pytest *',
+    "awk '{print}' $F",
+]
+
+FLAGS_ONLY_ALLOWED = [
+    "pytest -q tests/test_a.py",
+    "pytest tests/*.py",
+    "pytest -k 'not slow' -q",
+    "awk '{print $1}' README.md",
+]
+
+
 class GateLeadTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -77,6 +95,17 @@ class GateLeadTests(unittest.TestCase):
 
     def test_sed_allowed(self):
         for c in SED_ALLOWED:
+            with self.subTest(c=c):
+                v = s.screen(c, self.rules)
+                self.assertTrue(v.ok, "%r was refused: %s" % (c, v.reason))
+
+    def test_flags_only_dynamic_words_refused(self):
+        for c in FLAGS_ONLY_REFUSED:
+            with self.subTest(c=c):
+                self.assertFalse(s.screen(c, self.rules).ok, "expected a refusal for %r" % c)
+
+    def test_flags_only_plain_words_allowed(self):
+        for c in FLAGS_ONLY_ALLOWED:
             with self.subTest(c=c):
                 v = s.screen(c, self.rules)
                 self.assertTrue(v.ok, "%r was refused: %s" % (c, v.reason))
