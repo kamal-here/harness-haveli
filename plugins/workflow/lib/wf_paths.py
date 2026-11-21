@@ -47,6 +47,7 @@ import re
 import stat
 import subprocess
 import sys
+import unicodedata
 from collections import namedtuple
 
 LIB = os.path.dirname(os.path.abspath(__file__))
@@ -362,11 +363,18 @@ def _tree_modes(wt, head):
     return out
 
 
-def _resolve_link(path, target, targets):
+def _fold(path):
+    """The name a case- and normalisation-insensitive file system (macOS, Windows) looks up for `path`."""
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
+
+
+def _resolve_link(path, target, targets, near=lambda p: False):
     """Where the symlink at `path` (target text `target`) ends, as a path inside the repository, following committed links on
     the way and `..` after them the way the OS does; None when it leaves the repository, is absolute, or loops. `targets` is a
     function path -> link target text for a committed symlink, else None. A target with a NUL is refused: git writes the link
-    with symlink(2), which ends the text at the NUL, so the OS follows another path than the whole text names."""
+    with symlink(2), which ends the text at the NUL, so the OS follows another path than the whole text names. `near(p)` is
+    True when `p` is no committed link but names one on a file system that ignores case or Unicode form: there the OS
+    follows that link, elsewhere it does not, so the end is unknown and the link is refused."""
     if not target or "\0" in target or target.startswith("/") or re.match(r"^[A-Za-z]:", target) or "\\" in target:
         return None
     cur = path.split("/")[:-1]
@@ -383,6 +391,8 @@ def _resolve_link(path, target, targets):
             continue
         cur.append(part)
         text = targets("/".join(cur))
+        if text is None and near("/".join(cur)):
+            return None
         if text is not None:
             hops += 1
             if hops > MAX_LINK_HOPS or not text or "\0" in text or text.startswith("/") or re.match(r"^[A-Za-z]:", text) \
@@ -400,6 +410,10 @@ def _committed_link_problems(wt, head, paths, allow, deny):
     or inside the deny list is a finding."""
     tree = _tree_modes(wt, head)
     cache = {}
+    folded = {_fold(p) for p, (mode, _) in tree.items() if mode == "120000"}
+
+    def near(p):
+        return _fold(p) in folded
 
     def targets(p):
         entry = tree.get(p)
@@ -419,7 +433,7 @@ def _committed_link_problems(wt, head, paths, allow, deny):
             found.append((path, "a submodule entry (mode 160000) in the checked commit"))
         elif mode == "120000":
             target = targets(path)
-            end = _resolve_link(path, target, targets)
+            end = _resolve_link(path, target, targets, near)
             if end is None:
                 found.append((path, "a committed symlink to %s, which leaves the repository, is absolute or loops" % show(target[:80])))
             elif not end or denied_by(end, deny) or not allowed(end, allow):

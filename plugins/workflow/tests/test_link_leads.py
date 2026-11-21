@@ -34,5 +34,36 @@ class NulInLinkTargetTests(unittest.TestCase):
             self.assertIn("src/nul", out)
 
 
+class CaseFoldedLinkLookupTests(unittest.TestCase):
+    def test_a_component_that_names_a_committed_link_in_another_case_is_a_finding(self):
+        # base: src/vendor -> ../.github. The branch adds src/l -> VENDOR/ci.yml. On a case-insensitive file system (macOS,
+        # Windows) the OS goes through src/vendor and lands on .github/ci.yml; an exact lookup sees src/VENDOR/ci.yml.
+        tmp, repo = scratch_repo()
+        with tmp:
+            git(repo, "checkout", "-q", "main")
+            os.symlink("../.github", os.path.join(repo, "src", "vendor"))
+            commit(repo, "base link")
+            git(repo, "checkout", "-q", "feat/x")
+            git(repo, "merge", "-q", "--ff-only", "main")
+            add_link(repo, "src/l", b"VENDOR/ci.yml")               # committed only: the on-disk test cannot see it
+            rc, out, err = check(repo, "src/**")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("src/l", out)
+
+    def test_a_component_in_another_unicode_form_is_a_finding(self):
+        # macOS file systems also ignore the Unicode form: e + U+0301 names the same entry as U+00E9.
+        tmp, repo = scratch_repo()
+        with tmp:
+            git(repo, "checkout", "-q", "main")
+            os.symlink("../.github", os.path.join(repo, "src", "café"))
+            commit(repo, "base link")
+            git(repo, "checkout", "-q", "feat/x")
+            git(repo, "merge", "-q", "--ff-only", "main")
+            add_link(repo, "src/l", "café/ci.yml".encode("utf-8"))
+            rc, out, err = check(repo, "src/**")
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn("src/l", out)
+
+
 if __name__ == "__main__":
     unittest.main()
