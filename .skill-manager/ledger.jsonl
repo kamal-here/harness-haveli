@@ -1,0 +1,7 @@
+{"ts": "2026-11-21T15:27:45Z", "action": "release", "target": "grill", "why": "workflow 0.1.0: asks one multiple-choice question at a time and writes a plan brief", "plugin": "workflow"}
+{"ts": "2026-11-21T15:27:46Z", "action": "release", "target": "glossary", "why": "workflow 0.1.0: builds and keeps GLOSSARY.md with confirmation per term", "plugin": "workflow"}
+{"ts": "2026-11-21T15:27:47Z", "action": "release", "target": "to-work-plan", "why": "workflow 0.1.0: turns a grill file or idea into plan.md and slice files", "plugin": "workflow"}
+{"ts": "2026-11-21T15:27:48Z", "action": "release", "target": "run", "why": "workflow 0.1.0: dispatches ready slices through gate and fresh review", "plugin": "workflow"}
+{"ts": "2026-11-21T15:27:50Z", "action": "release", "target": "afk", "why": "workflow 0.1.0: unattended once and loop with path guard and merge-ready marking", "plugin": "workflow"}
+{"ts": "2026-11-21T15:27:51Z", "action": "release", "target": "qa", "why": "workflow 0.1.0: walks a merged slice and files findings as slices", "plugin": "workflow"}
+{"ts": "2026-11-21T15:27:53Z", "action": "release", "target": "retro", "why": "workflow 0.1.0: looks back and proposes small fixes in five buckets", "plugin": "workflow"}
