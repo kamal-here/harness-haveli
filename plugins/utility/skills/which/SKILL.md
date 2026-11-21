@@ -43,6 +43,7 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/workflow:afk`: Build slices unattended and mark them merge-ready
 - `/workflow:glossary`: Build and keep a project glossary (GLOSSARY.md at the repo root) from...
 - `/workflow:grill`: Ask you one multiple-choice question at a time about an idea
+- `/workflow:qa`: Walk through a merged slice with you
 - `/workflow:retro`: Look back at a session, PR or week and propose small fixes
 - `/workflow:run`: Dispatch ready slices, gate and review them, print merge commands
 - `/workflow:to-work-plan`: Turn a grill file or an idea into a plan.md and a...

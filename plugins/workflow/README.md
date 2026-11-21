@@ -84,7 +84,23 @@ Try it: run `/workflow:glossary scan`, pick 2 terms, confirm the table. Then `sh
 Try it: in a session with this plugin loaded (`claude --plugin-dir plugins/workflow`), run `/utility:work new demo`, then `/workflow:grill "a tool that prints today's date" --max 5`. Answer five questions and stop. Then check that one `grill-*.md` exists in the WORK-PLAN folder, that `brief-lint --kind plan` on it reports 0 errors, and that `util-state search grill` lists 5 or more user-sourced decisions.
 
 ## qa
-Placeholder: `/workflow:qa` (not built yet).
+`/workflow:qa <slice-id>` walks you through a merged slice by hand and files each finding as a new slice in the plan folder. It runs on Sonnet with medium effort and only when you type it. It reads the slice's OBJECTIVE and DONE-WHEN, asks one question per check (works, bug, taste, skip), drafts each finding as a short brief and writes it only after you confirm.
+
+- A mechanical bug becomes an `AFK` slice (kind `bug`); a taste call or a design choice becomes a `HITL` slice (kind `polish`). Bugs come first.
+- The skill never edits an existing slice. New slices have `status: ready`, so the next `/workflow:run` or `/workflow:afk once` can take them.
+- It finishes with `wf-plan lint` and the board.
+
+```sh
+sh plugins/workflow/bin/wf-qa new DIR --title "fix x" --kind bug --type AFK
+sh plugins/workflow/bin/wf-qa new DIR --title "calmer help text" --kind polish --type HITL --blocked-by G2 --paths "src/cli/**"
+```
+
+- `new` takes the id from `wf-dag next-id` and writes `slices/NN-slug.md`. `--objective`, `--context` and `--done-when` fill the brief (the last two can repeat); without them it writes generic lines. Then it checks the plan (`brief-lint --kind slice`, ids, cycles) and rebuilds `dag.json` and the board block of `plan.md`. If the check fails, the new file is removed again.
+- `new` holds a lock on `.wf-qa.lock` in the plan folder while it picks the id and writes, so two at once get two ids and two files.
+- The file is written once, atomically: a temp file whose name starts with a dot is renamed into place, so a running afk loop never reads half a slice.
+- Exit codes: 0 ok, 1 the new slice does not pass the plan check, 2 usage error (kind not `bug` or `polish`, type not `AFK` or `HITL`, unknown `--blocked-by` id, a title or path with characters that break the frontmatter, no `slices/` folder).
+
+Try it: copy a plan folder, run `wf-qa new <copy> --title "fix x" --kind bug --type AFK`, then `wf-dag check <copy>` (exit 0) and `wf-dag board <copy>` (the new slice is `ready`).
 
 ## retro
 `/workflow:retro session|pr <branch>|week` looks back at what happened and writes `WORKDIR/<work>/reports/retro-<YYYYMMDD-HHMM>.md`. It runs on Sonnet with medium effort and only when you type it. Facts come from `wf-retro gather`; the skill sorts them into five buckets, writes each proposal as a short brief with its own DONE-WHEN and lets you keep some in a multi-select.
