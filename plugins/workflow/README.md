@@ -73,7 +73,26 @@ Try it: in a session with this plugin loaded (`claude --plugin-dir plugins/workf
 Placeholder: `/workflow:qa` (not built yet).
 
 ## retro
-Placeholder: `/workflow:retro` (not built yet).
+`/workflow:retro session|pr <branch>|week` looks back at what happened and writes `WORKDIR/<work>/reports/retro-<YYYYMMDD-HHMM>.md`. It runs on Sonnet with medium effort and only when you type it. Facts come from `wf-retro gather`; the skill sorts them into five buckets, writes each proposal as a short brief with its own DONE-WHEN and lets you keep some in a multi-select.
+
+- Buckets: check (a script could have caught it), standard (one rule would have stopped a repeated comment), nav pointer (a one-line pointer in `CLAUDE.md` or a README), tool economy (a script, a cheaper model or a smaller slice), bloat (cut it).
+- Retro never edits a skill, a standard or code. A kept proposal is a brief for a builder.
+- It asks which finished slices to close and runs `wf-dag set-status DIR ID closed` only for those you approve and only for slices that are `done` (merged). When every slice is closed it offers to set `status: done` in `plan.md`.
+- A filled report is `references/retro-example.md`; it passes `brief-lint --kind plan`.
+
+```sh
+sh plugins/workflow/bin/wf-retro gather --scope week --json              # 7 UTC days ending today
+sh plugins/workflow/bin/wf-retro gather --scope session --json           # the last 24 hours (--since D to change it)
+sh plugins/workflow/bin/wf-retro gather --scope pr --branch B --json     # commits of main..B and B's slice
+```
+
+- Range: `since` is inclusive, `until` exclusive, both UTC; `--since` and `--until` take `YYYY-MM-DD` or an ISO time with `Z` or an offset. Commits are compared by their epoch time, so the machine's time zone changes nothing.
+- Output (sorted keys, same bytes for the same inputs): `range`, `work`, `commits`, `slices.finished` and `slices.active`, `multi_round` (slices with more than one round, from `reports/run/<id>.json`), `gate_fails` (from the run events and `reports/gate/<id>.json`), `review_findings` (from `reports/review/<id>-<n>.md`; the same finding on 2 or more slices is listed under `repeated`), `blockers` (open `util-state` blockers) and `notes`.
+- A slice is finished at the tip of its branch, else at the mtime of its run record; a finished slice with neither is left out with a note.
+- It stores no prompt text: briefs, slice bodies, gate output and run-record extras are never copied. A commit subject, title, finding, gate item or blocker text that looks like a secret is replaced, every text is cut at 240 characters, and a file too big to read is named in `notes`. It only reads: no file is written, nothing runs, git calls are read-only.
+- Exit codes: 0 ok, 2 usage or environment error (no branch, unknown branch, a bad date).
+
+Try it: run `/workflow:retro week`, keep one proposal, approve no slice. Then check that one `retro-*.md` exists in `reports/` and that `brief-lint --kind plan` on it reports 0 errors.
 
 ## run
 `/workflow:run [<work>] [--dry-run]` dispatches the ready slices of a plan, gates and reviews them, walks the fix ladder and prints the merge commands. `/workflow:run sync [<work>]` marks merged slices `done`. `/workflow:run gate <slice id or file> [--cwd <worktree>] [--dry-run]` runs one slice's DONE-WHEN items through `wf-gate` and shows `pass`, `fail`, `manual` or `refused` for each. Scripts decide: `wf-frontier` picks, `wf-gate` judges, `wf-run` says what comes next. The agent launches builders and reviewers and relays the output. You merge.
