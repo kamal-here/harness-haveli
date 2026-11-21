@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1.0 - 2026-11-21
+
+### Added
+- Added the workflow plugin skeleton and `wf-dag`: it checks a WORK-PLAN folder (frontmatter, brief contract, unknown ids, cycles), writes a byte-stable `dag.json`, prints the slice board with batches, sets one slice status and gives the next free id.
+- Added `wf-gate` and `/workflow:run gate`: the script runs a slice's DONE-WHEN items after a deny screen and computes pass, fail, manual or refused itself, so a builder's "done" is no longer taken on trust.
+- Added `/workflow:afk` (once, loop, status, stop) with `wf-afk`, `wf-paths`, a Stop hook and an edit guard: it builds slices unattended in an isolated worktree, checks the agent stayed inside the slice paths, and marks the slice merge-ready for you to merge.
+- Added `/workflow:glossary` and `wf-glossary`: they build and keep a GLOSSARY.md at the repo root from the words your code already uses, with your confirmation for every term (scan, update, check).
+- Added `/workflow:grill`: it asks you one multiple-choice question at a time about an idea and writes the answers as a plan brief that `/workflow:to-work-plan` can use.
+- Added `/workflow:qa` and `wf-qa new`: it walks through a merged slice check by check and files each bug or polish finding as a new slice.
+- Added `/workflow:retro` and `wf-retro gather`: it looks back at a session, PR or week and proposes small fixes in five buckets that you choose from, and lets you close finished slices.
+- Added `/workflow:run` with `wf-run` and `wf-frontier`: it dispatches ready slices, runs the gate and a fresh reviewer on each, prints merge commands, and `sync` marks merged slices done.
+- Added `/workflow:to-work-plan` and `wf-plan`: it turns a grill file or an idea into a plan.md and a board of vertical slice files, linted and shown for your approval.
