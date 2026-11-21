@@ -1,0 +1,86 @@
+"""Held leads of the final W8 review (2026-11-21) on the gate screen: sed commands and options. Each refused case was
+accepted before its fix; the allowed cases are ordinary checks."""
+import unittest
+
+from _helpers import LIB  # noqa: F401  (puts lib/ on sys.path)
+
+import wf_gate_screen as s  # noqa: E402
+
+SED_REFUSED = [
+    # e (GNU: run a command) after address flags or a custom delimiter
+    "sed '/x/I e id' README.md",
+    "sed '/x/Ie id' README.md",
+    "sed '/x/Me id' README.md",
+    "sed '\\%x%e id' README.md",
+    "sed 'b end;e id' README.md",
+    # w / W glued to an address (BSD and GNU sed both write)
+    "sed -n '$w/tmp/o' README.md",
+    "sed -n '1W/tmp/o' README.md",
+    "sed -n '/x/w/tmp/o' README.md",
+    "sed -n '\\%x%Iw/tmp/o' README.md",
+    "sed -n '1,$w/tmp/o' README.md",
+    "sed -n '1~2w/tmp/o' README.md",
+    "sed -n '1,/x/ w/tmp/o' README.md",
+    # commands outside the read-only set
+    "sed '1r /etc/hosts' README.md",
+    "sed '1a text' README.md",
+    # a delimiter inside a bracket expression: GNU and BSD sed split the script differently
+    "sed 's/[/]/x/;e id' README.md",
+    # BSD in-place: -I EXT
+    "sed -I '' 's/^/id;/' scripts/p.sh",
+    "sed -nI '' p scripts/p.sh",
+    # options that are not listed
+    "sed -l 5 p README.md",
+    "sed --line-length=5 p README.md",
+    # dynamic or glob words: a script, or an option such as -i, the screen cannot see
+    'sed "$S" README.md',
+    'sed -e "$S" README.md',
+    "sed 's/a/b/' $X scripts/p.sh",
+    "sed 's/a/b/' *",
+    "sed s/a*/b/ README.md",
+]
+
+SED_ALLOWED = [
+    "sed -n p README.md",
+    "sed 's/e/E/' README.md",
+    "sed -n '/^ver/p' README.md",
+    "sed -E 's/(a)+/b/g' README.md",
+    "sed -n '/x/Ip' README.md",
+    "sed '$d' README.md",
+    "sed -n '1~2p' README.md",
+    "sed 's|a|b|g' README.md",
+    "sed 'y/abc/xyz/' README.md",
+    "sed -n '/a/,/b/{/c/!p;}' README.md",
+    "sed ':a;N;$!ba;s/\\n/ /g' README.md",
+    "sed -ne 's/a/b/p' README.md",
+    "sed --quiet -e p README.md",
+    "sed = README.md",
+    "sed -n '$=' README.md",
+    "sed 10q README.md",
+    "sed -n 's/[0-9]\\{3\\}/x/p' README.md",
+    "sed 's/[[:space:]]*$//' README.md",
+    "sed -n '/begin/,/end/{p}' README.md",
+    "sed -n '2,+3p' README.md",
+    "sed 's/a/b/2' README.md",
+    "sed -n 1p docs/*.md",
+]
+
+class GateLeadTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = s.load_rules()
+
+    def test_sed_refused(self):
+        for c in SED_REFUSED:
+            with self.subTest(c=c):
+                self.assertFalse(s.screen(c, self.rules).ok, "expected a refusal for %r" % c)
+
+    def test_sed_allowed(self):
+        for c in SED_ALLOWED:
+            with self.subTest(c=c):
+                v = s.screen(c, self.rules)
+                self.assertTrue(v.ok, "%r was refused: %s" % (c, v.reason))
+
+
+if __name__ == "__main__":
+    unittest.main()
