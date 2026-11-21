@@ -1,6 +1,7 @@
 """wf-afk start, brief, check and finish: one supervised iteration, with state under WORKDIR/.sessions/afk."""
 import json
 import os
+import shutil
 import tempfile
 import unittest
 
@@ -29,7 +30,10 @@ class Env(object):
         os.makedirs(os.path.join(self.root, "WORKDIR"))
         self.repo = os.path.join(os.path.dirname(self.root), "afk-wt")
         git(self.root, "worktree", "add", "-q", "-b", "afk-tmp", self.repo, "main")
-        self.plan_tmp, self.plan = make_work(slices, plan_md=PLAN_MD)
+        self.plan_tmp, plan = make_work(slices, plan_md=PLAN_MD)
+        # the plan sits where /utility:work puts it: <project>/WORKDIR/<work>/WORK-PLAN (the afk state must be found from there)
+        self.plan = os.path.join(self.root, "WORKDIR", "work", "WORK-PLAN")
+        shutil.copytree(plan, self.plan)
 
     def close(self):
         self.plan_tmp.cleanup()
@@ -181,11 +185,12 @@ class StateLinkTests(unittest.TestCase):
         try:
             outside = tempfile.TemporaryDirectory()
             out_dir = os.path.realpath(outside.name)
-            os.rmdir(os.path.join(env.root, "WORKDIR"))
-            os.symlink(out_dir, os.path.join(env.root, "WORKDIR"))
+            moved = os.path.join(out_dir, "moved")
+            shutil.move(os.path.join(env.root, "WORKDIR"), moved)
+            os.symlink(moved, os.path.join(env.root, "WORKDIR"))
             rc, out, err = env.start("A")
             self.assertEqual(rc, 2, out + err)
-            self.assertEqual(os.listdir(out_dir), [])
+            self.assertNotIn(".sessions", os.listdir(moved))
             outside.cleanup()
         finally:
             env.close()
@@ -415,8 +420,6 @@ class CheckTests(unittest.TestCase):
         try:
             git(env.repo, "worktree", "add", "-q", "-b", "fix/me/tool/a", os.path.join(os.path.dirname(env.repo), "wt"), "main")
             wt = os.path.join(os.path.dirname(env.repo), "wt")
-            env.root = env.repo                                           # the repo that holds WORKDIR
-            os.makedirs(os.path.join(env.repo, "WORKDIR"))
             self.assertEqual(env.start("A")[0], 0)
             git(decoy, "branch", "-m", "fix/me/tool/a")
             self.assertEqual(wf_run("adopt", env.plan, "A", "--worktree", decoy)[0], 0)
@@ -433,8 +436,6 @@ class CheckTests(unittest.TestCase):
         try:
             wt = os.path.join(os.path.dirname(env.repo), "wt")
             git(env.repo, "worktree", "add", "-q", "-b", "fix/me/tool/a", wt, "main")
-            env.root = env.repo
-            os.makedirs(os.path.join(env.repo, "WORKDIR"))
             self.assertEqual(env.start("A")[0], 0)
             self.assertEqual(wf_run("adopt", env.plan, "A", "--worktree", wt)[0], 0)
             write(wt, "src/a.py", "A = 2\n")

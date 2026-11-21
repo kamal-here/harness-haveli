@@ -279,6 +279,16 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertIn("worktree /x/.claude/worktrees/agent-77", out)
 
+    def test_a_recorded_worktree_with_shell_characters_is_printed_quoted(self):
+        runs = os.path.join(self.repo, "WORKDIR", "w", "reports", "run")
+        os.makedirs(runs)
+        with open(os.path.join(runs, "S1.json"), "w") as fh:
+            json.dump({"slice": "S1", "branch": "feat/me/tool/s1", "worktree": "/x/a b; touch PWNED $(id)"}, fh)
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "merge s1", "feat/me/tool/s1")
+        rc, out, err = wf_run("sync", self.plan)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("(worktree '/x/a b; touch PWNED $(id)')", out)
+
     def test_a_branch_key_is_honoured(self):
         git(self.repo, "merge", "-q", "--no-ff", "-m", "merge s5", "feat/me/odd-name")
         wf_run("sync", self.plan)

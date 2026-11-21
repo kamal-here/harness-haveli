@@ -74,12 +74,14 @@ def child_env():
     env = {k: os.environ[k] for k in os.environ if k in _ENV_KEEP or k.startswith("LC_")}
     env.setdefault("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
     git_config = [("core.fsmonitor", "false"), ("core.pager", "cat"), ("core.sshCommand", "/usr/bin/false"),
-                  ("credential.helper", ""),
+                  ("credential.helper", ""), ("diff.external", ""), ("core.attributesFile", "/dev/null"),
                   ("core.hooksPath", "/dev/null")]
     env.update({
         "PYTHONDONTWRITEBYTECODE": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "PAGER": "cat",
         "GIT_EDITOR": "true", "GIT_ASKPASS": "/usr/bin/false", "SSH_ASKPASS": "/usr/bin/false",
         "GIT_ALLOW_PROTOCOL": "file", "NO_COLOR": "1", "CI": "true",
+        # no user or system git config, so a config file the check could write (XDG_CONFIG_HOME, ~/.gitconfig) is never read
+        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ATTR_NOSYSTEM": "1",
         "GIT_CONFIG_COUNT": str(len(git_config)),
     })
     for n, (k, v) in enumerate(git_config):
@@ -176,12 +178,19 @@ def run_command(command, cwd, timeout):
 
 # ---------------------------------------------------------------- redaction
 
+# `NAME=value` lines (`cat .env`) whose name holds KEY, TOKEN, SECRET, PASS or CREDENTIAL, and credentials inside a URL
+# (`https://user:token@host`); the scanner's own generic rules need a quoted value.
+_UNQUOTED = re.compile(r"(?i)(?:key|token|secret|pass(?:word|wd)?|credential)[\w.-]{0,40}\s{0,3}[:=]\s{0,3}[^\s'\"]{8,}")
+_URL_CREDENTIAL = re.compile(r"://[^/\s:@]{1,200}:[^/\s@]{1,200}@")
+
+
 def redact(text):
     """Replace every line that holds a secret, and private key blocks, so no secret reaches a report."""
     if not text:
         return text
     probe = text.replace(secretscan.ALLOW_MARKER, "secretscan:_allow")  # output must not switch the scanner off
     hits = {f.line for f in secretscan.scan_text(probe)}
+    hits |= {n for n, line in enumerate(text.split("\n"), 1) if _UNQUOTED.search(line) or _URL_CREDENTIAL.search(line)}
     out, skipping = [], False
     for n, line in enumerate(text.split("\n"), 1):
         if skipping:

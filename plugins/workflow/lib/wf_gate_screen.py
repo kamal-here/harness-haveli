@@ -132,13 +132,179 @@ def screen(command, rules=None):
         return Verdict(False, "the screen failed (%s) so the command is refused" % type(exc).__name__)
 
 
+# ---------------------------------------------------------------- sed
+
+SED_SHORT = "nErsuz"
+SED_LONG = {"--quiet", "--silent", "--regexp-extended", "--separate", "--posix", "--null-data", "--zero-terminated", "--debug",
+            "--sandbox", "--unbuffered", "--version", "--help"}
+# Commands that read and print only. Left out: e (runs a command), w W (write), r R (read another file), a i c (text that
+# GNU and BSD sed end in different places), and anything else.
+SED_PLAIN = set("pPdDnNgGhHxz=F")
+SED_LABEL = re.compile(r"[A-Za-z0-9_.-]*")
+
+
+def _sed_script_problem(s):
+    """Why the sed script `s` is refused, or None. A strict parser: every command must be in SED_PLAIN, s, y, q, Q, l, b, t,
+    T, :, {, } or #; an s or y with a delimiter inside a bracket expression is refused, because GNU and BSD sed split it
+    differently."""
+    n = len(s)
+
+    def ws(i):
+        while i < n and s[i] in " \t":
+            i += 1
+        return i
+
+    def delimited(i, d):
+        while i < n:
+            c = s[i]
+            if c == "\\":
+                if i + 1 >= n:
+                    raise ValueError("a backslash at the end")
+                i += 2
+                continue
+            if c == "\n":
+                raise ValueError("a newline inside a delimited part")
+            if c == d:
+                return i + 1
+            if c == "[":
+                k = i + 1
+                if k < n and s[k] == "^":
+                    k += 1
+                if k < n and s[k] == "]":
+                    k += 1
+                while True:
+                    if k >= n:
+                        raise ValueError("an open bracket expression")
+                    if s[k:k + 2] in ("[:", "[.", "[="):
+                        close = s.find(s[k + 1] + "]", k + 2)
+                        if close < 0:
+                            raise ValueError("an open character class")
+                        if d in s[k:close] or "\n" in s[k:close]:
+                            raise ValueError("the delimiter inside a bracket expression")
+                        k = close + 2
+                        continue
+                    if s[k] == "]":
+                        break
+                    if s[k] == d or s[k] == "\n":
+                        raise ValueError("the delimiter inside a bracket expression")
+                    k += 1
+                i = k + 1
+                continue
+            i += 1
+        raise ValueError("an unclosed delimited part")
+
+    def address(i):
+        if i < n and s[i].isdigit():
+            while i < n and s[i].isdigit():
+                i += 1
+            if i < n and s[i] == "~":
+                i += 1
+                while i < n and s[i].isdigit():
+                    i += 1
+            return i, True
+        if i < n and s[i] == "$":
+            return i + 1, True
+        if i < n and (s[i] == "/" or s[i] == "\\"):
+            if s[i] == "\\":
+                if i + 1 >= n or s[i + 1] in "\n\\":
+                    raise ValueError("a bad regex delimiter")
+                d, i = s[i + 1], i + 2
+            else:
+                d, i = "/", i + 1
+            i = delimited(i, d)
+            while i < n and s[i] in "IM":
+                i += 1
+            return i, True
+        return i, False
+
+    def end(i):
+        i = ws(i)
+        if i >= n or s[i] == "}":
+            return i
+        if s[i] in ";\n":
+            return i + 1
+        raise ValueError("%r after a command" % s[i])
+
+    try:
+        i = 0
+        while i < n:
+            while i < n and s[i] in " \t;\n":
+                i += 1
+            if i >= n:
+                break
+            if s[i] == "#":
+                nl = s.find("\n", i)
+                i = n if nl < 0 else nl + 1
+                continue
+            i, has = address(i)
+            if has:
+                i = ws(i)
+                if i < n and s[i] == ",":
+                    i = ws(i + 1)
+                    if i < n and s[i] in "+~":
+                        i += 1
+                        if not (i < n and s[i].isdigit()):
+                            raise ValueError("a bad second address")
+                        while i < n and s[i].isdigit():
+                            i += 1
+                    else:
+                        i, ok = address(i)
+                        if not ok:
+                            raise ValueError("a bad second address")
+            i = ws(i)
+            while i < n and s[i] == "!":
+                i = ws(i + 1)
+            if i >= n:
+                raise ValueError("an address without a command")
+            c = s[i]
+            if c == "{":
+                i += 1
+            elif c == "}":
+                i = end(i + 1)
+            elif c in SED_PLAIN:
+                i = end(i + 1)
+            elif c in "qQl":
+                i = ws(i + 1)
+                while i < n and s[i].isdigit():
+                    i += 1
+                i = end(i)
+            elif c in "btT:":
+                i = ws(i + 1)
+                m = SED_LABEL.match(s, i)
+                if c == ":" and not m.group():
+                    raise ValueError("a label without a name")
+                i = end(m.end())
+            elif c in "sy":
+                if i + 1 >= n or s[i + 1] in "\n\\":
+                    raise ValueError("a bad %s delimiter" % c)
+                d = s[i + 1]
+                i = delimited(delimited(i + 2, d), d)
+                if c == "s":
+                    while i < n and s[i] in "gpiImM0123456789":
+                        i += 1
+                i = end(i)
+            else:
+                raise ValueError("the command %r is not one sed may run here (allowed: p d n q s y and other read-only ones)" % c)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def _option_like(w):
+    """A word the shell may turn into an option: a dynamic one, or a glob that starts with a pattern character."""
+    return w.dyn or (w.glob and w.text[:1] in "*?[{")
+
+
 # ---------------------------------------------------------------- lexer
 
 class _Word(object):
-    __slots__ = ("text", "dyn", "glob")
+    """`glob`: a pattern the shell is likely to expand. `meta`: any unquoted `[`, `*`, `?`, `{` or a leading `~`, a superset
+    of `glob` that also holds the bracket forms (`[]a]`, `[[]`) the `glob` test misses; used where a word must not change."""
+    __slots__ = ("text", "dyn", "glob", "meta")
 
-    def __init__(self, text, dyn, glob):
+    def __init__(self, text, dyn, glob, meta=None):
         self.text, self.dyn, self.glob = text, dyn, glob
+        self.meta = glob if meta is None else (meta or glob)
 
 
 def _unsure(w):
@@ -259,8 +425,10 @@ class _Lexer(object):
             return
         text = "".join(self.buf)
         uq = "".join(self.uq)
-        glob = bool(re.search(r"[*?]|\[[^\[\]]+\]", uq)) or bool(_BRACE.search(uq)) or uq.startswith("~")
-        self.toks.append(("w", _Word(text, self.dyn, glob)))
+        # A bracket expression may start with `]` (also after `!` or `^`) and may hold `[`: `[]x]`, `[!]x]`, `[[]` all expand.
+        glob = bool(re.search(r"[*?]|\[[!^]?\]?[^\]]*\]", uq)) or bool(_BRACE.search(uq)) or uq.startswith("~")
+        meta = bool(re.search(r"[\[*?{]", uq)) or uq.startswith("~")
+        self.toks.append(("w", _Word(text, self.dyn, glob, meta)))
         self.buf, self.uq, self.has, self.dyn = [], [], False, False
 
     def sub(self, inner):
@@ -924,50 +1092,79 @@ class _Screener(object):
                 _refuse("%s: path %r is outside the worktree or in a protected folder" % (name, w.text))
 
     def sed(self, args):
+        """sed with listed options and a script of read-only commands only (held leads 6 and 7): a pattern list could not keep
+        `e` and `w` out of every address form (`/x/Ie`, `$w/tmp/o`, `\\%x%w...`), so the script is parsed and every command
+        must be one of SED_COMMANDS. A dynamic word, or a glob that may expand to an option such as -i, is refused."""
+        for w in args:
+            if w.dyn:
+                _refuse("sed: the dynamic word %r could be a script or an option the screen cannot see" % w.text[:40])
+            if _option_like(w):
+                _refuse("sed: the glob %r could expand to an option (-i writes files)" % w.text[:40])
         inplace = any(w.text == "--in-place" or w.text.startswith("--in-place=") or
-                      (w.text.startswith("-") and not w.text.startswith("--") and "i" in w.text[1:]) for w in args)
+                      (w.text.startswith("-") and not w.text.startswith("--") and ("i" in w.text[1:] or "I" in w.text[1:]))
+                      for w in args)
         if inplace:
             self.writes("sed -i", [w for w in args])
-        scripts, k = [], 0
+        scripts, operands, k = [], [], 0
         while k < len(args):
-            t = args[k].text
+            w = args[k]
+            t = w.text
             if t == "--":
+                operands.extend(args[k + 1:])
                 break
             if t.startswith("--"):
-                base = t.split("=", 1)[0]
-                if _abbrev_of(base, ["--file"]):
-                    _refuse("sed --file reads a script the screen cannot read")
-                if _abbrev_of(base, ["--expression"]):
-                    if "=" in t:
-                        scripts.append(t.split("=", 1)[1])
+                name, eq, val = t.partition("=")
+                if name == "--expression":
+                    if eq:
+                        scripts.append((val, w))
                     elif k + 1 < len(args):
-                        scripts.append(args[k + 1].text)
+                        scripts.append((args[k + 1].text, args[k + 1]))
                         k += 1
-                k += 1
-                continue
-            if t.startswith("-") and len(t) > 1:
+                    else:
+                        _refuse("sed --expression needs a script")
+                elif name in ("--file", "-f") or _abbrev_of(name, ["--file"]):
+                    _refuse("sed --file reads a script the screen cannot read")
+                elif name == "--in-place":
+                    pass                                  # judged above (writes) and by the allow-list
+                elif t not in SED_LONG:
+                    _refuse("sed %s is not a listed option (allowed: %s)" % (t, " ".join(sorted(SED_LONG))))
+            elif t.startswith("-") and len(t) > 1:
                 letters = t[1:]
                 for pos, ch in enumerate(letters):
                     if ch == "f":
                         _refuse("sed -f reads a script the screen cannot read")
+                    if ch in "iI":
+                        break                             # in-place: judged above (writes) and by the allow-list
                     if ch == "e":
                         rest = letters[pos + 1:]
                         if rest:
-                            scripts.append(rest)
+                            scripts.append((rest, w))
                         elif k + 1 < len(args):
-                            scripts.append(args[k + 1].text)
+                            scripts.append((args[k + 1].text, args[k + 1]))
                             k += 1
+                        else:
+                            _refuse("sed -e needs a script")
                         break
+                    if ch not in SED_SHORT:
+                        _refuse("sed -%s is not a listed option (allowed: -%s)" % (ch, " -".join(SED_SHORT)))
+            else:
+                operands.append(w)
             k += 1
         if not scripts:
-            for w in args:
-                if not w.text.startswith("-"):
-                    scripts.append(w.text)
-                    break
-        for s in scripts:
-            for rx in self.r["_sed"]:
-                if rx.search(s):
-                    _refuse("sed script %r can run or write files" % s[:40])
+            if not operands:
+                _refuse("sed without a script")
+            scripts.append((operands[0].text, operands[0]))
+        # The words, not their texts: the shell expands a glob in a script word (-e, --expression, --expression=, -e<rest> or
+        # the first operand) to a file name, and `s,a,*,p` can become `s,a,x,wout,p`, whose w flag writes a file.
+        for text, w in scripts:
+            if w.meta or w.glob or w.dyn:
+                _refuse("sed: the script word %r holds an unquoted [ * ? { or ~, or a dynamic part, the shell may expand; "
+                        "quote the script" % w.text[:40])
+        text = "\n".join(s for s, _ in scripts)
+        why = _sed_script_problem(text)
+        if why:
+            _refuse("sed script %r can run or write files, or cannot be read the same way by every sed: %s"
+                    % (text[:40], why))
 
     def find(self, args, depth):
         texts = [w.text for w in args]
@@ -1021,7 +1218,7 @@ class _Screener(object):
                 base = t.split("=", 1)[0]
                 if _abbrev_of(base, long_code):
                     if "=" in t:
-                        codes.append(_Word(t.split("=", 1)[1], w.dyn, w.glob))
+                        codes.append(_Word(t.split("=", 1)[1], w.dyn, w.glob, w.meta))
                     elif i + 1 < n:
                         codes.append(args[i + 1])
                     else:
@@ -1037,7 +1234,7 @@ class _Screener(object):
                     rest = letters[pos + 1:]
                     if ch in code_flags or ch == mflag:
                         if rest:
-                            val = _Word(rest, w.dyn, w.glob)
+                            val = _Word(rest, w.dyn, w.glob, w.meta)
                         elif i + 1 < n:
                             val = args[i + 1]
                             i += 1
@@ -1124,7 +1321,7 @@ class _Screener(object):
         if name in a["shell"]["names"]:
             return self.allow_shell(name, info)
         if a["_python"].match(name):
-            return self.allow_python(name, info)
+            return self.allow_python(name, info, args)
         spec = a["commands"].get(name)
         if spec is None:
             if name in self.r["wrappers"]:
@@ -1134,9 +1331,44 @@ class _Screener(object):
             self.no("%s" % name)
         self.allow_spec(name, spec, head, args)
 
+    def flags_only(self, name, spec, args):
+        """Only the listed options (audit H1): a runner such as pytest or awk has options that write files, load code or read a
+        program from a file, and a deny list of them can never be complete. `plain` take no value, `value` take the next word,
+        `prefix` is a glued form (`--tb=short`, `-F,`), `value_prefix` maps an option to the start its value must have."""
+        plain, value = set(spec.get("plain", [])), set(spec.get("value", []))
+        prefix, vprefix = spec.get("prefix", []), spec.get("value_prefix", {})
+        k = 0
+        while k < len(args):
+            t = args[k].text
+            if t == "--":
+                return
+            if _option_like(args[k]):          # `$X`, `$(...)` or `*` may become any option, -p or --junitxml included
+                self.no("%s %s may expand to an option the screen cannot see; write the words out" % (name, t[:40]))
+            if t.startswith("-") and len(t) > 1:
+                if t in plain:
+                    pass
+                elif t in value:
+                    if k + 1 >= len(args):
+                        self.no("%s %s needs a value" % (name, t))
+                    k += 1
+                elif t in vprefix:
+                    if k + 1 >= len(args) or not args[k + 1].text.startswith(vprefix[t]):
+                        self.no("%s %s may only take a value that starts with %s" % (name, t, vprefix[t]))
+                    k += 1
+                elif any(t.startswith(p) and (len(t) > len(p) or p.endswith("=")) for p in prefix):
+                    pass
+                elif any(t.startswith(o) and t[len(o):].startswith(v) for o, v in vprefix.items() if len(t) > len(o)):
+                    pass
+                else:
+                    self.no("%s %s is not an allowed option; it can write a file, load code or read a program from a file "
+                            "(allowed: %s)" % (name, t, " ".join(sorted(plain | value)[:12])))
+            k += 1
+
     def allow_spec(self, name, spec, head, args):
         if spec.get("bare") and "/" in head.text:
             self.no("%s must be called by its bare name" % name)
+        if "flags_only" in spec:
+            self.flags_only(name, spec["flags_only"], args)
         deny = spec.get("flags_deny", [])
         longs = [f for f in deny if f.startswith("--")]
         singles = "".join(f[1:] for f in deny if len(f) == 2 and f[0] == "-" and f[1] != "-")
@@ -1204,7 +1436,7 @@ class _Screener(object):
         if not any(fnmatch.fnmatchcase(path, g) for g in sh["script_globs"]):
             self.no("%s %s runs a file that is not one of the repo's tools (allowed: %s)" % (name, w.text, ", ".join(sh["script_globs"])))
 
-    def allow_python(self, name, info):
+    def allow_python(self, name, info, args=()):
         py = self.r["_allow"]["python"]
         if info is None or info["codes"]:
             return  # -c code already passed the deny screen's own allow-list
@@ -1212,6 +1444,12 @@ class _Screener(object):
             mod = info["module"].text
             if mod not in py["modules"]:
                 self.no("%s -m %s is not a listed module (allowed: %s)" % (name, mod, ", ".join(py["modules"])))
+            only = self.r["_allow"]["commands"].get(mod, {}).get("flags_only")
+            if only:                                  # `python3 -m pytest ...` takes the same options as `pytest ...`
+                at = next((i for i, w in enumerate(args) if w is info["module"]), None)
+                if at is None:
+                    self.no("%s -m %s: the options cannot be located" % (name, mod))
+                self.flags_only(mod, only, list(args)[at + 1:])
             return
         w = info["script"]
         if w is None:

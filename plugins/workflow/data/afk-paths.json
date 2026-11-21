@@ -23,6 +23,22 @@
     "**/guards.json",
     "**/hooks.json",
     ".mcp.json",
-    ".gitmodules"
+    ".gitmodules",
+    ".claude/agents/**",
+    ".claude/skills/**",
+    ".claude/commands/**",
+    "CLAUDE.md",
+    "**/CLAUDE.md",
+    "**/CLAUDE.local.md",
+    ".claude/CLAUDE.md",
+    ".claude/output-styles/**",
+    ".claude/rules/**",
+    "**/.claude-plugin/**",
+    "**/.mcp.json",
+    "**/.lsp.json",
+    "plugins/*/bin/pyrun",
+    "**/afk-paths.json",
+    "**/gate-allow.json",
+    "**/gate-deny.json"
   ]
 }

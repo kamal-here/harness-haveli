@@ -424,7 +424,7 @@ def cmd_sync(a):
                 rec["status"] = "done"
                 save_record(a.dir, s.id, rec, a.reports)
         wt = (rec or {}).get("worktree")
-        print("%s done: %s is merged into %s%s" % (s.id, branch, a.main, " (worktree %s)" % wt if wt else ""))
+        print("%s done: %s is merged into %s%s" % (s.id, branch, a.main, " (worktree %s)" % shlex.quote(str(wt)) if wt else ""))
     for s, branch in waiting:
         print("%s merge-ready: %s is not merged into %s" % (s.id, branch, a.main))
     verb = "would mark" if a.dry_run else "marked"

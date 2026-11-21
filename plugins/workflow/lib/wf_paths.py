@@ -19,7 +19,8 @@ Contract:
     - untracked files (not ignored)
   Diffs use `--ignore-submodules=none`, so no config hides a gitlink. "Ignored" means only the `.gitignore` files of the
   tree: `.git/info/exclude` and `core.excludesFile` are not read, so neither can hide a file. An ignored `.gitignore`
-  is checked like any untracked file (a `.gitignore` that ignores itself cannot hide its folder).
+  is checked like any untracked file (a `.gitignore` that ignores itself cannot hide its folder); the name is compared
+  without case, since a case-insensitive file system makes git read `.GitIgnore` too.
   Renames are listed as a deletion plus an addition (`--no-renames`), so the old path of a rename is checked too.
   A path that git ignores is checked against the deny list only (a stray `.env` is still a finding, `__pycache__` is not).
   A path is a violation when it matches the deny list (defaults, `.claude/one-way-doors` of the worktree and of BASE,
@@ -43,8 +44,10 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
+import unicodedata
 from collections import namedtuple
 
 LIB = os.path.dirname(os.path.abspath(__file__))
@@ -54,7 +57,8 @@ if LIB not in sys.path:
 from _vendor import safefs  # noqa: E402
 
 __all__ = ["PathsError", "Result", "same_repo", "gitdir_fingerprint", "branch_sha", "default_deny", "parse_deny_lines", "load_deny_file", "doors_globs", "deny_globs",
-           "glob_match", "denied_by", "allowed", "slice_path_problem", "check", "render", "main"]
+           "glob_match", "denied_by", "allowed", "slice_path_problem", "check", "main_snapshot", "main_changes", "MAIN_LIMIT",
+           "render", "main"]
 
 DATA = os.path.join(os.path.dirname(LIB), "data", "afk-paths.json")
 DOORS = ".claude/one-way-doors"
@@ -282,14 +286,19 @@ DIFF = ("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-text
 EXCLUDE = "--exclude-per-directory=.gitignore"
 
 
+def _is_ignore_file(path):
+    return os.path.basename(path).casefold() == ".gitignore"
+
+
 def changed(wt, base, head="HEAD"):
     """(checked, ignored): the paths to hold against the allow and deny lists, and the ignored files (deny list only)."""
     committed = _names(_git(wt, *DIFF, base + "..." + head, "--"))
     working = _names(_git(wt, *DIFF, "HEAD", "--"))
     untracked = _names(_git(wt, "ls-files", "-z", "--others", EXCLUDE))
     ignored = _names(_git(wt, "ls-files", "-z", "--others", "--ignored", EXCLUDE))
-    # A .gitignore that git ignores ignores itself: it would hide its whole folder, so it is checked in full.
-    loud = [n for n in ignored if os.path.basename(n) == ".gitignore"]
+    # A .gitignore that git ignores ignores itself: it would hide its whole folder, so it is checked in full. The name is
+    # compared without case: on a case-insensitive file system (macOS) git reads `.GitIgnore` as the folder's ignore file.
+    loud = [n for n in ignored if _is_ignore_file(n)]
     checked = sorted(set(committed) | set(working) | set(untracked) | set(loud))
     return checked, sorted(set(ignored) - set(checked))
 
@@ -333,6 +342,122 @@ def _link_problem(wt, path, allow, deny):
     if rel == "." or denied_by(rel, deny) or not allowed(rel, allow):
         return "a symlink to %s, which is outside the allow list or inside the deny list" % show(rel)
     return None
+
+
+MAX_LINK_HOPS = 40
+
+
+def _tree_modes(wt, head):
+    """{path: (mode, blob sha)} of the whole checked commit, from one `git ls-tree -r -z` with no pathspec: no path of the
+    change set can be dropped or reinterpreted (a name that starts with `-` or looks like a glob), and the links of the
+    tree are all known, so a link can be followed the way the OS follows it."""
+    out = {}
+    for rec in _git(wt, "ls-tree", "-r", "-z", head).stdout.split(b"\0"):
+        if not rec:
+            continue
+        meta, _, name = rec.partition(b"\t")
+        parts = meta.split()
+        if len(parts) != 3:
+            raise PathsError("git ls-tree printed an entry I cannot read")
+        out[name.decode("utf-8", "replace")] = (parts[0].decode("ascii", "replace"), parts[2].decode("ascii", "replace"))
+    return out
+
+
+def _fold(path):
+    """The name a case- and normalisation-insensitive file system (macOS, Windows) looks up for `path`."""
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
+
+
+def _odd_name(part):
+    """A link-target name that some file system reads as another name: Windows drops a trailing dot or space and maps 8.3
+    short names (`VENDOR~1`); HFS+ ignores zero-width and bidi marks (format characters)."""
+    return part.endswith((".", " ")) or re.search(r"~[0-9]", part) is not None or \
+        any(unicodedata.category(ch) == "Cf" for ch in part)
+
+
+def _resolve_link(path, target, targets, near=lambda p: False, is_dir=lambda p: True):
+    """Where the symlink at `path` (target text `target`) ends, as a path inside the repository, following committed links on
+    the way and `..` after them the way the OS does; None when it leaves the repository, is absolute, or loops. `targets` is a
+    function path -> link target text for a committed symlink, else None. A target with a NUL is refused: git writes the link
+    with symlink(2), which ends the text at the NUL, so the OS follows another path than the whole text names. `near(p)` is
+    True when an entry of the tree other than `p` has the same name on a file system that ignores case or Unicode form:
+    there the OS may take that entry, elsewhere it does not, so the end is unknown and the link is refused; so is a name
+    `_odd_name` flags. `..` must follow a folder of the
+    checked tree (`is_dir`): after a name that is missing or a file the OS result depends on the tree that is merged, not on
+    this one (main may add a link there), so that is refused too."""
+    if not target or "\0" in target or target.startswith("/") or re.match(r"^[A-Za-z]:", target) or "\\" in target:
+        return None
+    cur = path.split("/")[:-1]
+    if any(near("/".join(cur[:k])) for k in range(1, len(cur) + 1)):
+        return None
+    todo = target.split("/")
+    hops = 0
+    while todo:
+        part = todo.pop(0)
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not cur or not is_dir("/".join(cur)):
+                return None
+            cur.pop()
+            continue
+        if _odd_name(part):
+            return None
+        cur.append(part)
+        if near("/".join(cur)):
+            return None
+        text = targets("/".join(cur))
+        if text is not None:
+            hops += 1
+            if hops > MAX_LINK_HOPS or not text or "\0" in text or text.startswith("/") or re.match(r"^[A-Za-z]:", text) \
+                    or "\\" in text:
+                return None
+            cur.pop()
+            todo = text.split("/") + todo
+    return "/".join(cur)
+
+
+def _committed_link_problems(wt, head, paths, allow, deny):
+    """[(path, why)] for symlinks and submodule entries of the checked commit. A merge brings this tree, not the working tree:
+    a link that was committed and then replaced by a plain file on disk is still in the commit. Targets come from the blobs and
+    are followed through the other committed links; a target that leaves the repository, loops, or ends outside the allow list
+    or inside the deny list is a finding."""
+    tree = _tree_modes(wt, head)
+    cache = {}
+    dirs = {p.rsplit("/", k)[0] for p in tree for k in range(1, p.count("/") + 1)}
+    twins = {}
+    for p in list(tree) + list(dirs):
+        twins.setdefault(_fold(p), set()).add(p)
+
+    def near(p):
+        same = twins.get(_fold(p))
+        return bool(same) and same != {p}
+
+    def targets(p):
+        entry = tree.get(p)
+        if entry is None or entry[0] != "120000":
+            return None
+        if p not in cache:
+            cache[p] = _git(wt, "cat-file", "blob", entry[1]).stdout.decode("utf-8", "replace")
+        return cache[p]
+
+    found = []
+    for path in sorted(set(paths)):
+        entry = tree.get(path)
+        if entry is None:
+            continue
+        mode = entry[0]
+        if mode == "160000":
+            found.append((path, "a submodule entry (mode 160000) in the checked commit"))
+        elif mode == "120000":
+            target = targets(path)
+            end = _resolve_link(path, target, targets, near, dirs.__contains__)
+            if end is None:
+                found.append((path, "a committed symlink to %s, which leaves the repository, is absolute or loops" % show(target[:80])))
+            elif not end or denied_by(end, deny) or not allowed(end, allow):
+                found.append((path, "a committed symlink to %s, which ends at %s: outside the allow list or inside the deny list"
+                              % (show(target[:80]), show(end or ".")[:80])))
+    return found
 
 
 def _on_branch(wt, branch):
@@ -419,6 +544,12 @@ def check(worktree, base, allow, deny, branch=None):
             why.append(link)
         if why:
             found.append((path, "; ".join(why)))
+    flagged = {p for p, _ in found}
+    for path, why in _committed_link_problems(wt, head, paths, allow, deny):
+        if path in flagged:
+            found = [(p, w + "; " + why if p == path else w) for p, w in found]
+        else:
+            found.append((path, why))
     for path in ignored:
         g = denied_by(path, deny)
         if g:
@@ -433,6 +564,96 @@ def _sha(wt, ref):
     if p.returncode != 0:
         raise PathsError("%s was not found in %s" % (ref, wt))
     return p.stdout.decode("ascii", "replace").strip()
+
+
+# ---------------------------------------------------------------- the main checkout
+
+# An unattended agent runs next to the main checkout and the sandbox lets it write there. The edit guard sees only the edit
+# tools, so a snapshot taken at `start` and compared after every agent returns catches what the guard cannot see.
+MAIN_LIMIT = 100          # changed paths a snapshot holds; more and `start` refuses (the state files have a size limit)
+MAIN_PATH_LIMIT = 300
+MAIN_BIG = 16 * 1024 * 1024
+# The key of the one entry for every ignored .gitignore. It starts with NUL, which no git path can hold, so no file can
+# take its place in the snapshot.
+IGNORED_GITIGNORES = "\0ignored .gitignore files"
+MAIN_SKIP = ("WORKDIR", ".claude/worktrees")     # the work folder and the agents' own checkouts change all the time
+
+
+def _skipped(path):
+    return any(path == s or path.startswith(s + "/") for s in MAIN_SKIP)
+
+
+def _file_fingerprint(full):
+    """What a file holds, in one short string: link target, content hash, or a size marker for a very large file."""
+    try:
+        st = os.lstat(full)
+    except FileNotFoundError:
+        return "missing"
+    except OSError as exc:
+        raise PathsError("cannot read %s: %s" % (full, exc))
+    if stat.S_ISLNK(st.st_mode):
+        return "link:" + os.readlink(full)
+    if stat.S_ISDIR(st.st_mode):
+        return "dir"
+    if not stat.S_ISREG(st.st_mode):
+        return "special"
+    if st.st_size > MAIN_BIG:
+        return "big:%d:%d" % (st.st_size, st.st_mtime_ns)
+    h = hashlib.sha256()
+    try:
+        with open(full, "rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+    except OSError as exc:
+        raise PathsError("cannot read %s: %s" % (full, exc))
+    return h.hexdigest()
+
+
+def main_snapshot(root, deny):
+    """{path: "<status> <fingerprint>"} of what is changed in the main checkout at `root`: tracked changes and untracked
+    files (git status), plus ignored files that the deny list names (a `.env` that .gitignore hides). WORKDIR and
+    `.claude/worktrees` are left out. Read only: git runs without locks, hooks, filters or fsmonitor. More than MAIN_LIMIT
+    paths, or a path longer than MAIN_PATH_LIMIT, is an error: the caller refuses to start."""
+    root = os.path.realpath(root)
+    _no_exec_config(root)
+    p = _git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", ".",
+             ":(exclude)WORKDIR", ":(exclude).claude/worktrees")
+    snap = {}
+    for entry in (e for e in p.stdout.split(b"\0") if e):
+        text = entry.decode("utf-8", "replace")
+        if len(text) < 4 or text[2] != " ":
+            raise PathsError("git status printed an entry I cannot read: %r" % text[:80])
+        snap[text[3:]] = text[:2]
+    loud = []
+    for path in _names(_git(root, "ls-files", "-z", "--others", "--ignored", EXCLUDE)):
+        if _skipped(path):
+            continue
+        if denied_by(path, deny) and path not in snap:
+            snap[path] = "!!"
+        elif _is_ignore_file(path) and path not in snap:
+            loud.append(path)
+    if len(snap) > MAIN_LIMIT:
+        raise PathsError("the main checkout has %d changed paths (limit %d); commit, stash or remove them before an afk run"
+                         % (len(snap), MAIN_LIMIT))
+    out = {}
+    for path, code in snap.items():
+        if len(path) > MAIN_PATH_LIMIT:
+            raise PathsError("a changed path of the main checkout is longer than %d characters" % MAIN_PATH_LIMIT)
+        out[path] = "%s %s" % (code, _file_fingerprint(os.path.join(root, path)))
+    # A .gitignore that git ignores (`*` in a new folder) hides its whole folder from `git status`: every such file is part of
+    # the snapshot, as one entry so a node_modules full of them does not count against the limit.
+    digest = hashlib.sha256()
+    for path in sorted(loud):
+        digest.update(("%s\0%s\n" % (path, _file_fingerprint(os.path.join(root, path)))).encode("utf-8", "replace"))
+    out[IGNORED_GITIGNORES] = "%d %s" % (len(loud), digest.hexdigest())
+    return out
+
+
+def main_changes(before, now):
+    """The paths whose entry differs between two snapshots, sorted."""
+    if not isinstance(before, dict) or not isinstance(now, dict):
+        raise PathsError("the snapshot of the main checkout is missing; start the slice with `wf-afk start`")
+    return sorted(k for k in set(before) | set(now) if before.get(k) != now.get(k))
 
 
 # ---------------------------------------------------------------- output
