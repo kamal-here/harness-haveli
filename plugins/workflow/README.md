@@ -96,6 +96,7 @@ sh plugins/workflow/bin/wf-qa new DIR --title "calmer help text" --kind polish -
 ```
 
 - `new` takes the id from `wf-dag next-id` and writes `slices/NN-slug.md`. `--objective`, `--context` and `--done-when` fill the brief (the last two can repeat); without them it writes generic lines. Then it checks the plan (`brief-lint --kind slice`, ids, cycles) and rebuilds `dag.json` and the board block of `plan.md`. If the check fails, the new file is removed again.
+- `new` holds a lock on `.wf-qa.lock` in the plan folder while it picks the id and writes, so two at once get two ids and two files.
 - The file is written once, atomically: a temp file whose name starts with a dot is renamed into place, so a running afk loop never reads half a slice.
 - Exit codes: 0 ok, 1 the new slice does not pass the plan check, 2 usage error (kind not `bug` or `polish`, type not `AFK` or `HITL`, unknown `--blocked-by` id, a title or path with characters that break the frontmatter, no `slices/` folder).
 

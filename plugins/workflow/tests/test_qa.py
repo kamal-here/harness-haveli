@@ -1,6 +1,7 @@
 """wf-qa new: next id, brief-lint kind slice, atomic write, usage errors, blocked-by, dag rebuild."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -116,6 +117,25 @@ class AtomicTests(QaBase):
         self.assertEqual(rc, 1, out + err)
         self.assertIn("removed", out)
         self.assertFalse([n for n in self.slices() if "fix-x" in n or n.startswith(".")])
+
+
+class ConcurrentTests(QaBase):
+    def test_two_at_once_get_two_ids_and_two_files(self):
+        # without the lock both read the same next id and number: one overwrites the other, or both are removed
+        for same_title in (True, False):
+            for rnd in range(4):
+                plan = os.path.join(os.path.realpath(self.tmp.name), "c-%s-%d" % (same_title, rnd))
+                shutil.copytree(os.path.join(FIXTURES, "good-plan"), plan)
+                procs = [subprocess.Popen(["sh", WF_QA, "new", plan, "--title", "fix x" if same_title or n == 0 else "fix y",
+                                           "--kind", "bug", "--type", "AFK", "--objective", "Finding %d is fixed." % n],
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for n in (0, 1)]
+                outs = [p.communicate() for p in procs]
+                self.assertEqual([p.returncode for p in procs], [0, 0], outs)
+                files = [n for n in sorted(os.listdir(os.path.join(plan, "slices"))) if n[:2] in ("04", "05")]
+                self.assertEqual(len(files), 2, files)
+                ids = sorted(re.search(r"^id: (\S+)$", read(os.path.join(plan, "slices", f)), re.M).group(1) for f in files)
+                self.assertEqual(ids, ["G4", "G5"])
+                self.assertEqual(wf_dag("check", plan)[0], 0)
 
 
 class UsageTests(QaBase):

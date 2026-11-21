@@ -11,6 +11,8 @@ Contract:
     atomic rename (a temp file starting with "." in the same folder), so a running afk loop never reads a
     partial slice. Then it checks the whole plan (brief-lint kind slice, ids, cycles) and rebuilds dag.json
     (the `wf-dag build` step); when the check fails the new file is removed again and the exit is 1.
+    Runs under an exclusive lock on DIR/.wf-qa.lock (waits up to 30 s), so two wf-qa new at once get two ids and
+    two files, never a duplicate id or an overwritten slice.
     Prints the new id and path on stdout. Without --objective, --context or --done-when it writes generic
     lines; the skill always passes real ones.
 Exit codes: 0 ok, 1 the new slice does not pass the plan check, 2 usage error (bad kind or type, unknown
@@ -19,9 +21,16 @@ Exit codes: 0 ok, 1 the new slice does not pass the plan check, 2 usage error (b
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import re
 import sys
+import time
+
+try:
+    import fcntl
+except ImportError:  # no flock on this platform: ids can collide when two wf-qa run at once
+    fcntl = None
 
 LIB = os.path.dirname(os.path.abspath(__file__))
 if LIB not in sys.path:
@@ -51,6 +60,33 @@ def _one_line(v, what):
     if not v:
         raise QaError("%s is empty" % what)
     return v
+
+
+LOCK_NAME = ".wf-qa.lock"
+LOCK_WAIT = 30.0
+
+
+@contextlib.contextmanager
+def _locked(plan_dir):
+    """Hold an exclusive lock for the whole pick-id, write, check, rollback sequence."""
+    if fcntl is None:
+        yield
+        return
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(os.path.join(plan_dir, LOCK_NAME), flags, 0o600)
+    try:
+        deadline = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise QaError("another wf-qa holds %s; try again" % LOCK_NAME)
+                time.sleep(0.05)
+        yield
+    finally:
+        os.close(fd)
 
 
 def render(sid, title, kind, type_, blocked_by, paths, objective, context, done_when, model):
@@ -86,6 +122,12 @@ def new_slice(plan_dir, title, kind, type_, blocked_by=(), paths=(), objective=N
     for p in paths:
         if _BAD_PATH.search(p):
             raise QaError("path %r has a character that breaks the frontmatter" % p)
+    wf_slices.slice_files(plan_dir)  # no slices/ folder: refuse before a lock file is made
+    with _locked(plan_dir):
+        return _new_locked(plan_dir, title, kind, type_, blocked_by, paths, objective, context, done_when, model, width)
+
+
+def _new_locked(plan_dir, title, kind, type_, blocked_by, paths, objective, context, done_when, model, width):
     slices, _ = wf_slices.load(plan_dir)
     known = set(s.id for s in slices if s.id)
     blocked_by = list(blocked_by)
