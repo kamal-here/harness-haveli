@@ -1,0 +1,3 @@
+#!/bin/sh
+# wf-qa: write one QA finding as a new, linted slice file in a WORK-PLAN folder (atomic), then rebuild dag.json.
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/wf_qa.py" "$@"
