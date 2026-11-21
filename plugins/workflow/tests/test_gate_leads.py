@@ -38,6 +38,19 @@ SED_REFUSED = [
     "sed 's/a/b/' $X scripts/p.sh",
     "sed 's/a/b/' *",
     "sed s/a*/b/ README.md",
+    # a glob or dynamic word that becomes the script through -e, --expression, --expression= or -e<rest>: with a file named
+    # s,a,x,wout,p in the folder the shell expands s,a,*,p to a script whose w flag writes a file
+    "sed -n -e s,a,*,p README.md",
+    "sed -e s:a:*:p README.md",
+    "sed --expression s,a,*,p README.md",
+    "sed --expression=s,a,*,p README.md",
+    "sed -nes,a,*,p README.md",
+    "sed -e s,a,?,p README.md",
+    "sed -e s,a,[xw],p README.md",
+    "sed -e s/a/*/p README.md",
+    'sed -e "$S" -e p README.md',
+    'sed --expression="$S" README.md',
+    'sed -ne"$S" README.md',
 ]
 
 SED_ALLOWED = [

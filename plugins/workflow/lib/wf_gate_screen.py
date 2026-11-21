@@ -1111,9 +1111,9 @@ class _Screener(object):
                 name, eq, val = t.partition("=")
                 if name == "--expression":
                     if eq:
-                        scripts.append(val)
+                        scripts.append((val, w))
                     elif k + 1 < len(args):
-                        scripts.append(args[k + 1].text)
+                        scripts.append((args[k + 1].text, args[k + 1]))
                         k += 1
                     else:
                         _refuse("sed --expression needs a script")
@@ -1133,9 +1133,9 @@ class _Screener(object):
                     if ch == "e":
                         rest = letters[pos + 1:]
                         if rest:
-                            scripts.append(rest)
+                            scripts.append((rest, w))
                         elif k + 1 < len(args):
-                            scripts.append(args[k + 1].text)
+                            scripts.append((args[k + 1].text, args[k + 1]))
                             k += 1
                         else:
                             _refuse("sed -e needs a script")
@@ -1148,13 +1148,17 @@ class _Screener(object):
         if not scripts:
             if not operands:
                 _refuse("sed without a script")
-            if operands[0].glob:
-                _refuse("sed: the script %r holds a glob the shell may expand" % operands[0].text[:40])
-            scripts.append(operands[0].text)
-        why = _sed_script_problem("\n".join(scripts))
+            scripts.append((operands[0].text, operands[0]))
+        # The words, not their texts: the shell expands a glob in a script word (-e, --expression, --expression=, -e<rest> or
+        # the first operand) to a file name, and `s,a,*,p` can become `s,a,x,wout,p`, whose w flag writes a file.
+        for text, w in scripts:
+            if w.glob or w.dyn:
+                _refuse("sed: the script word %r holds a glob or a dynamic part the shell may expand" % w.text[:40])
+        text = "\n".join(s for s, _ in scripts)
+        why = _sed_script_problem(text)
         if why:
             _refuse("sed script %r can run or write files, or cannot be read the same way by every sed: %s"
-                    % ("\n".join(scripts)[:40], why))
+                    % (text[:40], why))
 
     def find(self, args, depth):
         texts = [w.text for w in args]
