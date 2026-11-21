@@ -298,10 +298,13 @@ def _option_like(w):
 # ---------------------------------------------------------------- lexer
 
 class _Word(object):
-    __slots__ = ("text", "dyn", "glob")
+    """`glob`: a pattern the shell is likely to expand. `meta`: any unquoted `[`, `*`, `?`, `{` or a leading `~`, a superset
+    of `glob` that also holds the bracket forms (`[]a]`, `[[]`) the `glob` test misses; used where a word must not change."""
+    __slots__ = ("text", "dyn", "glob", "meta")
 
-    def __init__(self, text, dyn, glob):
+    def __init__(self, text, dyn, glob, meta=None):
         self.text, self.dyn, self.glob = text, dyn, glob
+        self.meta = glob if meta is None else (meta or glob)
 
 
 def _unsure(w):
@@ -423,7 +426,8 @@ class _Lexer(object):
         text = "".join(self.buf)
         uq = "".join(self.uq)
         glob = bool(re.search(r"[*?]|\[[^\[\]]+\]", uq)) or bool(_BRACE.search(uq)) or uq.startswith("~")
-        self.toks.append(("w", _Word(text, self.dyn, glob)))
+        meta = bool(re.search(r"[\[*?{]", uq)) or uq.startswith("~")
+        self.toks.append(("w", _Word(text, self.dyn, glob, meta)))
         self.buf, self.uq, self.has, self.dyn = [], [], False, False
 
     def sub(self, inner):
@@ -1152,8 +1156,9 @@ class _Screener(object):
         # The words, not their texts: the shell expands a glob in a script word (-e, --expression, --expression=, -e<rest> or
         # the first operand) to a file name, and `s,a,*,p` can become `s,a,x,wout,p`, whose w flag writes a file.
         for text, w in scripts:
-            if w.glob or w.dyn:
-                _refuse("sed: the script word %r holds a glob or a dynamic part the shell may expand" % w.text[:40])
+            if w.meta or w.glob or w.dyn:
+                _refuse("sed: the script word %r holds an unquoted [ * ? { or ~, or a dynamic part, the shell may expand; "
+                        "quote the script" % w.text[:40])
         text = "\n".join(s for s, _ in scripts)
         why = _sed_script_problem(text)
         if why:
@@ -1212,7 +1217,7 @@ class _Screener(object):
                 base = t.split("=", 1)[0]
                 if _abbrev_of(base, long_code):
                     if "=" in t:
-                        codes.append(_Word(t.split("=", 1)[1], w.dyn, w.glob))
+                        codes.append(_Word(t.split("=", 1)[1], w.dyn, w.glob, w.meta))
                     elif i + 1 < n:
                         codes.append(args[i + 1])
                     else:
@@ -1228,7 +1233,7 @@ class _Screener(object):
                     rest = letters[pos + 1:]
                     if ch in code_flags or ch == mflag:
                         if rest:
-                            val = _Word(rest, w.dyn, w.glob)
+                            val = _Word(rest, w.dyn, w.glob, w.meta)
                         elif i + 1 < n:
                             val = args[i + 1]
                             i += 1

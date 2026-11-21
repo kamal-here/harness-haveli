@@ -51,6 +51,16 @@ SED_REFUSED = [
     'sed -e "$S" -e p README.md',
     'sed --expression="$S" README.md',
     'sed -ne"$S" README.md',
+    # bracket, brace and tilde forms the shell expands but the glob flag missed
+    "sed -e s,a,[]w],p README.md",
+    "sed -e s,a,[!]w],p README.md",
+    "sed -e s,a,[[],p README.md",
+    "sed --expression s,a,{x,y},p README.md",
+    "sed --expression=s,a,[]w],p README.md",
+    "sed -e ~ README.md",
+    "sed s,a,[]w],p README.md",
+    "sed s,a,{x,w},p README.md",
+    "sed ~/s README.md",
 ]
 
 SED_ALLOWED = [
@@ -76,6 +86,9 @@ SED_ALLOWED = [
     "sed -n '2,+3p' README.md",
     "sed 's/a/b/2' README.md",
     "sed -n 1p docs/*.md",
+    "sed -e 's,a,[]w],p' README.md",
+    "sed 's/{x}/[y]/' README.md",
+    "sed -e s/a/b/ README.md",
 ]
 
 FLAGS_ONLY_REFUSED = [
