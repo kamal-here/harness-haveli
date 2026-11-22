@@ -47,3 +47,6 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/workflow:retro`: Look back at a session, PR or week and propose small fixes
 - `/workflow:run`: Dispatch ready slices, gate and review them, print merge commands
 - `/workflow:to-work-plan`: Turn a grill file or an idea into a plan.md and a...
+
+## coding
+- `/coding:tdd`: Walks red, green, refactor and records the red run
