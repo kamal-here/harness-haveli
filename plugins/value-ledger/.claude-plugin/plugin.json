@@ -1,0 +1,15 @@
+{
+  "name": "value-ledger",
+  "version": "0.1.0",
+  "description": "Token use, model mix, cost and outcomes per session from Claude Code transcripts.",
+  "author": {
+    "name": "value-harness"
+  },
+  "license": "MIT",
+  "keywords": [
+    "usage",
+    "tokens",
+    "cost",
+    "ledger"
+  ]
+}

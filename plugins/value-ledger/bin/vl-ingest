@@ -1,0 +1,3 @@
+#!/bin/sh
+# vl-ingest: read session transcripts into the ledger (see lib/vl_ingest.py).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/vl_ingest.py" "$@"

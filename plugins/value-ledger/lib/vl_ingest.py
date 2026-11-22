@@ -1,0 +1,287 @@
+"""vl-ingest: read Claude Code session transcripts into the ledger (stdlib only, Python 3.9).
+
+Purpose: keep one row per assistant request (tokens per model) so vl-report can show where usage goes.
+
+Contract:
+  vl-ingest --data DIR FILE.jsonl [FILE.jsonl ...]
+    For each transcript, reads from the byte offset saved in DIR/cursors.json together with a short fingerprint of
+    the bytes just before it (a file already read to its end adds nothing; a file that shrank or was replaced is read
+    again from 0, and rows already stored are not added twice). The file is read line by line, never whole: a line
+    over MAX_LINE bytes is skipped and counted (too_long). Only complete lines (ending in a newline) are read, so a
+    line still being written is picked up next time; a last line without a newline is read only when it is already
+    whole JSON. Transcripts are opened without following a link and must be regular files (else refused=N).
+    Each assistant line with message.usage becomes one row in DIR/rows.jsonl, deduped by requestId (the row with
+    the largest output_tokens wins, a tie keeps the first: a streamed response repeats its id on every content
+    block and the last line holds the final count; a line without a requestId is deduped on its own fields).
+    Rows hold numbers and ids only: ts, session, project, request_id, model, effort, input, output, cache_read,
+    cache_creation; ids are cut to 100 characters of letters, digits and . : / @ + < > _ -. Message content, tool
+    inputs, file paths and any description are never stored. Lines that are not JSON, and JSON lines of an unknown
+    type, are skipped and counted. rows.jsonl and cursors.json are written atomically with safefs. No cost is
+    computed here.
+    Prints: files=N added=N updated=N bad_json=N unknown=N too_long=N missing=N refused=N
+Exit codes: 0 ok (also for a missing file, which is counted), 2 usage error, or a data folder or ledger that cannot
+be read or written.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+
+LIB = os.path.dirname(os.path.abspath(__file__))
+if LIB not in sys.path:
+    sys.path.insert(0, LIB)
+
+from _vendor import safefs  # noqa: E402
+
+LEDGER_LIMIT = 256 * 1024 * 1024   # rows.jsonl is read whole (about 250 bytes a row)
+STATE_LIMIT = 16 * 1024 * 1024   # cursors.json
+MAX_LINE = 32 * 1024 * 1024        # a longer transcript line is skipped without being held in memory
+FINGERPRINT = 256                # bytes before the cursor that must still match
+ROWS = "rows.jsonl"
+CURSORS = "cursors.json"
+KNOWN_TYPES = frozenset((
+    "user", "assistant", "system", "summary", "attachment", "file-history-snapshot",
+    "queue-operation", "progress", "last-prompt", "permission-mode", "custom-title", "agent-name",
+))
+
+
+FIELDS = ("input", "output", "cache_read", "cache_creation")
+
+
+def _int(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+
+
+_UNSAFE = re.compile(r"[^\w.:/@+<>-]")
+
+
+def _str(v):
+    """An id or name: at most 100 characters, no spaces, control or escape characters."""
+    return _UNSAFE.sub("_", v)[:100] if isinstance(v, str) else ""
+
+
+def _load_json(data_dir, name, default):
+    """JSON file under data_dir, or default when it is missing or not valid JSON. A refused path is an error."""
+    try:
+        return json.loads(safefs.read_text(data_dir, name, limit=STATE_LIMIT))
+    except (FileNotFoundError, ValueError, RecursionError) as e:
+        if isinstance(e, safefs.SafeFsError):
+            raise
+        return default
+
+
+def load_rows(data_dir):
+    """Every row in DIR/rows.jsonl; [] when the file is missing. Raises when it cannot be read (too big, a link):
+    treating that as empty would make the next write replace the whole ledger."""
+    try:
+        text = safefs.read_text(data_dir, ROWS, limit=LEDGER_LIMIT)
+    except FileNotFoundError:
+        return []
+    out = []
+    for line in text.splitlines():
+        try:
+            r = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(r, dict):
+            out.append(r)
+    return out
+
+
+def _row(obj, path):
+    msg = obj.get("message")
+    usage = msg.get("usage") if isinstance(msg, dict) else None
+    if not isinstance(usage, dict):
+        return None
+    session = _str(obj.get("sessionId")) or os.path.splitext(os.path.basename(path))[0]
+    return {
+        "ts": _str(obj.get("timestamp")),
+        "session": session,
+        "project": os.path.basename(os.path.dirname(os.path.abspath(path))),
+        "request_id": _str(obj.get("requestId")),
+        "model": _str(msg.get("model")),
+        "effort": _str(obj.get("effort")),
+        "input": _int(usage.get("input_tokens")),
+        "output": _int(usage.get("output_tokens")),
+        "cache_read": _int(usage.get("cache_read_input_tokens")),
+        "cache_creation": _int(usage.get("cache_creation_input_tokens")),
+    }
+
+
+def _ident(row):
+    """Dedupe key: the requestId, else the row's own fields (so a re-read of an id-less line adds nothing)."""
+    if row.get("request_id"):
+        return ("r", row["request_id"])
+    return ("a",) + tuple(row.get(k) for k in ("session", "ts", "model") + FIELDS)
+
+
+def _open_transcript(path):
+    """-> (file, size). Opens without following a final link; only a regular file is read (no FIFO hang)."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("not a regular file")
+        return os.fdopen(fd, "rb"), st.st_size
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _fingerprint(f, pos):
+    f.seek(max(0, pos - FINGERPRINT))
+    return hashlib.sha1(f.read(min(pos, FINGERPRINT))).hexdigest()
+
+
+def _cursor(entry, f, size):
+    """The byte offset to read from: 0 unless the saved cursor is sane and the bytes before it are unchanged."""
+    if isinstance(entry, dict):
+        pos, fp = entry.get("pos"), entry.get("tail")
+    else:
+        pos, fp = entry, None
+    if not isinstance(pos, int) or isinstance(pos, bool) or pos <= 0 or pos > size:
+        return 0
+    if fp is not None and fp != _fingerprint(f, pos):
+        return 0
+    return pos
+
+
+def _lines(f):
+    """Yield (kind, raw, nbytes). kind: line (complete), long (complete, over MAX_LINE, raw is None), tail (no
+    newline at the end of the file). Never holds more than MAX_LINE + 1 bytes."""
+    while True:
+        raw = f.readline(MAX_LINE + 1)
+        if not raw:
+            return
+        if raw.endswith(b"\n"):
+            yield "line", raw, len(raw)
+            continue
+        if len(raw) <= MAX_LINE:
+            yield "tail", raw, len(raw)
+            return
+        n = len(raw)
+        raw = None
+        while True:                          # drop the rest of the oversized line, a block at a time
+            blk = f.readline(1 << 20)
+            n += len(blk)
+            if not blk:
+                yield "tail", None, n
+                return
+            if blk.endswith(b"\n"):
+                yield "long", None, n
+                break
+
+
+def ingest(paths, data_dir):
+    """Read each transcript from its cursor; return a counts dict."""
+    rows = load_rows(data_dir)
+    cursors = _load_json(data_dir, CURSORS, {})
+    if not isinstance(cursors, dict):
+        cursors = {}
+    stats = {"files": 0, "added": 0, "updated": 0, "bad_json": 0, "unknown": 0, "too_long": 0,
+             "missing": 0, "refused": 0}
+    by_id = {}
+    for r in rows:
+        by_id.setdefault(_ident(r), r)
+    new_rows = []
+    added_ids = set()
+    updated_ids = set()
+
+    def take(obj, key):
+        if not isinstance(obj, dict):
+            stats["unknown"] += 1
+            return
+        typ = obj.get("type")
+        if not isinstance(typ, str) or typ not in KNOWN_TYPES:
+            stats["unknown"] += 1
+            return
+        if typ != "assistant":
+            return
+        row = _row(obj, key)
+        if row is None:
+            return
+        ident = _ident(row)
+        old = by_id.get(ident)
+        if old is None:
+            by_id[ident] = row
+            added_ids.add(ident)
+            new_rows.append(row)
+        elif ident[0] == "r" and row["output"] > old.get("output", 0):
+            # Streamed repeats: the last line of a response carries the final output_tokens, so the row with
+            # the largest output wins (a tie keeps the first). Keeping the first would undercount.
+            old.update(row)
+            if ident not in added_ids:
+                updated_ids.add(ident)
+
+    for path in paths:
+        key = os.path.abspath(path)
+        try:
+            f, size = _open_transcript(key)
+        except FileNotFoundError:
+            stats["missing"] += 1
+            continue
+        except OSError:                      # a link, a FIFO, a directory, no permission
+            stats["refused"] += 1
+            continue
+        with f:
+            stats["files"] += 1
+            pos = _cursor(cursors.get(key), f, size)
+            f.seek(pos)
+            for kind, raw, n in _lines(f):
+                if kind == "tail":
+                    if raw is None or not raw.strip():
+                        break
+                    try:
+                        obj = json.loads(raw.decode("utf-8"))
+                    except (ValueError, RecursionError):
+                        break                # still being written: wait for its newline
+                    if not isinstance(obj, dict):
+                        break
+                    take(obj, key)
+                    pos += n
+                    break
+                pos += n
+                if kind == "long":
+                    stats["too_long"] += 1
+                    continue
+                if not raw.strip():
+                    continue
+                try:
+                    obj = json.loads(raw.decode("utf-8"))
+                except (ValueError, RecursionError):
+                    stats["bad_json"] += 1
+                    continue
+                take(obj, key)
+            cursors[key] = {"pos": pos, "tail": _fingerprint(f, pos)}
+    if new_rows or updated_ids:
+        text = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows + new_rows)
+        safefs.write_text_atomic(data_dir, ROWS, text)
+    safefs.write_text_atomic(data_dir, CURSORS, json.dumps(cursors, sort_keys=True, indent=1) + "\n")
+    stats["added"] = len(new_rows)
+    stats["updated"] = len(updated_ids)
+    return stats
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="vl-ingest", description="Read session transcripts into the ledger.")
+    ap.add_argument("--data", required=True, help="data folder (rows.jsonl, cursors.json)")
+    ap.add_argument("files", nargs="+", help="session transcript .jsonl files")
+    args = ap.parse_args(argv)
+    try:
+        s = ingest(args.files, args.data)
+    except (OSError, safefs.SafeFsError) as e:
+        print("vl-ingest: cannot use %s: %s" % (args.data, e), file=sys.stderr)
+        return 2
+    print("files=%(files)d added=%(added)d updated=%(updated)d bad_json=%(bad_json)d unknown=%(unknown)d "
+          "too_long=%(too_long)d missing=%(missing)d refused=%(refused)d" % s)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
