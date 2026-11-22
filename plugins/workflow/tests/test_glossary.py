@@ -54,6 +54,18 @@ class ScanTests(unittest.TestCase):
             self.assertEqual(out, g.scan(TREE))
             self.assertNotIn("poison", json.dumps(out))
 
+    def test_a_builder_worktree_copy_under_dot_claude_is_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, "tree")
+            shutil.copytree(TREE, root)
+            copy = os.path.join(root, ".claude", "worktrees", "agent-1")
+            shutil.copytree(TREE, copy)
+            with open(os.path.join(copy, "x.py"), "w") as fh:
+                fh.write("poison_pill poison_pill poison_pill\n")
+            out = g.scan(root)
+            self.assertEqual(out, g.scan(TREE))
+            self.assertNotIn("poison", json.dumps(out))
+
     def test_a_file_just_under_one_megabyte_is_read_and_one_over_is_not(self):
         with tempfile.TemporaryDirectory() as tmp:
             with open(os.path.join(tmp, "a.txt"), "w") as fh:

@@ -6,7 +6,7 @@ the user, and it checks the finished GLOSSARY.md. It writes no file.
 
 Contract:
   wf-glossary scan [--root R] [--limit N] [--json]
-    Walks R (default `.`) in sorted order. Skips the directories .git, dump, WORKDIR, node_modules, _vendor and
+    Walks R (default `.`) in sorted order. Skips the directories .git, .claude (builder worktrees live in .claude/worktrees), dump, WORKDIR, node_modules, _vendor and
     __pycache__, symlinks, anything that is not a regular file, files over 1 MB, binaries (a NUL byte) and files
     that are not UTF-8.
     A TERM is a lowercase word of 3 or more letters, not in data/glossary-stop.txt, that comes from
@@ -37,7 +37,7 @@ __all__ = ["scan", "check_text", "load_stop_words", "main"]
 
 LIB = os.path.dirname(os.path.abspath(__file__))
 STOP_FILE = os.path.join(os.path.dirname(LIB), "data", "glossary-stop.txt")
-SKIP_DIRS = frozenset([".git", "dump", "WORKDIR", "node_modules", "_vendor", "__pycache__"])
+SKIP_DIRS = frozenset([".git", ".claude", "dump", "WORKDIR", "node_modules", "_vendor", "__pycache__"])
 MAX_BYTES = 1024 * 1024
 MIN_LEN = 3
 MIN_COUNT = 2
