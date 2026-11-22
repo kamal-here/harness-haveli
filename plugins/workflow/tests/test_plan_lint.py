@@ -23,15 +23,18 @@ def run_plan(*args):
 
 def codes(plan_dir, **kw):
     kw.setdefault("root_dir", EMPTY)
+    v5 = kw.pop("v5", False)
     _, findings = wf_plan.lint(plan_dir, **kw)
-    return [f.code for f in findings]
+    findings = [f for f in findings if f.code != "V5"]
+    return [f.code for f in findings if f.code != "V5" or v5]
 
 
 class CleanTests(unittest.TestCase):
     def test_good_plan_exits_0_with_no_findings(self):
         rc, out, err = run_plan("lint", GOOD)
         self.assertEqual(rc, 0, out + err)
-        self.assertNotIn(" V", out)
+        self.assertNotIn(" V1", out)
+        self.assertNotIn(" V4", out)
         self.assertEqual(codes(GOOD), [])
 
     def test_usage_errors_exit_2(self):
@@ -133,6 +136,7 @@ class V2Tests(unittest.TestCase):
                                "02-b.md": slice_text("B", extra={"paths": "[db/x/**, src/ui/**]"})})
         with tmp:
             _, findings = wf_plan.lint(root, root_dir=EMPTY)
+            findings = [f for f in findings if f.code != "V5"]
             self.assertEqual([(f.code, f.msg.split()[0]) for f in findings], [("V2", "A")])
 
     def test_unclassified_or_wide_paths_are_not_judged(self):
@@ -152,6 +156,7 @@ class V2Tests(unittest.TestCase):
                                "02-early.md": slice_text("E", extra={"paths": "[db/schema/**]"})})
         with tmp:
             _, findings = wf_plan.lint(root, root_dir=EMPTY)
+            findings = [f for f in findings if f.code != "V5"]
             self.assertEqual([(f.code, f.msg.split()[0]) for f in findings], [("V2", "E")])
 
 
@@ -210,6 +215,7 @@ class V3Tests(unittest.TestCase):
             _, out, _ = run_plan("lint", plan, "--slice-tokens", "5000", "--root", top)
             self.assertIn("V3", out)
             _, findings = wf_plan.lint(plan, slice_tokens=5000)  # no root given: found from the plan folder
+            findings = [f for f in findings if f.code != "V5"]
             self.assertEqual([f.code for f in findings], ["V3"])
 
     def test_bad_limit_exits_2(self):
@@ -234,6 +240,7 @@ class V4Tests(unittest.TestCase):
     def test_an_ordered_overlap_is_fine(self):
         # O3 overlaps O1 on src/api but O3 is blocked by O1
         _, findings = wf_plan.lint(self.PLAN, root_dir=EMPTY)
+        findings = [f for f in findings if f.code != "V5"]
         pairs = [f.msg for f in findings if f.code == "V4"]
         self.assertFalse(any("O3" in m for m in pairs), pairs)
 
@@ -297,3 +304,34 @@ class LayerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class V5Tests(unittest.TestCase):
+    PROSE = "## DONE-WHEN\n- [ ] The reviewer is happy with the result.\n- [ ] `ls .` lists the files.\n"
+
+    def _plan(self, type_):
+        body = "# A\n\n## OBJECTIVE\nA user can run it.\n\n## CONTEXT\n- x\n\n" + self.PROSE
+        text = slice_text("A", type=type_, body=False) + body
+        return make_plan({"01-a.md": text})
+
+    def test_an_afk_slice_with_a_prose_item_gets_a_warning(self):
+        tmp, root = self._plan("AFK")
+        with tmp:
+            rc, out, err = run_plan("lint", root)
+            self.assertEqual(rc, 0, out + err)
+            self.assertIn("V5", out)
+            self.assertIn("slices/01-a.md", out)
+            self.assertIn("A is AFK", out)
+            self.assertIn("The reviewer is happy", out)
+            self.assertIn("[warn]", out)
+
+    def test_an_hitl_slice_is_not_warned(self):
+        tmp, root = self._plan("HITL")
+        with tmp:
+            self.assertNotIn("V5", codes(root))
+
+    def test_one_checkable_item_clears_it(self):
+        text = slice_text("A", body=False) + "# A\n\n## OBJECTIVE\nA user can run it.\n\n## DONE-WHEN\n- [ ] Looks fine.\n- [ ] `ls .` exits 0.\n"
+        tmp, root = make_plan({"01-a.md": text})
+        with tmp:
+            self.assertNotIn("V5", codes(root, v5=True))

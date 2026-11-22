@@ -29,7 +29,7 @@ One iteration, one slice. `<work>` is the folder above `DIR`.
    Done when: the agent returned a report that ends in a status line.
 6. Treat the report as unverified. It starts with `worktree: <path>`. Run `wf-run adopt DIR <id> --worktree <path>`. On exit 1 the round failed (no path, or the branch was not renamed): run `wf-run next DIR <id> --gate fail` and go to step 7. Otherwise run `wf-gate <slice file> --cwd <path>`.
    Then run `wf-afk check DIR <id>`, always after the gate. Any exit but 0 blocked the slice: run the `util-state add --kind blocker` command it printed and go to step 9. Never run `wf-run next` for a blocked slice.
-   When the check exited 0, run `wf-run next DIR <id> --gate pass` if the gate exited 0, else `--gate fail`.
+   When the check exited 0, run `wf-run next DIR <id> --gate pass` if the gate exited 0, `--gate manual` if it exited 3 (never retry), else `--gate fail`.
    Done when: `wf-run next` printed one action line, or the slice is blocked.
 7. Follow the action line:
    - `review`: run `wf-run brief DIR <id> --role review --out <work>/reports/briefs/<id>-review.md`, then `brief-lint --kind agent` on it. Launch `utility:reviewer` with that text and no `isolation`, plus `model: opus` when its MODEL line says opus. Save its reply with Write to `<work>/reports/review/<id>-<n>.md`. Run the gate and then `wf-afk check DIR <id>` again: a reviewer can break the path rules too. When the check blocked the slice, go to step 9. Otherwise run `wf-run next DIR <id> --gate pass|fail --review pass|fail`. The review passes when the reviewer ended with `DONE` or `DONE_WITH_CONCERNS`.
