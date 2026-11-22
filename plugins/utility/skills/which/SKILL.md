@@ -51,6 +51,7 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 ## coding
 - `/coding:diagnose`: Finds the cause, then fixes it test-first
 - `/coding:implement`: User-invoked: build one slice test-first, check it, report
+- `/coding:standards-review`: User-invoked: review a branch diff
 - `/coding:tdd`: Walks red, green, refactor and records the red run
 
 ## value-ledger
