@@ -57,10 +57,43 @@ class Tracer(unittest.TestCase):
         self.assertIn("unknown=1", r.stdout)
 
     def test_no_content_stored(self):
+        # every byte the tools store or print is scanned for the fixture's fake secrets
+        outs = [run("vl-ingest", "--data", self.data, self.sess)]
+        outs.append(run("vl-ingest", "--data", self.data, self.sess))
+        outs.append(run("vl-report", "--data", self.data))
+        outs.append(run("vl-report", "--data", self.data, "--session", "sess-0001"))
+        blobs = [o.stdout + o.stderr for o in outs]
+        names = sorted(os.listdir(self.data))
+        self.assertIn("rows.jsonl", names)
+        for name in names:
+            with open(os.path.join(self.data, name), "rb") as f:
+                blobs.append(f.read().decode("utf-8", "replace"))
+        for blob in blobs:
+            self.assertNotIn("SECRET", blob)
+            self.assertNotIn("/SECRET", blob)
+        # the fixture really holds the secrets, so the scan above can fail
+        with open(FIX) as f:
+            fixture = f.read()
+        for needle in ("SECRET PROMPT TEXT", "SECRET TOOL INPUT", "SECRET DESCRIPTION", "/SECRET/file/path.py",
+                       "SECRET ASSISTANT TEXT", "SECRET BAD LINE", "SECRET UNKNOWN TYPE", "/SECRET/cwd/path"):
+            self.assertIn(needle, fixture)
+
+    def test_row_keys_are_numbers_and_ids_only(self):
         run("vl-ingest", "--data", self.data, self.sess)
-        for name in os.listdir(self.data):
-            with open(os.path.join(self.data, name)) as f:
-                self.assertNotIn("SECRET", f.read())
+        allowed = {"ts", "session", "project", "request_id", "model", "effort",
+                   "input", "output", "cache_read", "cache_creation"}
+        for r in rows(self.data):
+            self.assertEqual(set(r), allowed)
+
+    def test_no_cost_or_price_is_stored_or_printed(self):
+        r = run("vl-ingest", "--data", self.data, self.sess)
+        rep = run("vl-report", "--data", self.data)
+        with open(os.path.join(self.data, "rows.jsonl")) as f:
+            stored = f.read()
+        for blob in (r.stdout, rep.stdout, stored):
+            self.assertNotIn("cost", blob.lower())
+            self.assertNotIn("price", blob.lower())
+            self.assertNotIn("$", blob)
 
     def test_second_ingest_adds_nothing(self):
         run("vl-ingest", "--data", self.data, self.sess)
@@ -73,7 +106,7 @@ class Tracer(unittest.TestCase):
         self.assertIn("added=0", r.stdout)
         with open(os.path.join(self.data, "cursors.json")) as f:
             cur = json.load(f)
-        self.assertEqual(list(cur.values())[0], os.path.getsize(self.sess))
+        self.assertEqual(list(cur.values())[0]["pos"], os.path.getsize(self.sess))
 
     def test_appended_lines_are_read_from_cursor(self):
         run("vl-ingest", "--data", self.data, self.sess)
@@ -163,6 +196,168 @@ class Tracer(unittest.TestCase):
         r = run("vl-ingest", "--data", self.data, self.sess)
         self.assertIn("updated=0", r.stdout)
         self.assertEqual([x["output"] for x in rows(self.data) if x["request_id"] == "req_S"], [90])
+
+    # ---- cursor: shrunk, replaced, unterminated last line
+
+    def _outputs(self):
+        return sorted((x["request_id"], x["output"]) for x in rows(self.data))
+
+    def test_truncated_file_is_reread_without_double_count_or_loss(self):
+        run("vl-ingest", "--data", self.data, self.sess)
+        before = self._outputs()
+        with open(self.sess, "rb") as f:
+            head = f.readlines()[:3]
+        with open(self.sess, "wb") as f:
+            f.writelines(head)
+        r = run("vl-ingest", "--data", self.data, self.sess)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("added=0", r.stdout)
+        self.assertEqual(self._outputs(), before)
+
+    def test_replaced_larger_file_is_read_from_the_start(self):
+        run("vl-ingest", "--data", self.data, self.sess)
+        with open(self.sess, "w") as f:
+            for i in range(60):
+                f.write(asst("new_%d" % i, i + 1, model="model-new"))
+        self.assertGreater(os.path.getsize(self.sess), 0)
+        r = run("vl-ingest", "--data", self.data, self.sess)
+        self.assertIn("added=60", r.stdout)
+        self.assertEqual(len([x for x in rows(self.data) if x["model"] == "model-new"]), 60)
+
+    def test_rows_without_request_id_are_not_doubled_after_a_rewind(self):
+        with open(self.sess, "w") as f:
+            f.write(asst("", 7) + asst("", 8))
+        run("vl-ingest", "--data", self.data, self.sess)
+        self.assertEqual(len(rows(self.data)), 2)
+        with open(self.sess, "w") as f:   # replaced by an identical, shorter-than-cursor rewrite
+            f.write(asst("", 7))
+        run("vl-ingest", "--data", self.data, self.sess)
+        self.assertEqual(len(rows(self.data)), 2)
+
+    def test_unterminated_last_line_that_is_whole_json_counts_once(self):
+        run("vl-ingest", "--data", self.data, self.sess)
+        with open(self.sess, "a") as f:
+            f.write(asst("req_T", 11).rstrip("\n"))
+        r = run("vl-ingest", "--data", self.data, self.sess)
+        self.assertIn("added=1", r.stdout)
+        r = run("vl-ingest", "--data", self.data, self.sess)
+        self.assertIn("added=0", r.stdout)
+        with open(self.sess, "a") as f:
+            f.write("\n" + asst("req_U", 12))
+        r = run("vl-ingest", "--data", self.data, self.sess)
+        self.assertIn("added=1", r.stdout)
+        self.assertIn("bad_json=0", r.stdout)
+        self.assertEqual(len(rows(self.data)), 5)
+
+    def test_forged_cursors_cannot_crash_or_skip(self):
+        os.makedirs(self.data)
+        key = os.path.abspath(self.sess)
+        for forged in ({key: 10 ** 12}, {key: -5}, {key: True}, {key: "7"}, {key: {"pos": "x"}},
+                       {key: {"pos": 10 ** 12, "tail": 3}}, {key: [1]}, ["not", "a", "dict"], "x", None):
+            with open(os.path.join(self.data, "cursors.json"), "w") as f:
+                json.dump(forged, f)
+            r = run("vl-ingest", "--data", self.data, self.sess)
+            self.assertEqual(r.returncode, 0, (forged, r.stderr))
+            self.assertEqual(sorted(x["request_id"] for x in rows(self.data)), ["req_A", "req_B", "req_C"], forged)
+
+    def test_odd_json_lines_do_not_crash(self):
+        with open(self.sess, "a") as f:
+            f.write('{"type": []}\n{"type": {"a": 1}}\n[1,2]\n"str"\n123\nnull\n')
+            f.write("[" * 200000 + "\n")
+            f.write('{"type":"assistant","requestId":[1],"sessionId":{"a":1},"message":{"model":5,"usage":'
+                    '{"input_tokens":"9","output_tokens":-3,"cache_read_input_tokens":1.5,'
+                    '"cache_creation_input_tokens":true}}}\n')
+            f.write(b"\xff\xfe not utf8\n".decode("latin-1"))
+        r = run("vl-ingest", "--data", self.data, self.sess)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        odd = [x for x in rows(self.data) if x["request_id"] == ""][0]
+        self.assertEqual((odd["input"], odd["output"], odd["cache_read"], odd["cache_creation"]), (0, 0, 0, 0))
+
+    def test_stored_strings_are_short_and_printable(self):
+        with open(self.sess, "w") as f:
+            f.write(asst("req_X", 1, model="m" * 5000, sessionId="s\x1b[31m red\nline"))
+        run("vl-ingest", "--data", self.data, self.sess)
+        (r,) = rows(self.data)
+        self.assertLessEqual(len(r["model"]), 100)
+        self.assertNotIn("\x1b", r["session"])
+        self.assertNotIn(" ", r["session"])
+
+    # ---- paths and links
+
+    def test_nothing_is_written_outside_data(self):
+        before = sorted(os.listdir(self.tmp))
+        run("vl-ingest", "--data", self.data, self.sess)
+        run("vl-report", "--data", self.data)
+        self.assertEqual(sorted(os.listdir(self.tmp)), sorted(before + ["data"]))
+        self.assertEqual(sorted(os.listdir(self.data)), ["cursors.json", "rows.jsonl"])
+        self.assertEqual(os.listdir(os.path.dirname(self.sess)), ["sess-0001.jsonl"])
+
+    def test_linked_ledger_files_are_refused_and_target_untouched(self):
+        for name in ("rows.jsonl", "cursors.json"):
+            with self.subTest(name=name):
+                shutil.rmtree(self.data, True)
+                os.makedirs(self.data)
+                victim = os.path.join(self.tmp, "victim-" + name)
+                with open(victim, "w") as f:
+                    f.write("KEEP\n")
+                os.symlink(victim, os.path.join(self.data, name))
+                r = run("vl-ingest", "--data", self.data, self.sess)
+                self.assertEqual(r.returncode, 2, r.stdout)
+                with open(victim) as f:
+                    self.assertEqual(f.read(), "KEEP\n")
+                if name == "rows.jsonl":   # a report over a linked ledger is an error, not an empty table
+                    rep = run("vl-report", "--data", self.data)
+                    self.assertEqual(rep.returncode, 2, rep.stdout)
+                    self.assertNotIn("KEEP", rep.stdout)
+
+    def test_data_folder_that_is_a_file_exits_2(self):
+        with open(self.data, "w") as f:
+            f.write("x")
+        self.assertEqual(run("vl-ingest", "--data", self.data, self.sess).returncode, 2)
+
+    def test_linked_or_special_transcripts_are_refused_not_followed(self):
+        link = os.path.join(self.tmp, "proj-x", "linked.jsonl")
+        os.symlink(self.sess, link)
+        fifo = os.path.join(self.tmp, "proj-x", "pipe.jsonl")
+        os.mkfifo(fifo)
+        r = subprocess.run(["sh", os.path.join(BIN, "vl-ingest"), "--data", self.data, link, fifo, self.tmp],
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("refused=3", r.stdout)
+        self.assertIn("added=0", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.data, "rows.jsonl")))
+
+    # ---- memory
+
+    def test_big_file_and_huge_line_stay_within_a_small_memory_bound(self):
+        import sys
+        import tracemalloc
+        sys.path.insert(0, os.path.join(PLUGIN, "lib"))
+        try:
+            import vl_ingest
+        finally:
+            sys.path.pop(0)
+        big = os.path.join(self.tmp, "proj-x", "big.jsonl")
+        pad = "x" * 4000
+        with open(big, "w") as f:
+            for i in range(6000):                      # about 24 MB
+                f.write(asst("big_%d" % i, i, **{"pad": pad}))
+            f.write("y" * (3 * 1024 * 1024) + "\n")   # a line over the cap
+            f.write(asst("after_huge", 5))
+        self.assertGreater(os.path.getsize(big), 20 * 1024 * 1024)
+        old = vl_ingest.MAX_LINE
+        vl_ingest.MAX_LINE = 1024 * 1024
+        try:
+            tracemalloc.start()
+            stats = vl_ingest.ingest([big], self.data)
+            peak = tracemalloc.get_traced_memory()[1]
+            tracemalloc.stop()
+        finally:
+            vl_ingest.MAX_LINE = old
+        self.assertEqual(stats["added"], 6001)
+        self.assertEqual(stats["too_long"], 1)
+        self.assertLess(peak, 12 * 1024 * 1024, peak)   # the rows list itself is about 2 MB
 
 
 if __name__ == "__main__":
