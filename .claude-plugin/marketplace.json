@@ -22,6 +22,12 @@
       "source": "./plugins/workflow",
       "description": "Plan and ship work in vertical slices: grill an idea, write a slice plan with a dependency graph, run slices through a gate and a fresh reviewer, then QA and retro.",
       "version": "0.1.0"
+    },
+    {
+      "name": "coding",
+      "source": "./plugins/coding",
+      "description": "Coding discipline for Claude Code: run a project's checks (tests first) from one config.",
+      "version": "0.1.0"
     }
   ]
 }

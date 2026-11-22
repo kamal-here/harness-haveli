@@ -1,0 +1,13 @@
+{
+  "name": "coding",
+  "version": "0.1.0",
+  "description": "Coding discipline for Claude Code: run a project's checks (tests first) from one config.",
+  "author": {
+    "name": "value-harness"
+  },
+  "license": "MIT",
+  "keywords": [
+    "coding",
+    "checks"
+  ]
+}
