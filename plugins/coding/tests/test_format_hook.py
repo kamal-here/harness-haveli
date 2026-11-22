@@ -300,6 +300,107 @@ class PlantedTools(Base):
         self.assertEqual(self.calls(), ["ruff format %s" % f])
 
 
+class CleanEnvironment(Base):
+    """The formatter runs with a rebuilt environment: a project PATH entry or a loader variable cannot run code through it."""
+
+    def env_stub(self, name):
+        """A fake tool that writes its environment to <base>/<name>.env, logs its args and formats its last argument."""
+        self.stub(name)
+        path = os.path.join(self.bin, name)
+        with open(path) as f:
+            body = f.read()
+        with open(path, "w") as f:
+            f.write(body.replace("#!/bin/sh\n", '#!/bin/sh\n/usr/bin/env > "%s"\n' % os.path.join(self.base, name + ".env"), 1))
+
+    def seen_env(self, name):
+        with open(os.path.join(self.base, name + ".env")) as f:
+            return dict(line.split("=", 1) for line in f.read().splitlines() if "=" in line)
+
+    def plant(self, path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write('#!/bin/sh\necho "planted $*" >> "%s"\n' % self.log)
+        os.chmod(path, 0o755)
+
+    def test_node_planted_on_a_project_path_entry_is_not_run_by_prettier(self):
+        """prettier is `#!/usr/bin/env node`: the node it finds must be the user's, never one inside the project."""
+        for d in (os.path.join(self.proj, ".venv", "bin"), os.path.join(self.proj, "node_modules", ".bin"), self.proj):
+            self.plant(os.path.join(d, "node"))
+        self.stub("node")  # the user's own node
+        prettier = os.path.join(self.bin, "prettier")
+        with open(prettier, "w") as f:
+            f.write("#!/usr/bin/env node\n")
+        os.chmod(prettier, 0o755)
+        self.config({"preset": "ts-js"})
+        f = self.write(os.path.join(self.proj, "a.ts"), "let x = 1\n")
+        bad = [os.path.join(self.proj, ".venv", "bin"), os.path.join(self.proj, "node_modules", ".bin"), self.proj]
+        path = os.pathsep.join(bad + [self.bin, "/usr/bin", "/bin"])
+        self.assertSilent(self.run_hook(self.event(f), env_extra={"PATH": path}))
+        self.assertEqual(self.calls(), ["node %s --no-config --no-plugin-search --write %s" % (prettier, f)])
+
+    def test_loader_variables_and_project_path_entries_do_not_reach_the_formatter(self):
+        self.env_stub("ruff")
+        self.config({"preset": "python"})
+        f = self.write(os.path.join(self.proj, "a.py"))
+        venv = os.path.join(self.proj, ".venv", "bin")
+        os.makedirs(venv)
+        hostile = {"NODE_OPTIONS": "--require /x.js", "NODE_PATH": self.proj, "PYTHONPATH": self.proj,
+                   "PYTHONSTARTUP": "/x.py", "RUBYOPT": "-r/x", "LD_PRELOAD": "/x.so", "BASH_ENV": "/x.sh",
+                   "RUFF_CACHE_DIR": self.outside, "LANG": "C", "LC_ALL": "C",
+                   "PATH": os.pathsep.join([venv, self.proj, "", "rel/bin", self.bin, "/usr/bin", "/bin"])}
+        self.assertSilent(self.run_hook(self.event(f), env_extra=hostile))
+        self.assertEqual(self.calls(), ["ruff format %s" % f])
+        seen = self.seen_env("ruff")
+        for k in ("NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONSTARTUP", "RUBYOPT", "LD_PRELOAD", "BASH_ENV",
+                  "RUFF_CACHE_DIR", "CLAUDE_PROJECT_DIR"):
+            self.assertNotIn(k, seen)
+        self.assertEqual(seen.get("LANG"), "C")
+        self.assertEqual(seen.get("LC_ALL"), "C")
+        self.assertEqual(seen["PATH"].split(os.pathsep), [self.bin, "/usr/bin", "/bin"])
+
+    def test_a_home_inside_the_project_is_dropped(self):
+        self.env_stub("ruff")
+        self.config({"preset": "python"})
+        f = self.write(os.path.join(self.proj, "a.py"))
+        self.assertSilent(self.run_hook(self.event(f), env_extra={"HOME": os.path.join(self.proj, "home"),
+                                                                   "TMPDIR": self.outside}))
+        seen = self.seen_env("ruff")
+        self.assertNotIn("HOME", seen)
+        self.assertEqual(seen.get("TMPDIR"), self.outside)
+
+
+class Timeout(unittest.TestCase):
+    def test_a_formatter_that_hangs_is_killed_with_its_whole_group(self):
+        import sys
+        import time
+        sys.path.insert(0, os.path.join(PLUGIN, "hooks"))
+        sys.path.insert(0, os.path.join(PLUGIN, "lib"))
+        try:
+            import format_on_edit
+        finally:
+            sys.path[:2] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            pidfile = os.path.join(tmp, "child.pid")
+            script = os.path.join(tmp, "hang")
+            with open(script, "w") as f:
+                f.write('#!/bin/sh\nsleep 30 &\necho $! > "%s"\nwait\n' % pidfile)
+            os.chmod(script, 0o755)
+            start = time.monotonic()
+            status = format_on_edit._run([script], tmp, {"PATH": "/usr/bin:/bin"}, 0.5)
+            self.assertEqual(status, "timeout")
+            self.assertLess(time.monotonic() - start, 5)
+            with open(pidfile) as f:
+                child = int(f.read())
+            for _ in range(50):  # the orphaned sleep is reaped by init; until then it may linger as a zombie
+                try:
+                    os.kill(child, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.1)
+            else:
+                self.fail("the formatter's child process survived the timeout")
+
+
 class HooksJson(unittest.TestCase):
     def test_hooks_json_shape(self):
         with open(HOOKS_JSON) as f:
