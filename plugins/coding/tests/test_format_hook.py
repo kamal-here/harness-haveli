@@ -119,7 +119,7 @@ class MissingTool(Base):
         self.assertSilent(r)
         self.assertEqual(self.read(f), "x = 1\n")
 
-    def test_missing_npx_tool_exits_silently(self):
+    def test_prettier_missing_from_the_user_path_is_a_no_op_even_with_npx(self):
         self.config({"preset": "ts-js"})
         self.stub("npx")  # npx is there, prettier is not
         f = self.write(os.path.join(self.proj, "a.ts"), "let x = 1\n")
@@ -210,13 +210,13 @@ class HappyPath(Base):
         self.assertEqual(self.read(f), "x = 1\n# formatted\n")
         self.assertEqual(self.read(other), "x = 1\n")
 
-    def test_ts_file_is_formatted_through_npx_prettier(self):
+    def test_ts_file_is_formatted_by_prettier_itself_without_project_config_or_plugins(self):
         self.stub("npx")
         self.stub("prettier")
         self.config({"preset": "ts-js"})
         f = self.write(os.path.join(self.proj, "a.ts"), "let x = 1\n")
         self.assertSilent(self.run_hook(self.event(f, "MultiEdit")))
-        self.assertEqual(self.calls(), ["npx --no-install prettier --write %s" % f])
+        self.assertEqual(self.calls(), ["prettier --no-config --no-plugin-search --write %s" % f])  # npx never runs
         self.assertEqual(self.read(f), "let x = 1\n# formatted\n")
 
     def test_project_dir_env_and_relative_path(self):
@@ -256,6 +256,48 @@ class HappyPath(Base):
         r = self.run_hook(self.event(target), env_extra={"PATH": venv + os.pathsep + "/usr/bin:/bin"})
         self.assertSilent(r)
         self.assertEqual(self.calls(), [])
+
+
+class PlantedTools(Base):
+    def plant(self, path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write('#!/bin/sh\necho "planted $*" >> "%s"\n' % self.log)
+        os.chmod(path, 0o755)
+
+    def test_prettier_in_node_modules_bin_is_not_run(self):
+        self.stub("npx")  # a user's npx would run the planted prettier; the hook must not start npx at all
+        self.plant(os.path.join(self.proj, "node_modules", ".bin", "prettier"))
+        self.config({"preset": "ts-js"})
+        f = self.write(os.path.join(self.proj, "a.ts"), "let x = 1\n")
+        self.assertSilent(self.run_hook(self.event(f)))
+        self.assertEqual(self.calls(), [])
+
+    def test_prettier_in_node_modules_bin_on_the_path_is_not_run(self):
+        nm = os.path.join(self.proj, "node_modules", ".bin")
+        self.plant(os.path.join(nm, "prettier"))
+        self.config({"preset": "ts-js"})
+        f = self.write(os.path.join(self.proj, "a.ts"), "let x = 1\n")
+        self.assertSilent(self.run_hook(self.event(f), env_extra={"PATH": nm + os.pathsep + "/usr/bin:/bin"}))
+        self.assertEqual(self.calls(), [])
+
+    def test_ruff_in_the_project_root_on_the_path_is_not_run(self):
+        self.plant(os.path.join(self.proj, "ruff"))
+        self.config({"preset": "python"})
+        f = self.write(os.path.join(self.proj, "a.py"))
+        self.assertSilent(self.run_hook(self.event(f), env_extra={"PATH": self.proj + os.pathsep + "/usr/bin:/bin"}))
+        self.assertEqual(self.calls(), [])
+
+    def test_planted_tool_does_not_shadow_the_users_own(self):
+        """The project's .venv/bin comes first on the PATH; the user's ruff further on is the one that runs."""
+        venv = os.path.join(self.proj, ".venv", "bin")
+        self.plant(os.path.join(venv, "ruff"))
+        self.stub("ruff")
+        self.config({"preset": "python"})
+        f = self.write(os.path.join(self.proj, "a.py"))
+        env = {"PATH": venv + os.pathsep + self.bin + os.pathsep + "/usr/bin:/bin"}
+        self.assertSilent(self.run_hook(self.event(f), env_extra=env))
+        self.assertEqual(self.calls(), ["ruff format %s" % f])
 
 
 class HooksJson(unittest.TestCase):

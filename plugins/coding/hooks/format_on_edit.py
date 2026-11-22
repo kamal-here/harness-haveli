@@ -10,15 +10,19 @@ Acts only when all of this holds, and otherwise does nothing at all:
   - the language has a `format` step that comes from a preset. That step gets the file, and only that file. A `format` you
     wrote in a language section of checks.json gets no files by the checks.json contract, so it would reformat the whole
     project on every edit; this hook does not run it.
-The step runs through lib/code_checks.py (argv, no shell, its own process group, killed after FORMAT_TIMEOUT seconds, well
-under the hook timeout of 15 s). Its output is discarded: the hook prints nothing, so the edited file on disk is the result.
-A preset step whose program or tool is not installed is skipped. The program is found with safefs.safe_which, so a
-binary on a PATH entry inside the project (an activated .venv, node_modules/.bin) or the plugin is never started by the hook.
+The step comes from lib/code_checks.py (preset, argv, no shell), but the hook does not run it as written. It runs the formatter
+itself and nothing else: `npx` and any other wrapper are never started (ts-js: `prettier --no-config --no-plugin-search
+--write FILE`, so a project config or plugin is never loaded; python: `ruff format FILE`). The formatter is found with
+safefs.safe_which, so the hook formats only with tools found on the user's own PATH (/usr/bin, /bin and PATH entries outside the
+project and the plugin). A binary that is only inside the project (node_modules/.bin, an activated .venv, the project root) is
+never run; when there is no such tool the hook does nothing, so with no prettier on the user's PATH the ts-js preset does
+nothing here (the manual `code-check` command keeps its own rules). The process runs in its own process group and is killed
+after FORMAT_TIMEOUT seconds, well under the hook timeout of 15 s. Its output is discarded: the hook prints nothing, so the
+edited file on disk is the result.
 
-Trust: `.claude/checks.json` is project data, not trusted. This hook runs only the formatters the project configured there,
-as the preset names (python: ruff format; ts-js: npx --no-install prettier --write), with your permissions and outside the
-sandbox. The user must trust the project before using this plugin in it. checks.json is read through safefs, so a link
-out of the project is refused.
+Trust: `.claude/checks.json` is project data, not trusted. It only chooses a preset; this hook runs only the formatters those
+presets name, taken from the user's own PATH, with your permissions and outside the sandbox. The user must trust the project
+before using this plugin in it. checks.json is read through safefs, so a link out of the project is refused.
 It never blocks and never raises: every error, an unreadable config, a bad preset, a formatter that fails or times out,
 ends with exit 0 and no output. Hooks run outside the sandbox; this one starts a process only after the checks above.
 """
@@ -73,6 +77,23 @@ def _target(root, event):
     return real if os.path.isfile(real) else None
 
 
+def _formatter_argv(step):
+    """The formatter's own argv from a preset step, never a wrapper: [tool, flags..., file], or None.
+
+    `npx --no-install prettier --write FILE` becomes `prettier --no-config --no-plugin-search --write FILE`. Any other
+    wrapper (a first word that is not the tool) is refused.
+    """
+    cmd, tool = step["cmd"], step["tool"]
+    if not isinstance(tool, str) or not tool or "/" in tool or tool not in cmd:
+        return None
+    if cmd[0] != tool and cmd[0] != "npx":
+        return None
+    argv = cmd[cmd.index(tool):]
+    if tool == "prettier":
+        argv = [tool, "--no-config", "--no-plugin-search"] + argv[1:]
+    return argv
+
+
 def _quiet_fds():
     """Point stdin, stdout and stderr at /dev/null so a formatter can write nothing into the hook's output."""
     null = os.open(os.devnull, os.O_RDWR)
@@ -101,13 +122,14 @@ def run():
     for step in steps:
         if step["name"] != "format" or step["source"] != "preset":
             continue
-        if code_checks.missing_tool(step, root):
+        argv = _formatter_argv(step)
+        if argv is None:
             return
-        program = safefs.safe_which(step["cmd"][0], root, os.path.dirname(HERE))
-        if program is None:                  # only on a PATH entry a sandboxed process could have written: do not run it
+        program = safefs.safe_which(argv[0], root, os.path.dirname(HERE))
+        if program is None:                  # not on the user's own PATH (or only inside the project): do not run it
             return
         _quiet_fds()
-        code_checks.run_step([program] + step["cmd"][1:], root, FORMAT_TIMEOUT)
+        code_checks.run_step([program] + argv[1:], root, FORMAT_TIMEOUT)
         return
 
 
