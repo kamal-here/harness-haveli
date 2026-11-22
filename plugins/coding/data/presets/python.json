@@ -1,0 +1,8 @@
+{
+  "lang": "python",
+  "steps": {
+    "format": {"cmd": ["ruff", "format"], "tool": "ruff", "target": true},
+    "lint": {"cmd": ["ruff", "check"], "tool": "ruff", "target": true},
+    "test": {"cmd": ["python3", "-m", "unittest"], "tool": "python3", "target": false}
+  }
+}
