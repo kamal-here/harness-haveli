@@ -1,0 +1,3 @@
+#!/bin/sh
+# code-check: run the project checks from .claude/checks.json (tests for now).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/code_checks.py" "$@"
