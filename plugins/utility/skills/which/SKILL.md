@@ -49,5 +49,5 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/workflow:to-work-plan`: Turn a grill file or an idea into a plan.md and a...
 
 ## coding
-- `/coding:diagnose`: Reproduces it, tests one cause at a time
+- `/coding:diagnose`: Finds the cause, then fixes it test-first
 - `/coding:tdd`: Walks red, green, refactor and records the red run

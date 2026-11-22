@@ -1,7 +1,7 @@
 ---
 name: diagnose
-description: Use when a bug is reported or behaviour is wrong. Reproduces it, tests one cause at a time, ends in a failing test and a fix.
-allowed-tools: Read Grep Glob Edit Write Bash Bash(code-redfirst *) Bash(code-check *) Bash(util-state *)
+description: Use when a bug is reported or behaviour is wrong. Finds the cause, then fixes it test-first.
+allowed-tools: Read Grep Glob Edit Write Bash(code-redfirst *) Bash(code-check *) Bash(util-state *)
 metadata:
   created_by: skill-manager
   created: 2026-11-23
@@ -25,7 +25,7 @@ Rules:
 4. Test the first hypothesis, then the next, one at a time. After each, run `util-state add --kind fact` with the hypothesis and whether it held. After 3 failed hypotheses, stop and suggest the `utility:debugger` tier to the user.
    Done when: one hypothesis held, or you stopped after 3 failed ones and named `utility:debugger`.
 5. Write one test for the cause, at the public interface. Run `code-redfirst red <id> -- <test command>`.
-   Done when: it exits 0, which means the test failed, and the failure shows the bug. Exit 1 means the test passed before any fix: stop and ask the user. Exit 2 means the command did not run: fix the command and try again.
+   Done when: it exits 0, which means the test failed, and the failure message shows the bug from step 1, not a typo or an import error. Exit 1 means the test passed before any fix: stop and ask the user. Exit 2 means the command did not run: fix the command and try again.
 6. Write the smallest fix. Leave every test as it is.
    Done when: the fix is saved and no test file changed after step 5.
 7. Run `code-redfirst green <id> -- <test command>` with exactly the argv of the red step. Then run `code-check --lang <lang>`, where `<lang>` names the language of the files you changed (`code-check --help` lists the names).
