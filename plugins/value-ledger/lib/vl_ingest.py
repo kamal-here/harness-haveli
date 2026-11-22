@@ -7,11 +7,12 @@ Contract:
     For each transcript, reads from the byte offset saved in DIR/cursors.json (a file already read to its end adds
     nothing; a file that shrank is read again from 0). Only complete lines (ending in a newline) are read, so a
     line still being written is picked up next time. Each assistant line with message.usage becomes one row in
-    DIR/rows.jsonl, deduped by requestId (the first row for an id wins). Rows hold numbers and ids only:
+    DIR/rows.jsonl, deduped by requestId (the row with the largest output_tokens wins, a tie keeps the first: a streamed response repeats its id on
+    every content block and the last line holds the final count). Rows hold numbers and ids only:
     ts, session, project, request_id, model, effort, input, output, cache_read, cache_creation. Message
     content, tool inputs and any description are never stored. Lines that are not JSON, and JSON lines of an
     unknown type, are skipped and counted. rows.jsonl and cursors.json are written atomically with safefs.
-    Prints: files=N added=N bad_json=N unknown=N missing=N
+    Prints: files=N added=N updated=N bad_json=N unknown=N missing=N
 Exit codes: 0 ok (also for a missing file, which is counted), 2 usage error or a data folder that cannot be written.
 """
 from __future__ import annotations
@@ -96,12 +97,17 @@ def _row(obj, path):
 def ingest(paths, data_dir):
     """Read each transcript from its cursor; return a counts dict."""
     rows = load_rows(data_dir)
-    seen = set(r.get("request_id") for r in rows if r.get("request_id"))
     cursors = _load_json(data_dir, CURSORS, {})
     if not isinstance(cursors, dict):
         cursors = {}
-    stats = {"files": 0, "added": 0, "bad_json": 0, "unknown": 0, "missing": 0}
+    stats = {"files": 0, "added": 0, "updated": 0, "bad_json": 0, "unknown": 0, "missing": 0}
+    by_id = {}
+    for r in rows:
+        if r.get("request_id"):
+            by_id.setdefault(r["request_id"], r)
     new_rows = []
+    added_ids = set()
+    updated_ids = set()
     for path in paths:
         key = os.path.abspath(path)
         try:
@@ -139,16 +145,26 @@ def ingest(paths, data_dir):
                 continue
             rid = row["request_id"]
             if rid:
-                if rid in seen:
-                    continue
-                seen.add(rid)
+                old = by_id.get(rid)
+                if old is None:
+                    by_id[rid] = row
+                    added_ids.add(rid)
+                    new_rows.append(row)
+                elif row["output"] > old.get("output", 0):
+                    # Streamed repeats: the last line of a response carries the final output_tokens, so the
+                    # row with the largest output wins (a tie keeps the first). Keeping the first would undercount.
+                    old.update(row)
+                    if rid not in added_ids and rid not in updated_ids:
+                        updated_ids.add(rid)
+                continue
             new_rows.append(row)
         cursors[key] = pos + end + 1
-    if new_rows:
+    if new_rows or updated_ids:
         text = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows + new_rows)
         safefs.write_text_atomic(data_dir, ROWS, text)
     safefs.write_text_atomic(data_dir, CURSORS, json.dumps(cursors, sort_keys=True, indent=1) + "\n")
     stats["added"] = len(new_rows)
+    stats["updated"] = len(updated_ids)
     return stats
 
 
@@ -162,7 +178,7 @@ def main(argv=None):
     except (OSError, safefs.SafeFsError) as e:
         print("vl-ingest: cannot write %s: %s" % (args.data, e), file=sys.stderr)
         return 2
-    print("files=%(files)d added=%(added)d bad_json=%(bad_json)d unknown=%(unknown)d missing=%(missing)d" % s)
+    print("files=%(files)d added=%(added)d updated=%(updated)d bad_json=%(bad_json)d unknown=%(unknown)d missing=%(missing)d" % s)
     return 0
 
 

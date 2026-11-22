@@ -15,6 +15,14 @@ def run(tool, *args):
     return subprocess.run(["sh", os.path.join(BIN, tool)] + list(args), capture_output=True, text=True)
 
 
+def asst(rid, out, model="model-alpha", inp=10, **extra):
+    d = {"type": "assistant", "requestId": rid, "sessionId": "sess-0001", "timestamp": "2026-11-20T12:00:00.000Z",
+         "effort": "medium", "message": {"model": model, "content": [], "usage": {
+             "input_tokens": inp, "output_tokens": out, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}}
+    d.update(extra)
+    return json.dumps(d) + "\n"
+
+
 def rows(data):
     with open(os.path.join(data, "rows.jsonl")) as f:
         return [json.loads(l) for l in f if l.strip()]
@@ -130,6 +138,31 @@ class Tracer(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         line = [l.split() for l in r.stdout.splitlines() if l.startswith("model-old")][0]
         self.assertEqual(line[1:5], ["6000"] * 4)
+
+    def test_streamed_request_keeps_the_largest_output_in_one_run(self):
+        with open(self.sess, "a") as f:
+            f.write(asst("req_S", 3) + asst("req_S", 90) + asst("req_S", 40))
+        run("vl-ingest", "--data", self.data, self.sess)
+        s = [x for x in rows(self.data) if x["request_id"] == "req_S"]
+        self.assertEqual([x["output"] for x in s], [90])
+
+    def test_streamed_request_updated_by_a_later_run(self):
+        with open(self.sess, "a") as f:
+            f.write(asst("req_S", 3))
+        run("vl-ingest", "--data", self.data, self.sess)
+        with open(self.sess, "a") as f:
+            f.write(asst("req_S", 90))
+        r = run("vl-ingest", "--data", self.data, self.sess)
+        self.assertIn("added=0", r.stdout)
+        self.assertIn("updated=1", r.stdout)
+        s = [x for x in rows(self.data) if x["request_id"] == "req_S"]
+        self.assertEqual([x["output"] for x in s], [90])
+        # a smaller repeat later changes nothing
+        with open(self.sess, "a") as f:
+            f.write(asst("req_S", 5))
+        r = run("vl-ingest", "--data", self.data, self.sess)
+        self.assertIn("updated=0", r.stdout)
+        self.assertEqual([x["output"] for x in rows(self.data) if x["request_id"] == "req_S"], [90])
 
 
 if __name__ == "__main__":
