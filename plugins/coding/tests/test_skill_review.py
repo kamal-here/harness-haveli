@@ -51,7 +51,7 @@ class ReviewSkill(unittest.TestCase):
 
     def test_no_push_or_merge_tool_is_allowed(self):
         raw = re.search(r"^allowed-tools: (.+)$", text(), re.M).group(1)
-        for word in ("push", "merge", "checkout", "switch", "reset"):
+        for word in ("push", "merge", "checkout", "switch", "reset", "branch", "rebase", "stash", "config"):
             self.assertNotIn(word, raw)
 
     def test_every_test_lie_is_named_in_the_reference(self):
@@ -69,6 +69,16 @@ class ReviewSkill(unittest.TestCase):
             self.assertEqual(len(cells), 3, row)
             self.assertTrue(all(cells), row)
 
+    def test_each_spotting_rule_carves_out_the_good_test(self):
+        rows = {r.split("|")[1].strip(): r for r in read(LIES).splitlines() if r.startswith("|")}
+        for lie, carve in (("tautological assert", "round trip of two inverse functions"),
+                           ("test that reads the source", "subject is a text file"),
+                           ("over-stubbed test that cannot fail", "change the stub's answer or break the code"),
+                           ("focused or skipped test without a reason", "`skipIf` or `skipUnless` with a reason"),
+                           ("assert on structure instead of behaviour", "is itself the result")):
+            self.assertIn(carve, rows[lie])
+        self.assertIn("`.only`", rows["focused or skipped test without a reason"])
+
     def test_skill_points_to_the_lies_reference(self):
         self.assertIn("references/test-lies.md", text())
 
@@ -78,14 +88,15 @@ class ReviewSkill(unittest.TestCase):
         code_step = next(i for i, s in enumerate(blocks) if "against `CODING_STANDARDS.md`" in s)
         self.assertLess(test_step, code_step)
         self.assertIn("test files first", blocks[test_step])
-        self.assertIn("tests first", rules(text()))
+        self.assertIn("Read the tests first, then the code.", rules(text()))
+        self.assertIn("Never judge the code before you know what the tests claim.", rules(text()))
 
     def test_confidence_threshold_is_80(self):
         t = text()
         self.assertIn("at least 80", rules(t))
         s = step_with("Score each item")[0]
         self.assertIn("under 80", s)
-        self.assertIn("0 to 100", s)
+        self.assertIn("100, 90, 80, 60, 40 or 20", s)
 
     def test_findings_are_validated_by_rereading_or_running(self):
         s = step_with("Validate each noted item")[0]
@@ -112,13 +123,48 @@ class ReviewSkill(unittest.TestCase):
 
     def test_no_commit_on_main_master_or_protected(self):
         self.assertIn("Commit fixes only on a feature branch", rules(text()))
-        self.assertIn("Refuse on `main`, `master` or any branch the project protects", rules(text()))
+        self.assertIn("Refuse on `main`, `master`, a detached head or any branch the project protects", rules(text()))
         s = step_with("git commit")[0]
         self.assertIn("If the branch is `main`, `master` or protected, do not commit", s)
         self.assertIn("git status --short --branch", s)
 
-    def test_never_merges_or_pushes(self):
-        self.assertIn("Never merge, never push", rules(text()))
+    def test_branch_is_detected_in_step_1_and_protected_means_report_only(self):
+        s = step_with("git status --short --branch")[0]
+        self.assertIn("first line, `## <branch>...<upstream>`", s)
+        self.assertIn("`## HEAD (no branch)` is a detached head", s)
+        self.assertIn("named as protected in `CLAUDE.md`", s)
+        self.assertIn("make no edit and no commit", s)
+
+    def test_fixes_are_only_made_on_a_feature_branch(self):
+        s = step_with("fix each kept finding")[0]
+        self.assertIn("On a feature branch, fix", s)
+        self.assertIn("On any other branch, list the fix in the report", s)
+
+    def test_never_merges_pushes_or_switches(self):
+        self.assertIn("Never merge, never push, never switch branch", rules(text()))
+
+    def test_staging_uses_explicit_paths_so_no_secret_is_swept_in(self):
+        r = rules(text())
+        self.assertIn("Stage explicit file paths only", r)
+        for bad in ("git add -A", "git add .", "git add -u", "git commit -a", "--amend", "--no-verify"):
+            self.assertIn(bad, r)
+        self.assertIn("Never stage a file that holds a secret", r)
+        s = step_with("git commit")[0]
+        self.assertIn("explicit paths you fixed", s)
+        self.assertIn("nothing else staged and no secret file", s)
+
+    def test_confidence_has_a_rubric_so_two_runs_agree(self):
+        s = step_with("Score each item")[0]
+        self.assertIn("one of 100, 90, 80, 60, 40 or 20", s)
+        for band in ("100: a command output shows it", "90: you re-read it", "80: it is real on a line the diff changed",
+                     "60 or less: it is a guess"):
+            self.assertIn(band, s)
+
+    def test_code_check_is_only_given_code_files(self):
+        s = step_with("Score each item")[0]
+        self.assertIn("exits 2 for any other extension", s)
+        self.assertIn("`--lang <lang>`", s)
+        self.assertIn("<fixed code files>", step_with("code-redfirst red")[0])
 
     def test_reviewer_is_never_the_author(self):
         self.assertIn("never the author", rules(text()))
