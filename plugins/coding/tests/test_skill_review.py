@@ -55,9 +55,10 @@ class ReviewSkill(unittest.TestCase):
             self.assertNotIn(word, raw)
 
     def test_every_test_lie_is_named_in_the_reference(self):
-        ref = read(LIES).lower()
-        for lie in ("tautological", "reads the source", "over-stubbed", "focused or skipped",
-                    "structure instead of behaviour"):
+        ref = read(LIES)
+        for lie in ("tautological assert", "test that reads the source",
+                    "over-stubbed test that cannot fail", "focused or skipped test without a reason",
+                    "assert on structure instead of behaviour"):
             self.assertIn(lie, ref)
 
     def test_each_lie_has_a_spot_and_a_fix_cell(self):
