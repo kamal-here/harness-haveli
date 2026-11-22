@@ -9,7 +9,8 @@ Contract:
     its parent session (project and session come from the folder names) with agent (the id) and agent_type
     (agentType from agent-<id>.meta.json, cut and cleaned like any id; "unknown" when the meta file is missing,
     broken, a link or too big). Meta is re-read on every run, so a meta file that appears later fixes the type
-    of rows already stored, and a subagent file that appears later joins its session. description is never read.
+    of rows already stored (a meta file that later goes missing or bad never turns a known type back into
+    "unknown"), and a subagent file that appears later joins its session. description is never read.
     For each transcript, reads from the byte offset saved in DIR/cursors.json together with a short fingerprint of
     the bytes just before it (a file already read to its end adds nothing; a file that shrank or was replaced is read
     again from 0, and rows already stored are not added twice). The file is read line by line, never whole: a line
@@ -25,8 +26,8 @@ Contract:
     type, are skipped and counted. rows.jsonl and cursors.json are written atomically with safefs. No cost is
     computed here.
     Prints: files=N added=N updated=N bad_json=N unknown=N too_long=N missing=N refused=N
-Exit codes: 0 ok (also for a missing file, which is counted), 2 usage error, or a data folder or ledger that cannot
-be read or written.
+Exit codes: 0 ok (also for a missing file, which is counted), 2 usage error, a --project that is not a readable
+folder (one line on stderr), or a data folder or ledger that cannot be read or written.
 """
 from __future__ import annotations
 
@@ -66,9 +67,12 @@ def _int(v):
 _UNSAFE = re.compile(r"[^\w.:/@+<>-]")
 
 
-def _str(v):
-    """An id or name: at most 100 characters, no spaces, control or escape characters."""
-    return _UNSAFE.sub("_", v)[:100] if isinstance(v, str) else ""
+def _str(v, n=100):
+    """An id or name: at most n (100) characters, no spaces, control or escape characters."""
+    return _UNSAFE.sub("_", v)[:n] if isinstance(v, str) else ""
+
+
+NAME_MAX = 255   # a folder name (project) is cleaned like an id but cut at the file system's own limit
 
 
 def _load_json(data_dir, name, default):
@@ -108,7 +112,7 @@ def _subagent(path):
     if not (name.startswith("agent-") and name.endswith(".jsonl")) or os.path.basename(d) != "subagents":
         return None
     sess_dir = os.path.dirname(d)
-    return (os.path.basename(os.path.dirname(sess_dir)), _str(os.path.basename(sess_dir)),
+    return (_str(os.path.basename(os.path.dirname(sess_dir)), NAME_MAX), _str(os.path.basename(sess_dir)),
             _str(name[len("agent-"):-len(".jsonl")]))
 
 
@@ -133,8 +137,8 @@ def _row(obj, path, sub=None):
     usage = msg.get("usage") if isinstance(msg, dict) else None
     if not isinstance(usage, dict):
         return None
-    session = _str(obj.get("sessionId")) or os.path.splitext(os.path.basename(path))[0]
-    project = os.path.basename(os.path.dirname(os.path.abspath(path)))
+    session = _str(obj.get("sessionId")) or _str(os.path.splitext(os.path.basename(path))[0])
+    project = _str(os.path.basename(os.path.dirname(os.path.abspath(path))), NAME_MAX)
     extra = {}
     if sub:
         project, session = sub[0], sub[1] or session
@@ -222,7 +226,10 @@ def _lines(f):
 
 def find_transcripts(project_dir):
     """Every .jsonl under project_dir (session files and subagents/agent-*.jsonl), sorted; links to folders are
-    not followed."""
+    not followed. Raises OSError when project_dir is not a readable folder (a folder below it that cannot be read
+    is skipped)."""
+    with os.scandir(project_dir):
+        pass
     out = []
     for root, dirs, files in os.walk(project_dir, followlinks=False):
         dirs.sort()
@@ -239,8 +246,11 @@ def ingest(paths, data_dir):
     stats = {"files": 0, "added": 0, "updated": 0, "bad_json": 0, "unknown": 0, "too_long": 0,
              "missing": 0, "refused": 0}
     by_id = {}
+    by_agent = {}                          # (session, agent) -> its rows, for the late-meta fix
     for r in rows:
         by_id.setdefault(_ident(r), r)
+        if r.get("agent"):
+            by_agent.setdefault((r.get("session"), r["agent"]), []).append(r)
     new_rows = []
     added_ids = set()
     updated_ids = set()
@@ -265,9 +275,13 @@ def ingest(paths, data_dir):
             by_id[ident] = row
             added_ids.add(ident)
             new_rows.append(row)
+            if row.get("agent"):
+                by_agent.setdefault((row["session"], row["agent"]), []).append(row)
         elif ident[0] == "r" and row["output"] > old.get("output", 0):
             # Streamed repeats: the last line of a response carries the final output_tokens, so the row with
             # the largest output wins (a tie keeps the first). Keeping the first would undercount.
+            if row.get("agent_type") == "unknown" and old.get("agent_type"):
+                row["agent_type"] = old["agent_type"]      # a meta file that went bad later must not erase the type
             old.update(row)
             if ident not in added_ids:
                 updated_ids.add(ident)
@@ -287,11 +301,12 @@ def ingest(paths, data_dir):
             sub = _subagent(key)
             if sub:
                 sub = sub + (_agent_type(key),)
-                for r in rows + new_rows:      # a meta.json that appeared or changed later fixes earlier rows
-                    if r.get("agent") == sub[2] and r.get("session") == sub[1] and r.get("agent_type") != sub[3]:
-                        r["agent_type"] = sub[3]
-                        if _ident(r) not in added_ids:
-                            updated_ids.add(_ident(r))
+                if sub[3] != "unknown":        # a meta.json that appeared or changed later fixes earlier rows;
+                    for r in by_agent.get((sub[1], sub[2]), ()):   # one that went missing or bad changes nothing
+                        if r.get("agent_type") != sub[3]:
+                            r["agent_type"] = sub[3]
+                            if _ident(r) not in added_ids:
+                                updated_ids.add(_ident(r))
             ctx["sub"] = sub
             pos = _cursor(cursors.get(key), f, size)
             f.seek(pos)
@@ -341,7 +356,11 @@ def main(argv=None):
         ap.error("give transcript files or --project DIR")
     paths = list(args.files)
     for d in args.project:
-        paths.extend(find_transcripts(d))
+        try:
+            paths.extend(find_transcripts(d))
+        except OSError as e:
+            print("vl-ingest: cannot read --project %r: %s" % (d, e.strerror or "not a folder"), file=sys.stderr)
+            return 2
     try:
         s = ingest(paths, args.data)
     except (OSError, safefs.SafeFsError) as e:
