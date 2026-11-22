@@ -383,12 +383,14 @@ class Timeout(unittest.TestCase):
             pidfile = os.path.join(tmp, "child.pid")
             script = os.path.join(tmp, "hang")
             with open(script, "w") as f:
-                f.write('#!/bin/sh\nsleep 30 &\necho $! > "%s"\nwait\n' % pidfile)
+                f.write('#!/bin/sh\nsleep 30 &\necho $! > "%s.tmp" && mv "%s.tmp" "%s"\nwait\n' % (pidfile, pidfile, pidfile))
             os.chmod(script, 0o755)
             start = time.monotonic()
-            status = format_on_edit._run([script], tmp, {"PATH": "/usr/bin:/bin"}, 0.5)
+            # 3 s leaves the script time to start its child even on a loaded machine (the gate runs checks side by side)
+            status = format_on_edit._run([script], tmp, {"PATH": "/usr/bin:/bin"}, 3.0)
             self.assertEqual(status, "timeout")
-            self.assertLess(time.monotonic() - start, 5)
+            self.assertLess(time.monotonic() - start, 10)
+            self.assertTrue(os.path.exists(pidfile), "the script did not start its child within the timeout")
             with open(pidfile) as f:
                 child = int(f.read())
             for _ in range(50):  # the orphaned sleep is reaped by init; until then it may linger as a zombie
