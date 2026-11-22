@@ -19,7 +19,7 @@ Rules:
 
 ## Steps
 1. Run `vl-ingest --data "${CLAUDE_PLUGIN_DATA}" --project "$HOME/.claude/projects"`. `--project` takes a projects folder and reads every session and subagent transcript under it; it can be given again for another folder.
-   Done when: it exits 0 and printed its `files=... added=...` line. Exit 2 means the folder or the data folder cannot be read: show the one error line and stop.
+   Done when: it exits 0 and printed its `files=... added=...` line. If the projects folder does not exist (exit 2, "cannot read --project"), tell the user there are no Claude Code transcripts to report yet and stop. Any other exit 2 means the data folder cannot be read: show the one error line and stop.
 2. Run `vl-report --data "${CLAUDE_PLUGIN_DATA}" --days N`, with N the number of days.
    Done when: it exits 0 and printed the tables. Exit 2 means a bad argument or price file: show the one error line and stop.
 3. Show the output of step 2 unchanged. Add nothing about savings.
