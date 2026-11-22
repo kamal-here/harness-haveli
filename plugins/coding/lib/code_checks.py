@@ -51,7 +51,7 @@ def load_config(cwd):
 
 
 def load_preset(name):
-    if not isinstance(name, str) or not NAME_RE.match(name):
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         raise UsageError("bad preset name %r" % (name,))
     path = os.path.join(PRESET_DIR, name + ".json")
     try:
@@ -97,11 +97,15 @@ def steps_for(cfg, lang, targets):
     return [steps[n] for n in STEPS if n in steps]
 
 
-def tool_installed(step, cwd):
+def missing_tool(step, cwd):
+    """Name what a preset step needs but cannot find, or None. Covers the program and, for npx, the tool it runs."""
+    if not shutil.which(step["cmd"][0]):
+        return step["cmd"][0]
     tool = step["tool"]
     if shutil.which(tool):
-        return True
-    return os.path.isfile(os.path.join(cwd, "node_modules", ".bin", tool))
+        return None
+    local = os.path.join(cwd, "node_modules", ".bin", tool)
+    return None if os.path.isfile(local) and os.access(local, os.X_OK) else tool
 
 
 def run_step(cmd, cwd, timeout):
@@ -180,8 +184,9 @@ def main(argv=None):
     ran = failed = 0
     for step in plan:
         name = step["name"]
-        if step["source"] == "preset" and not tool_installed(step, cwd):
-            print("skip %s: %s not installed" % (name, step["tool"]), flush=True)
+        missing = missing_tool(step, cwd) if step["source"] == "preset" else None
+        if missing:
+            print("skip %s: %s not installed" % (name, missing), flush=True)
             continue
         status, detail = run_step(step["cmd"], cwd, args.timeout)
         ran += 1

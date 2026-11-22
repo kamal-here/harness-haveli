@@ -126,9 +126,81 @@ class PythonPreset(Base):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
     def test_preset_name_cannot_escape_the_presets_folder(self):
-        self.config({"preset": "../../../etc/passwd"})
+        outside = os.path.join(self._tmp.name, "evil")
+        with open(outside + ".json", "w") as f:
+            json.dump({"lang": "python", "steps": {"test": {"cmd": ["evil"]}}}, f)
+        link = os.path.join(self._tmp.name, "link")
+        os.symlink(PRESETS, link)
+        names = ["../../../etc/passwd", "../" * 12 + outside.lstrip("/"), outside, "/etc/passwd", "..", ".",
+                 "python/../python", "link/python", "python\n", "Python", "", "..\\x", "python.json"]
+        for name in names:
+            with self.subTest(name=name):
+                self.config({"preset": name})
+                r = self.run_check("--lang", "python")
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertEqual(r.stdout, "")
+
+    def test_preset_value_of_the_wrong_type_exits_two(self):
+        for value in (1, {"a": "python"}, [["python"]], [None], True):
+            with self.subTest(value=value):
+                self.config({"preset": value})
+                self.assertEqual(self.run_check("--lang", "python").returncode, 2)
+
+    def test_bad_name_in_a_list_stops_the_run_before_any_step(self):
+        self.stub("ruff")
+        self.stub("python3")
+        self.config({"preset": ["python", "../x"]})
         r = self.run_check("--lang", "python")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_file_names_with_shell_characters_or_a_leading_dash_stay_plain_arguments(self):
+        self.stub("ruff")
+        self.stub("python3")
+        self.config({"preset": "python"})
+        odd = "a; touch pwned $(id) `id`.py"
+        dash = "-x.py"
+        r = self.run_check("--", odd, dash)  # '--' ends options, so -x.py reaches the file list
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        files = " ".join(os.path.abspath(n) for n in (odd, dash))
+        self.assertEqual(self.calls(), ["ruff format " + files, "ruff check " + files, "python3 -m unittest"])
+        self.assertFalse(os.path.exists("pwned"))
+        self.assertFalse(os.path.exists(os.path.join(self.proj, "pwned")))
+
+    def test_file_with_a_leading_dash_is_never_passed_as_a_bare_option(self):
+        self.stub("ruff")
+        self.stub("python3")
+        self.config({"preset": "python"})
+        self.run_check("--", "-x.py", "--version.py")
+        for line in self.calls():
+            for arg in line.split()[1:]:
+                self.assertFalse(arg.startswith("-") and arg.endswith(".py"), line)
+
+    def test_preset_step_whose_program_is_missing_is_skipped(self):
+        for t in ("node", "prettier", "eslint"):  # tools on PATH, but no npx
+            self.stub(t)
+        self.config({"preset": "ts-js"})
+        r = self.run_check("--lang", "ts-js")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("skip format: npx not installed", r.stdout)
+        self.assertIn("skip lint: npx not installed", r.stdout)
+
+    def test_override_step_with_a_missing_program_fails_instead_of_skipping(self):
+        self.stub("ruff")
+        self.stub("python3")
+        self.config({"preset": "python", "python": {"lint": ["no-such-linter", "."]}})
+        r = self.run_check("--lang", "python")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("fail lint (cannot start no-such-linter", r.stdout)
+        self.assertNotIn("skip lint", r.stdout)
+        self.assertEqual(r.stdout.splitlines()[-1], "code-check: fail")
+
+    def test_no_config_exits_three_even_when_tools_are_installed(self):
+        self.stub("ruff")
+        self.stub("python3")
+        r = self.run_check("--lang", "python")
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertEqual(self.calls(), [])
 
 
 class TsJsPreset(Base):
@@ -213,14 +285,15 @@ class Timeout(Base):
 
     def test_timeout_kills_grandchildren_too(self):
         marker = os.path.join(self._tmp.name, "grandchild-alive")
-        code = ("import subprocess,sys; subprocess.Popen([sys.executable,'-c',"
-                "'import time,pathlib; time.sleep(3); pathlib.Path(%r).write_text(\"x\")']); "
-                "import time; time.sleep(60)" % marker)
-        self.config({"python": {"test": [sys.executable, "-c", code]}})
+        grandchild = "import time, pathlib, sys; time.sleep(3); pathlib.Path(sys.argv[1]).write_text('x')"
+        code = ("import subprocess, sys, time; "
+                "subprocess.Popen([sys.executable, '-c', %r, sys.argv[1]]); time.sleep(60)" % grandchild)
+        self.config({"python": {"test": [sys.executable, "-c", code, marker]}})
         r = self.run_check("--lang", "python", "--timeout", "1")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        time.sleep(4)
-        self.assertFalse(os.path.exists(marker))
+        self.assertIn("timeout test", r.stdout)  # it timed out, it did not just crash
+        time.sleep(5)
+        self.assertFalse(os.path.exists(marker), "the grandchild outlived the timeout")
 
     def test_step_is_argv_only_even_with_a_timeout(self):
         self.config({"python": {"test": [sys.executable, "-c", "pass", "x; touch pwned"]}})
