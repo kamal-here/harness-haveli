@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 
-from _afk_helpers import AFK_PLAN, eligible_ids, make_work, pick_json, refused, sl, wf_afk, write
+from _afk_helpers import AFK_PLAN, eligible_ids, make_work, pick_json, refused, scratch_repo, sl, wf_afk, write
 from _run_helpers import FIXTURES, read
 
 EXPECTED = os.path.join(FIXTURES, "afk-plan.expected.json")
@@ -230,3 +230,25 @@ class FixtureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MissingBaseTests(unittest.TestCase):
+    def test_a_slice_whose_base_branch_is_missing_is_refused(self):
+        rtmp, repo = scratch_repo()
+        tmp, plan = make_work([("A", sl("A", kind="bug", paths=["a/**"])), ("B", sl("B", paths=["b/**"]))])
+        with rtmp, tmp:
+            ok = pick_json(plan, "--root", repo)
+            self.assertEqual(eligible_ids(ok), ["A", "B"])
+            p = pick_json(plan, "--root", repo, "--main", "trunk")
+            self.assertEqual(eligible_ids(p), [])
+            self.assertIsNone(p["picked"])
+            self.assertEqual(sorted(refused(p)), ["A", "B"])
+            self.assertIn("base branch trunk does not exist", refused(p)["A"])
+
+    def test_a_stacked_slice_whose_blocker_branch_is_missing_is_refused(self):
+        rtmp, repo = scratch_repo()
+        rows = [("A", sl("A", status="merge-ready", paths=["a/**"])), ("B", sl("B", blocked=["A"], kind="bug", paths=["b/**"]))]
+        tmp, plan = make_work(rows, plan_md="---\nbranch_prefix: me/tool\n---\n# x\n")
+        with rtmp, tmp:
+            p = pick_json(plan, "--root", repo)
+            self.assertIn("feat/me/tool/a does not exist", refused(p)["B"])

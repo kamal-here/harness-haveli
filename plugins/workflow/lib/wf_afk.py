@@ -122,8 +122,17 @@ def _repo_with_git(plan, given):
     return repo
 
 
+def _branch_exists(repo, branch):
+    try:
+        wf_paths.branch_sha(repo, branch)
+    except wf_paths.PathsError:
+        return False
+    return True
+
+
 def pick(plan, root, deny_files, main="main", prefix=None, worktrees=frontier.DEFAULT_WORKTREES):
     deny = wf_paths.deny_globs(root, deny_files)
+    git_root = root if root and os.path.exists(os.path.join(root, ".git")) else None
     slices, _ = wf_slices.check(plan)
     by_id = {s.id: s for s in slices if s.ok}
     exclude, eligible, refused, first, last = set(), [], [], None, None
@@ -136,6 +145,8 @@ def pick(plan, root, deny_files, main="main", prefix=None, worktrees=frontier.DE
             exclude.add(row["id"])
             s = by_id[row["id"]]
             why = refusal(s, deny)
+            if not why and git_root and not _branch_exists(git_root, row["base"]):
+                why = ["base branch %s does not exist in %s: create it, or pass --main" % (row["base"], git_root)]
             if why:
                 refused.append({"id": s.id, "reason": "; ".join(why)})
             else:
