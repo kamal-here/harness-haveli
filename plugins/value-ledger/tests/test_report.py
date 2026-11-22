@@ -115,6 +115,26 @@ class Tables(Env):
         self.assertNotIn("\r", out)
         self.assertIn("a_b_[31m", out)
 
+    def test_very_long_name_keeps_the_columns_aligned(self):
+        self.ledger([row(model="m" * 300, session="s1"), row(model="short", session="s2")])
+        out = self.rep("--days", "7")[1]
+        lines = out.split("top sessions")[0].strip().splitlines()[1:4]   # header and the two model rows
+        self.assertEqual(len({l.index("main") if "main" in l else l.index("where") for l in lines}), 1, lines)
+        self.assertLess(max(len(l) for l in out.splitlines()), 100)
+        self.assertIn("m" * 37 + "...", out)
+
+    def test_zero_total_tokens_shows_zero_share(self):
+        self.ledger([row(i=0, o=0, cr=0, cc=0)])
+        code, out, _ = self.rep("--days", "7")
+        self.assertEqual(code, 0)
+        self.assertIn("0.0%", out)
+
+    def test_shares_add_to_100_within_rounding(self):
+        self.ledger([row(session=str(n), i=n, o=0, cr=0, cc=0) for n in range(1, 8)])
+        sec = self.rep("--days", "7")[1].split("by model")[1].split("top sessions")[0]
+        shares = [int(a) * 10 + int(b) for a, b in re.findall(r"(\d+)\.(\d)%", sec)]
+        self.assertTrue(abs(sum(shares) - 1000) <= len(shares), shares)
+
     def test_empty_ledger(self):
         self.ledger([])
         self.assertEqual(self.rep("--days", "7")[1].strip(), "no rows")
@@ -181,6 +201,32 @@ class Cost(Env):
         for w in ("saving", "saved", "counterfactual", "would have"):
             self.assertNotIn(w, out)
 
+    def test_sums_stay_exact_beyond_28_digits(self):
+        # 1e40 tokens at $1/M is $1e34; the second row adds $0.999999, which a 28-digit sum would drop
+        self.ledger([row(i=10 ** 40, o=0, cr=0, cc=0), row(i=999999, o=0, cr=0, cc=0, session="s2"),
+                     row(model="model-beta", session="s3")])
+        _, out, _ = self.rep("--days", "7", "--prices", self.prices())
+        self.assertIn(">= $%d.9999 (some unknown)" % 10 ** 34, out)
+
+    def test_huge_price_with_a_positive_exponent_prints(self):
+        p = '{"currency": "USD", "tables": [{"from": "2026-01-01", "models": {"model-alpha": {"input": 1e30, ' \
+            '"output": 1, "cache_read": 1, "cache_write_5m": 1, "cache_write_1h": 1}}}]}'
+        self.ledger([row(i=1, o=0, cr=0, cc=0)])
+        code, out, _ = self.rep("--days", "7", "--prices", self.prices(raw=p))
+        self.assertEqual(code, 0)
+        self.assertIn("$1000000000000000000000000.0000", out)
+
+    def test_exact_cost_rounds_half_up_to_4_places(self):
+        self.ledger([row(i=1, o=0, cr=0, cc=0)])    # 1 token at $1/M = $0.000001
+        self.assertIn("cost $0.0000", self.rep("--days", "7", "--prices", self.prices())[1])
+        self.ledger([row(i=50, o=0, cr=0, cc=0)])   # $0.00005 rounds half up
+        self.assertIn("cost $0.0001", self.rep("--days", "7", "--prices", self.prices())[1])
+
+    def test_docstring_states_the_rounding_rule(self):
+        doc = vl_report.__doc__
+        self.assertIn("rounds half up", doc)
+        self.assertIn("rounds DOWN", doc)
+
     def test_money_code_uses_no_float(self):
         with open(os.path.join(PLUGIN, "lib", "vl_report.py")) as f:
             code = f.read().split('"""', 2)[2]
@@ -221,9 +267,54 @@ class Days(Env):
         self.assertIn("no dated rows", out)
         self.assertIn("undated: 1 rows", out)
 
-    def test_bad_days_exit_2(self):
-        for bad in ("0", "-3", "x"):
-            self.assertEqual(self.rep("--days", bad)[0], 2, bad)
+    def test_bad_days_exit_2_with_one_line(self):
+        self.ledger([row()])
+        for bad in ("0", "-3", "x", "", "1.5", "36501", "10000000000", "99999999999999999999", "\u0661"):
+            code, out, err = self.rep("--days", bad)
+            self.assertEqual(code, 2, bad)
+            self.assertEqual(out, "", bad)
+            self.assertEqual(len(err.strip().splitlines()), 1, (bad, err))
+
+    def test_largest_allowed_days_works(self):
+        self.ledger([row()])
+        code, out, _ = self.rep("--days", "36500")
+        self.assertEqual(code, 0)
+        self.assertIn("total tokens 10", out)
+
+    def test_missing_data_arg_is_one_line(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as c:
+            vl_report.main([], today=TODAY)
+        self.assertEqual(c.exception.code, 2)
+        self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
+
+    def test_offset_timestamps_convert_to_utc(self):
+        # --days 1 on 2026-11-20 keeps 2026-11-20T00:00:00Z onward
+        self.ledger([
+            row(ts="2026-11-20T01:00:00+05:00", session="prev"),     # 2026-11-19T20:00Z: out
+            row(ts="2026-11-19T23:30:00-02:00", session="next"),     # 2026-11-20T01:30Z: in
+            row(ts="2026-11-20T05:30:00+05:30", session="edge"),     # 2026-11-20T00:00Z exactly: in
+            row(ts="2026-11-20T05:29:59+0530", session="justout"),   # 2026-11-19T23:59:59Z: out
+            row(ts="2026-11-20T02:00:00.123456+02", session="hour"),  # 2026-11-20T00:00:00.12Z: in
+            row(ts="2026-11-20 00:00:00", session="naive"),          # no offset counts as UTC: in
+            row(ts="2026-11-20", session="dateonly"),                # in
+        ])
+        out = self.rep("--days", "1")[1]
+        for s in ("next", "edge", "hour", "naive", "dateonly"):
+            self.assertRegex(out, r"(?m)^%s\s" % s)
+        for s in ("prev", "justout"):
+            self.assertNotRegex(out, r"(?m)^%s\s" % s)
+        self.assertIn("total tokens 50", out)
+
+    def test_bad_time_or_offset_is_undated(self):
+        self.ledger([row(ts=t) for t in (
+            "2026-11-20T25:00:00Z", "2026-11-20T12:60:00Z", "2026-11-20T12:00:60Z", "2026-11-20T12:00:00+25:00",
+            "2026-11-20T12:00:00+05:75", "2026-11-20Tgarbage", "0001-01-01T00:00:00+05:00",
+            "9999-12-31T23:59:59-05:00")] + [row()])
+        code, out, _ = self.rep("--days", "7")
+        self.assertEqual(code, 0)
+        self.assertIn("undated: 8 rows", out)
+        self.assertIn("total tokens 10", out)
 
 
 class BadPrices(Env):
@@ -282,6 +373,11 @@ class Skill(unittest.TestCase):
         self.assertIn("Never state or estimate a savings", t)
         self.assertIn("exactly as `vl-report` gives them", t)
         self.assertIsNone(re.search(r"\$\s*\d", t))
+
+    def test_missing_projects_folder_is_told_to_the_user(self):
+        step1 = self.t.split("## Steps", 1)[1].split("\n2. ", 1)[0]
+        self.assertIn("does not exist", step1)
+        self.assertIn("stop", step1)
 
     def test_every_step_has_a_done_when(self):
         body = self.t.split("## Steps", 1)[1]
