@@ -1,0 +1,8 @@
+{
+  "lang": "ts-js",
+  "steps": {
+    "format": {"cmd": ["npx", "--no-install", "prettier", "--write"], "tool": "prettier", "target": true},
+    "lint": {"cmd": ["npx", "--no-install", "eslint"], "tool": "eslint", "target": true},
+    "test": {"cmd": ["node", "--test"], "tool": "node", "target": false}
+  }
+}
