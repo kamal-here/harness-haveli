@@ -28,6 +28,7 @@ class ImplementSkill(unittest.TestCase):
         self.assertIn("\ndisable-model-invocation: true\n", t)
         desc = re.search(r"^description: (.+)$", t, re.M).group(1)
         self.assertLessEqual(len(desc), 100)
+        self.assertIn("User-invoked", desc)
 
     def test_allowed_tools_are_scoped_and_never_bare_bash(self):
         raw = re.search(r"^allowed-tools: (.+)$", text(), re.M).group(1)
@@ -35,7 +36,7 @@ class ImplementSkill(unittest.TestCase):
         self.assertNotIn("Bash", tools)
         self.assertEqual(sorted(tools), sorted(
             ["Read", "Grep", "Glob", "Edit", "Write", "Bash(code-check *)",
-             "Bash(code-redfirst *)", "Bash(wf-gate *)", "Bash(util-state *)"]))
+             "Bash(code-redfirst *)", "Bash(wf-gate *)"]))
 
     def test_names_the_commands(self):
         t = text()
@@ -70,7 +71,8 @@ class ImplementSkill(unittest.TestCase):
     def test_code_check_on_changed_files_with_exit_3(self):
         s = [b for b in step_with("code-check") if "Exit 3" in b]
         self.assertEqual(len(s), 1)
-        self.assertIn("changed files", s[0])
+        self.assertIn("code-check <changed files>", s[0])
+        self.assertIn("with no files checks the whole project", s[0])
         self.assertIn("Exit 3 means no check is configured", s[0])
 
     def test_gate_only_when_workflow_installed_with_fallback(self):
@@ -81,6 +83,17 @@ class ImplementSkill(unittest.TestCase):
         self.assertIn("If `wf-gate` is not on the PATH", s[0])
         self.assertIn("by hand", s[0])
         self.assertIn("Exit 1 means", s[0])
+
+    def test_never_edits_the_slice_or_merges(self):
+        rules = text().split("## Steps", 1)[0]
+        self.assertIn("Never edit the slice file or its status", rules)
+        self.assertIn("Never merge, push or switch branch", rules)
+
+    def test_stops_and_asks_when_an_item_has_no_command(self):
+        s = step_with("wf-gate")[0]
+        self.assertIn("no command can check", s)
+        self.assertIn("stop and ask the user", s)
+        self.assertIn("Do not invent a check", s)
 
     def test_stays_inside_boundaries(self):
         self.assertIn("BOUNDARIES", text())
