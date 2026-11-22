@@ -25,7 +25,6 @@ def codes(plan_dir, **kw):
     kw.setdefault("root_dir", EMPTY)
     v5 = kw.pop("v5", False)
     _, findings = wf_plan.lint(plan_dir, **kw)
-    findings = [f for f in findings if f.code != "V5"]
     return [f.code for f in findings if f.code != "V5" or v5]
 
 
@@ -328,10 +327,16 @@ class V5Tests(unittest.TestCase):
     def test_an_hitl_slice_is_not_warned(self):
         tmp, root = self._plan("HITL")
         with tmp:
-            self.assertNotIn("V5", codes(root))
+            self.assertNotIn("V5", codes(root, v5=True))
 
     def test_one_checkable_item_clears_it(self):
-        text = slice_text("A", body=False) + "# A\n\n## OBJECTIVE\nA user can run it.\n\n## DONE-WHEN\n- [ ] Looks fine.\n- [ ] `ls .` exits 0.\n"
+        text = slice_text("A", body=False) + "# A\n\n## OBJECTIVE\nA user can run it.\n\n## CONTEXT\n- x\n\n## DONE-WHEN\n- [ ] Looks fine.\n- [ ] `ls .` exits 0.\n"
         tmp, root = make_plan({"01-a.md": text})
         with tmp:
             self.assertNotIn("V5", codes(root, v5=True))
+
+    def test_the_v5_helper_does_report_v5_when_asked(self):
+        tmp, root = self._plan("AFK")
+        with tmp:
+            self.assertIn("V5", codes(root, v5=True))
+            self.assertNotIn("V5", codes(root))
