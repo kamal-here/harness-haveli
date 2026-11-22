@@ -10,13 +10,15 @@ Contract:
       The slice must be in wf-frontier's dispatch list (blockers, paths, cap 2, type AFK). Sets status in-progress,
       writes <work>/reports/run/<id>.json and prints the slice file, branch, worktree and base. Exit 1 with the frontier's reason
       when the slice may not start.
-  wf-run next DIR ID --gate pass|fail [--review pass|fail] [--dry-run] [--json] [--reports R]
+  wf-run next DIR ID --gate pass|fail|manual [--review pass|fail] [--dry-run] [--json] [--reports R]
       Report the verdict of the round just finished and print ONE action:
         review                      the gate passed and no review ran: launch the fresh reviewer (status review)
         merge-ready                 gate and review passed (status merge-ready)
         dispatch-same <tier>        round 2: the same agent again, with the failure text (status in-progress)
         dispatch-fresh <tier>       round 3: a fresh agent one tier up (status in-progress)
         blocked                     round 4: nobody; status blocked, plus a `util-state add --kind blocker` command
+      --gate manual is the verdict for a `wf-gate` exit 3 (no item is machine-checkable): another round cannot help, so
+      the action is blocked at once with "DONE-WHEN not machine-checkable: rewrite the slice".
       A failed gate, or a failed review, or a gate that fails after the review, ends the round. --review is valid
       only when the slice is in status review. --dry-run writes nothing. A slice started by `wf-afk start` takes
       --gate pass only right after a passing `wf-afk check` (its last event is `path-check`).
@@ -159,6 +161,9 @@ def decide(rec, ladder, gate, review):
     rnd = 1 + sum(1 for e in events if e.get("action") in DISPATCH)
     agent = rec.get("current_tier") or rec["tier"]
     out = {"round": rnd, "next_round": rnd, "agent": agent, "action": None, "tier": None, "reason": ""}
+    if gate == "manual":  # gate exit 3: no item is checkable; another round cannot change that
+        out.update(action="blocked", reason="DONE-WHEN not machine-checkable: rewrite the slice")
+        return out
     if gate == "pass" and review is None:
         out.update(action="review", reason="the gate passed; launch the fresh reviewer in fix mode")
         return out
@@ -185,6 +190,9 @@ def decide(rec, ladder, gate, review):
 
 
 def _blocker(sid, rec, d):
+    if d["reason"].startswith("DONE-WHEN not machine-checkable"):
+        text = "%s blocked: DONE-WHEN not machine-checkable: rewrite the slice (wf-gate exited 3, no item can be checked); see reports/run/%s.json" % (sid, sid)
+        return text, "util-state add --kind blocker --source wf-run " + shlex.quote(text)
     agents = [e.get("agent") for e in rec.get("events", [])] + [d["agent"]]
     text = "%s blocked: the gate or review failed in %d rounds (agents: %s); see reports/run/%s.json" % (
         sid, d["round"], ", ".join(a for a in agents if a), sid)
@@ -455,7 +463,7 @@ def main(argv=None):
     p = sub.add_parser("next", help="record a verdict and print the next action")
     common(p)
     p.add_argument("id")
-    p.add_argument("--gate", choices=("pass", "fail"), required=True)
+    p.add_argument("--gate", choices=("pass", "fail", "manual"), required=True)
     p.add_argument("--review", choices=("pass", "fail"))
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--json", action="store_true")

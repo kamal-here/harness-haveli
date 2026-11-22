@@ -30,10 +30,16 @@ Ask the user one question at a time until the plan is clear, then write `WORKDIR
    If it prints no path, ask the user to run `/utility:work new <slug>` first, then stop.
    If this session is already long, say once that `/utility:fresh` gives a cleaner start, and go on.
    Done when: you hold the absolute path `<DIR>` of a WORK-PLAN folder.
-3. Load context. Read `GLOSSARY.md` (repo root) and `inputs/*` of the work folder when they exist. If you hold the topic, launch the `utility:scout` agent for a one-page summary of the code the topic touches. Give it a short brief:
-   - OBJECTIVE: summarise, in one page, the code that `<topic>` touches.
-   - CONTEXT: the topic and the repo root.
-   - DONE-WHEN: the reply lists `path:line` entries with a one-line note each.
+3. Load context. Read `GLOSSARY.md` (repo root) and `inputs/*` of the work folder when they exist. If you hold the topic, launch the `utility:scout` agent for a one-page summary of the code the topic touches. Give it a short brief with these headings, filled in:
+   ```
+   ## OBJECTIVE
+   Summarise, in one page, the code that `<topic>` touches.
+   ## CONTEXT
+   - The topic: `<topic>`. The repo root: `<root>`.
+   ## DONE-WHEN
+   - [ ] The reply lists `path:line` entries with a one-line note each.
+   - [ ] The final report ends with one status line.
+   ```
    If the topic is empty, skip the scout. Ask for the topic as your first question, then launch it.
    Done when: you can state, in one sentence, what you still need to learn. If the topic is empty, that sentence is your first question.
 4. Grill. Ask questions by the rules above until the end state, the scope, the main decisions and the acceptance checks are clear, or the limit is reached.

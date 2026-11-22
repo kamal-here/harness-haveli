@@ -152,6 +152,19 @@ class UsageTests(QaBase):
         self.assertIn("NOPE9", err)
         self.assertEqual(len(self.slices()), 3)
 
+    def test_blocked_by_twice_writes_both_ids(self):
+        rc, out, err = wf_qa_run("new", self.plan, "--title", "fix x", "--kind", "bug", "--type", "AFK",
+                                 "--blocked-by", "G1", "--blocked-by", "G2")
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn("blocked-by: [G1, G2]", read(os.path.join(self.plan, "slices", "04-fix-x.md")))
+
+    def test_one_unknown_id_among_two_still_refuses(self):
+        rc, out, err = wf_qa_run("new", self.plan, "--title", "fix x", "--kind", "bug", "--type", "AFK",
+                                 "--blocked-by", "G1", "--blocked-by", "NOPE9")
+        self.assertEqual(rc, 2)
+        self.assertIn("NOPE9", err)
+        self.assertEqual(len(self.slices()), 3)
+
     def test_bad_title_and_missing_folder_exit_2(self):
         self.assertEqual(wf_qa_run("new", self.plan, "--title", "a: b", "--kind", "bug", "--type", "AFK")[0], 2)
         self.assertEqual(wf_qa_run("new", self.plan, "--title", "  ", "--kind", "bug", "--type", "AFK")[0], 2)

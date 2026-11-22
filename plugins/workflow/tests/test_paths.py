@@ -525,3 +525,28 @@ class ReviewBypassTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GitFailureMessageTests(unittest.TestCase):
+    def test_a_failing_git_call_names_the_command_exit_code_stderr_and_cwd(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            with self.assertRaises(P.PathsError) as cm:
+                P.same_repo(d, d)
+            msg = str(cm.exception)
+            self.assertIn("rev-parse --git-common-dir", msg)
+            self.assertIn("exit 128", msg)
+            self.assertIn("not a git repository", msg)
+            self.assertIn(d, msg)
+
+    def test_empty_stderr_still_gives_a_message(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            with self.assertRaises(P.PathsError) as cm:
+                P._git(d, "diff", "--no-index", "--quiet", "/dev/null", __file__)
+            msg = str(cm.exception)
+            self.assertIn("exit 1", msg)
+            self.assertIn("no stderr", msg)
+            self.assertIn(d, msg)

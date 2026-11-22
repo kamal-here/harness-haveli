@@ -10,6 +10,8 @@ Contract:
       V2 warn   the first slice in dependency order touches one layer only ("too horizontal")
       V3 warn   a slice is bigger than slice_tokens (default 100000): its text plus the files under its `paths`,
                 at 4 bytes a token; set it with --slice-tokens or a `slice_tokens:` line in plan.md frontmatter
+      V5 warn   a `type: AFK` slice has no DONE-WHEN item the gate can check (every item would be `manual`, gate
+                exit 3); names the slice and an item (grammar: references/gate-grammar.md)
       V4 ERROR  two unfinished slices have overlapping `paths` and no BLOCKED-BY chain orders them
   Output: `file:line CODE message`, warnings end in " [warn]". Finished slices (done, closed) are skipped.
   A plan that fails `wf-dag check` prints its errors and exits 1 before any V check.
@@ -31,6 +33,7 @@ LIB = os.path.dirname(os.path.abspath(__file__))
 if LIB not in sys.path:
     sys.path.insert(0, LIB)
 
+import wf_gate_grammar  # noqa: E402
 import wf_slices  # noqa: E402
 from _vendor import frontmatter, safefs  # noqa: E402
 
@@ -359,6 +362,24 @@ def lint(plan_dir, root_dir=None, slice_tokens=None):
             size += int(math.ceil(_path_bytes(root, s.paths) / 4.0))
         if size > slice_tokens:
             out.append(_finding(s, "id", "V3", "%s is about %d tokens, over the limit of %d; split it" % (s.id, size, slice_tokens)))
+
+    for s in live:  # V5
+        if (s.type or "").upper() != "AFK":
+            continue
+        manual, any_check = [], False
+        for it in wf_gate_grammar.done_when_items(s.text or ""):
+            checks, why = wf_gate_grammar.parse_item(it.text)
+            if checks is None:
+                manual.append((it.text, why))
+            else:
+                any_check = True
+        if manual and not any_check:
+            text, why = manual[0]
+            text = text if len(text) <= 80 else text[:77] + "..."
+            more = " (and %d more)" % (len(manual) - 1) if len(manual) > 1 else ""
+            out.append(_finding(s, "id", "V5", "%s is AFK but no DONE-WHEN item is machine-checkable, e.g. `%s`%s (%s); the gate would "
+                                "exit 3 and the run would block. Rewrite one item in the gate grammar "
+                                "(references/gate-grammar.md) or make the slice HITL" % (s.id, text, more, why)))
 
     blockers = _blockers(slices)  # V4
     for n, a in enumerate(live):

@@ -277,3 +277,26 @@ class StartTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ManualGateTests(unittest.TestCase):
+    def test_a_manual_gate_blocks_and_never_says_retry(self):
+        tmp, plan = started("builder")
+        with tmp:
+            rc, j, out = nxt(plan, "--gate", "manual")
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(j["action"], "blocked")
+            self.assertEqual(j["status"], "blocked")
+            self.assertIn("DONE-WHEN not machine-checkable: rewrite the slice", j["reason"])
+            self.assertTrue(j["blocker_command"].startswith("util-state add --kind blocker"))
+            self.assertEqual(status_of(plan, "A"), "blocked")
+            self.assertNotIn("dispatch", out)
+
+    def test_text_output_names_the_blocker(self):
+        tmp, plan = started("builder")
+        with tmp:
+            rc, out, err = wf_run("next", plan, "A", "--gate", "manual")
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(out.splitlines()[0], "blocked")
+            self.assertIn("rewrite the slice", out)
+            self.assertIn("util-state add --kind blocker", out)

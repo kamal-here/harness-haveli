@@ -18,6 +18,8 @@ Write `WORKDIR/<work>/WORK-PLAN/{plan.md, slices/NN-slug.md, dag.json}` and show
 - A slice is a thin vertical path through every layer it needs, never one layer. The first slice is a tracer bullet: the smallest thing that runs end to end.
 - Each slice names one thing the user can run or see, in its OBJECTIVE or DONE-WHEN. `wf-plan lint` warns when none is there (V1).
 - Each slice fits one agent run: the slice text plus the files under its `paths` stay under 100000 tokens (V3). Prefer many thin slices.
+- A `type: AFK` DONE-WHEN item must be a command the gate can run: `` `CMD` exits 0 ``, `` `CMD` prints `X` ``, `` `PATH` exists `` or `` `PATH` contains `X` ``; join clauses with `and`.
+  Prose, placeholders and `lists`/`shows` verbs are `manual` and block the run. Grammar: `${CLAUDE_PLUGIN_ROOT}/references/gate-grammar.md`. `wf-plan lint` warns V5.
 - `type: AFK` when an agent can finish alone. `type: HITL` when the user must judge, decide or hold a secret.
 - `blocked-by` lists only real dependencies. Two slices whose `paths` overlap need a blocking edge, or narrower `paths` (V4 error).
 - `door: one-way` for hard-to-undo work: money, auth, secrets, hooks, guards. Set `needs: network` or `secrets` when true. `kind` is one of bug, infra, tracer, polish, refactor.
@@ -51,6 +53,6 @@ Write `WORKDIR/<work>/WORK-PLAN/{plan.md, slices/NN-slug.md, dag.json}` and show
    If the user asks for changes, return to step 6.
    On approval run `util-state add --kind decision --source user "board approved: <work> <N> slices"`.
    Done when: the user approved and the decision is recorded.
-9. Report the plan path, the board, any lint warnings that stay with the reason, and the next command: `/workflow:run` once it ships, else build the first slice by hand. End with one status line: `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`.
+9. Report the plan path, the board, any lint warnings that stay with the reason, and the next command: `/workflow:run`. End with one status line: `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`.
 
 User input: $ARGUMENTS

@@ -253,9 +253,10 @@ def _git(wt, *args, ok=(0,)):
         p = subprocess.run([git, "-C", wt, "-c", "core.fsmonitor=false"] + list(args), capture_output=True, env=env,
                            stdin=subprocess.DEVNULL, timeout=120)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise PathsError("git failed: %s" % exc)
+        raise PathsError("git %s could not run in %s: %s" % (" ".join(args), wt, exc))
     if p.returncode not in ok:
-        raise PathsError("git %s failed: %s" % (" ".join(args[:2]), p.stderr.decode("utf-8", "replace").strip()[:300]))
+        raise PathsError("git %s failed (exit %d) in %s: %s" % (" ".join(args), p.returncode, wt,
+                                                                p.stderr.decode("utf-8", "replace").strip()[:300] or "no stderr"))
     return p
 
 
