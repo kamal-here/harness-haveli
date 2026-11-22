@@ -12,7 +12,8 @@ Acts only when all of this holds, and otherwise does nothing at all:
     project on every edit; this hook does not run it.
 The step comes from lib/code_checks.py (preset, argv, no shell), but the hook does not run it as written. It runs the formatter
 itself and nothing else: `npx` and any other wrapper are never started (ts-js: `prettier --no-config --no-plugin-search
---write FILE`, so a project config or plugin is never loaded; python: `ruff format FILE`). The formatter is found with safefs.safe_which, so the hook
+--write FILE`, so a project config or plugin is never loaded; python: `ruff format --no-cache FILE`, so a `cache-dir` in the
+project's ruff config cannot make ruff write outside the project). The formatter is found with safefs.safe_which, so the hook
 formats only with tools found on the user's own PATH (/usr/bin, /bin and PATH entries outside the project and the plugin). A
 binary that is only inside the project (node_modules/.bin, an activated .venv, the project root) is never run; when there is no
 such tool the hook does nothing, so with no prettier on the user's PATH the ts-js preset does nothing here (the manual
@@ -103,6 +104,8 @@ def _formatter_argv(step):
     argv = cmd[cmd.index(tool):]
     if tool == "prettier":
         argv = [tool, "--no-config", "--no-plugin-search"] + argv[1:]
+    elif tool == "ruff" and argv[1:2] == ["format"]:
+        argv = argv[:2] + ["--no-cache"] + argv[2:]
     return argv
 
 

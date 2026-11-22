@@ -206,7 +206,7 @@ class HappyPath(Base):
         other = self.write(os.path.join(self.proj, "b.py"))
         r = self.run_hook(self.event(f, "Write"))
         self.assertSilent(r)  # the tool's own output does not reach the hook's output
-        self.assertEqual(self.calls(), ["ruff format %s" % f])
+        self.assertEqual(self.calls(), ["ruff format --no-cache %s" % f])
         self.assertEqual(self.read(f), "x = 1\n# formatted\n")
         self.assertEqual(self.read(other), "x = 1\n")
 
@@ -225,7 +225,7 @@ class HappyPath(Base):
         f = self.write(os.path.join(self.proj, "pkg.py"))
         ev = {"tool_input": {"file_path": "pkg.py"}}
         self.assertSilent(self.run_hook(ev, env_extra={"CLAUDE_PROJECT_DIR": self.proj}))
-        self.assertEqual(self.calls(), ["ruff format %s" % f])
+        self.assertEqual(self.calls(), ["ruff format --no-cache %s" % f])
 
     def test_link_that_stays_inside_root_is_formatted(self):
         self.stub("ruff")
@@ -234,7 +234,7 @@ class HappyPath(Base):
         link = os.path.join(self.proj, "link.py")
         os.symlink(real, link)
         self.assertSilent(self.run_hook(self.event(link)))
-        self.assertEqual(self.calls(), ["ruff format %s" % real])
+        self.assertEqual(self.calls(), ["ruff format --no-cache %s" % real])
 
     def test_failing_formatter_still_exits_zero_silently(self):
         self.stub("ruff", exit_code=1)
@@ -297,7 +297,7 @@ class PlantedTools(Base):
         f = self.write(os.path.join(self.proj, "a.py"))
         env = {"PATH": venv + os.pathsep + self.bin + os.pathsep + "/usr/bin:/bin"}
         self.assertSilent(self.run_hook(self.event(f), env_extra=env))
-        self.assertEqual(self.calls(), ["ruff format %s" % f])
+        self.assertEqual(self.calls(), ["ruff format --no-cache %s" % f])
 
 
 class CleanEnvironment(Base):
@@ -349,7 +349,7 @@ class CleanEnvironment(Base):
                    "RUFF_CACHE_DIR": self.outside, "LANG": "C", "LC_ALL": "C",
                    "PATH": os.pathsep.join([venv, self.proj, "", "rel/bin", self.bin, "/usr/bin", "/bin"])}
         self.assertSilent(self.run_hook(self.event(f), env_extra=hostile))
-        self.assertEqual(self.calls(), ["ruff format %s" % f])
+        self.assertEqual(self.calls(), ["ruff format --no-cache %s" % f])
         seen = self.seen_env("ruff")
         for k in ("NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONSTARTUP", "RUBYOPT", "LD_PRELOAD", "BASH_ENV",
                   "RUFF_CACHE_DIR", "CLAUDE_PROJECT_DIR"):
