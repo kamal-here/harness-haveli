@@ -29,7 +29,7 @@ The tools are `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-qa`, `.../bin/wf-dag` and `.../bi
    Done when: you hold the list the user confirmed.
 6. For each confirmed finding, in order, run `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-qa new <DIR> --title T --kind K --type Y [--blocked-by ID] [--paths GLOB ...] --objective O --context C --done-when D` (repeat `--context` and `--done-when` for more lines). On exit 1 or 2 show the message, fix the draft and run it once more; then stop and say what failed.
    Done when: each command printed `wf-qa: wrote slices/NN-slug.md (ID)`.
-7. Run `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-plan lint <DIR>`, then `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-dag board <DIR>`.
+7. Check the new slices' paths against the open slices: run `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-plan lint <DIR>`. For each V4 line that names a new slice, add the blocking edge it asks for: one slice must run after the other. Add the edge by editing only the `blocked-by:` line of the slice you just wrote (the one exception to the no-edit rule), listing every blocker, or narrow its `paths` the same way. Never edit an older slice. Then run `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-dag board <DIR>`.
    Done when: lint reports 0 errors and each new slice shows `ready` on the board.
 8. Tell the user the new ids and files, and that `/workflow:run` or `/workflow:afk once` picks up the AFK ones while a HITL one waits for them. End with one status line: `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`.
 
