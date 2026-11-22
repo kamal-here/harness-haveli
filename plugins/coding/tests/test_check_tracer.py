@@ -55,6 +55,46 @@ class CodeCheckTracer(unittest.TestCase):
             r = run("--lang", "python", "--cwd", d)
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
 
+    def _project(self, d, raw):
+        os.makedirs(os.path.join(d, ".claude"))
+        with open(os.path.join(d, ".claude", "checks.json"), "w") as f:
+            f.write(raw)
+
+    def test_command_runs_as_argv_without_a_shell(self):
+        # Shell metacharacters in the config must reach the program as plain text, never be interpreted.
+        with tempfile.TemporaryDirectory() as d:
+            self._project(d, '{"python": {"test": ["python3", "-c", "import sys; print(sys.argv[1])", "x; touch pwned"]}}')
+            r = run("--lang", "python", "--cwd", d)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("x; touch pwned", r.stdout)
+            self.assertFalse(os.path.exists(os.path.join(d, "pwned")))
+
+    def test_string_command_is_refused_not_run_in_a_shell(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._project(d, '{"python": {"test": "touch pwned"}}')
+            r = run("--lang", "python", "--cwd", d)
+            self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+            self.assertFalse(os.path.exists(os.path.join(d, "pwned")))
+
+    def test_non_string_argv_item_exits_three(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._project(d, '{"python": {"test": ["python3", 1]}}')
+            r = run("--lang", "python", "--cwd", d)
+            self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+
+    def test_malformed_config_exits_two(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._project(d, "{not json")
+            r = run("--lang", "python", "--cwd", d)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+    def test_command_runs_in_the_project_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._project(d, '{"python": {"test": ["python3", "-c", "import os; print(os.getcwd())"]}}')
+            r = run("--lang", "python", "--cwd", d)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn(os.path.realpath(d), [os.path.realpath(l) for l in r.stdout.splitlines()])
+
 
 if __name__ == "__main__":
     unittest.main()
