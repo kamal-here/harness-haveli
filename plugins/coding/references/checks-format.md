@@ -32,9 +32,13 @@ Format and lint get the files named on the command line, or `.` with `--lang`. T
 
 ## Output and exit codes
 
-One line per step: `pass <step>`, `fail <step> (exit N)`, `timeout <step> (after Ns)` or `skip <step>: <tool> not installed`. The last line is `code-check: pass`, `code-check: fail` or `code-check: nothing to run`.
+One line per step: `pass <step>`, `fail <step> (exit N)`, `fail <step> (cannot start ...)`, `timeout <step> (after Ns)` or `skip <step>: <tool> not installed`. The last line is `code-check: pass`, `code-check: fail` or `code-check: nothing to run`.
 
-A preset step whose tool is not on PATH is skipped and does not fail the run. For `npx` steps the tool is `prettier` or `eslint`, found on PATH or in `node_modules/.bin`. A step you wrote yourself is never skipped; if its program cannot start, it fails.
+A step that comes from a preset is skipped, and does not fail the run, when its program or tool is not installed. For `npx` steps both `npx` and the tool (`prettier` or `eslint`) must be found, on PATH or, for the tool, in `node_modules/.bin`; the skip line names the one that is missing. If every step is skipped, the run exits 3.
+
+A step you wrote in a language section is never skipped, even when it replaces a preset step. If its program cannot start, the line is `fail <step> (cannot start <program>: ...)` and the run exits 1.
+
+`.claude/checks.json` is project data, but its steps are commands that run with your permissions and are not checked. Run `code-check` only in projects you trust. Preset names are limited to lowercase letters, digits and `-` and never read a file outside `plugins/coding/data/presets/`. Files named on the command line are passed as absolute paths, so a name that starts with `-` cannot become an option.
 
 Each step has a timeout, 120 seconds by default, set with `--timeout SECONDS`. A step that runs longer is killed with its child processes and counts as a failure.
 
