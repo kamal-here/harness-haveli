@@ -109,6 +109,28 @@ class Tracer(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertIn("missing=1", r.stdout)
 
+    def _seed_big_ledger(self, n=6000):
+        os.makedirs(self.data)
+        with open(os.path.join(self.data, "rows.jsonl"), "w") as f:
+            for i in range(n):
+                f.write(json.dumps({"ts": "2026-11-01T00:00:00.000Z", "session": "old", "project": "p",
+                                    "request_id": "old_%d" % i, "model": "model-old", "effort": "",
+                                    "input": 1, "output": 1, "cache_read": 1, "cache_creation": 1}) + "\n")
+        self.assertGreater(os.path.getsize(os.path.join(self.data, "rows.jsonl")), 1048576)
+
+    def test_ledger_over_1mib_is_kept_not_replaced(self):
+        self._seed_big_ledger()
+        r = run("vl-ingest", "--data", self.data, self.sess)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(rows(self.data)), 6003)
+
+    def test_report_reads_ledger_over_1mib(self):
+        self._seed_big_ledger()
+        r = run("vl-report", "--data", self.data)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        line = [l.split() for l in r.stdout.splitlines() if l.startswith("model-old")][0]
+        self.assertEqual(line[1:5], ["6000"] * 4)
+
 
 if __name__ == "__main__":
     unittest.main()

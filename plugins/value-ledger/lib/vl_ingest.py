@@ -27,6 +27,8 @@ if LIB not in sys.path:
 
 from _vendor import safefs  # noqa: E402
 
+LEDGER_LIMIT = 256 * 1024 * 1024   # rows.jsonl is read whole (about 250 bytes a row)
+STATE_LIMIT = 16 * 1024 * 1024   # cursors.json
 ROWS = "rows.jsonl"
 CURSORS = "cursors.json"
 KNOWN_TYPES = frozenset((
@@ -44,22 +46,27 @@ def _str(v):
 
 
 def _load_json(data_dir, name, default):
+    """JSON file under data_dir, or default when it is missing or not valid JSON. A refused path is an error."""
     try:
-        return json.loads(safefs.read_text(data_dir, name))
-    except (OSError, ValueError, safefs.SafeFsError):
+        return json.loads(safefs.read_text(data_dir, name, limit=STATE_LIMIT))
+    except (FileNotFoundError, ValueError, RecursionError) as e:
+        if isinstance(e, safefs.SafeFsError):
+            raise
         return default
 
 
-def _load_rows(data_dir):
+def load_rows(data_dir):
+    """Every row in DIR/rows.jsonl; [] when the file is missing. Raises when it cannot be read (too big, a link):
+    treating that as empty would make the next write replace the whole ledger."""
     try:
-        text = safefs.read_text(data_dir, ROWS)
-    except (OSError, safefs.SafeFsError):
+        text = safefs.read_text(data_dir, ROWS, limit=LEDGER_LIMIT)
+    except FileNotFoundError:
         return []
     out = []
     for line in text.splitlines():
         try:
             r = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(r, dict):
             out.append(r)
@@ -88,7 +95,7 @@ def _row(obj, path):
 
 def ingest(paths, data_dir):
     """Read each transcript from its cursor; return a counts dict."""
-    rows = _load_rows(data_dir)
+    rows = load_rows(data_dir)
     seen = set(r.get("request_id") for r in rows if r.get("request_id"))
     cursors = _load_json(data_dir, CURSORS, {})
     if not isinstance(cursors, dict):

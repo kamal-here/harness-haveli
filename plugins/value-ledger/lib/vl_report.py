@@ -7,12 +7,11 @@ Contract:
     Reads DIR/rows.jsonl (written by vl-ingest) and prints one line per model:
     model, input, output, cache_read, cache_creation, then a total line. --session limits it to one session.
     With no rows it prints "no rows".
-Exit codes: 0 ok, 2 usage error.
+Exit codes: 0 ok, 2 usage error or a ledger that cannot be read (too big, a link).
 """
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 
@@ -21,24 +20,9 @@ if LIB not in sys.path:
     sys.path.insert(0, LIB)
 
 from _vendor import safefs  # noqa: E402
+from vl_ingest import load_rows  # noqa: E402
 
 FIELDS = ("input", "output", "cache_read", "cache_creation")
-
-
-def load_rows(data_dir):
-    try:
-        text = safefs.read_text(data_dir, "rows.jsonl")
-    except (OSError, safefs.SafeFsError):
-        return []
-    out = []
-    for line in text.splitlines():
-        try:
-            r = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(r, dict):
-            out.append(r)
-    return out
 
 
 def by_model(rows):
@@ -72,7 +56,11 @@ def main(argv=None):
     ap.add_argument("--data", required=True, help="data folder (rows.jsonl)")
     ap.add_argument("--session", help="only this session id")
     args = ap.parse_args(argv)
-    rows = load_rows(args.data)
+    try:
+        rows = load_rows(args.data)
+    except (OSError, safefs.SafeFsError) as e:
+        print("vl-report: cannot read %s: %s" % (os.path.join(args.data, "rows.jsonl"), e), file=sys.stderr)
+        return 2
     if args.session:
         rows = [r for r in rows if r.get("session") == args.session]
     print(render(rows))
