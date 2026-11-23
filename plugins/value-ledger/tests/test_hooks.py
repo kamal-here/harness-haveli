@@ -596,6 +596,8 @@ class DataDir(Base):
     def test_unset_is_refused(self):
         self.assertSilent(self.stop(env=self.env(data=False), data_arg=None))
         self.assertUntouched()
+        written = [n for _, _, files in os.walk(self.base) for n in files if n in ("rows.jsonl", "cursors.json")]
+        self.assertEqual(written, [])                                    # no fallback folder (cwd, HOME) either
 
     def test_empty_is_refused(self):
         self.assertSilent(self.stop(env=self.env({"CLAUDE_PLUGIN_DATA": ""}), data_arg=""))
@@ -664,9 +666,21 @@ class SafetySwitches(Base):
         self.assertEqual(len(self.rows()), 3)
 
     def test_sl_review_does_not_even_read_stdin(self):
-        r = subprocess.run(["/bin/sh", PYRUN, HOOK, "stop", "--data", self.data], stdin=subprocess.DEVNULL,
-                           capture_output=True, env=self.env({"SL_REVIEW": "1"}), cwd=self.base, timeout=30)
-        self.assertSilent(r)
+        # stdin stays open and empty: a hook that read it would wait until the timeout
+        p = subprocess.Popen(["/bin/sh", PYRUN, HOOK, "stop", "--data", self.data], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env({"SL_REVIEW": "1"}),
+                             cwd=self.base)
+        try:
+            p.wait(timeout=20)
+            out, err = p.stdout.read(), p.stderr.read()
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+            p.stdin.close()
+            p.stdout.close()
+            p.stderr.close()
+        self.assertEqual((p.returncode, out, err), (0, b"", b""))
 
     def test_source_starts_no_program_and_opens_no_network(self):
         with open(HOOK) as f:
@@ -1036,7 +1050,7 @@ class TimeBudget(Base):
         r = self.stop(env=self.env({"VL_HOOK_BUDGET": "0.000001"}))
         self.assertSilent(r)
         self.assertEqual(self.rows(), [])
-        self.assertTrue(all(c.get("pos", 0) == 0 for c in self.cursors().values()))
+        self.assertEqual(self.cursors(), {})                             # not even opened after the deadline
         self.assertSilent(self.stop())
         self.assertEqual(len(self.rows()), 3)
 
