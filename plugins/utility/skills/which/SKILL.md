@@ -56,4 +56,6 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 
 ## value-ledger
 - `/value-ledger:log`: User-invoked: tag this session with an outcome and your own estimate
+- `/value-ledger:payoff`: User-invoked: show cost per outcome kind and untagged spend
 - `/value-ledger:report`: User-invoked: show tokens, share and cost by model and subagent type
+- `value-ledger:value-analyst`: explaining a value-ledger payoff or report table in plain words
