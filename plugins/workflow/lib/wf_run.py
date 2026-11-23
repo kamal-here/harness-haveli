@@ -30,7 +30,9 @@ Contract:
   wf-run adopt DIR ID --worktree PATH
       A sandboxed session cannot commit in a worktree it did not create (plan note N2), so the builder runs in an Agent
       `isolation: "worktree"` checkout (brief --isolated: its first command is `git branch -m <branch>`, and for a stacked
-      slice its second is `git merge --ff-only <blocker branch>`). adopt records the path the builder reported with `pwd`,
+      slice its second is `git merge --no-edit <blocker branch>`, a plain merge: the builder's worktree is cut from main, which
+      has usually moved since the blocker's branch was cut, so a fast-forward would be refused; on a conflict the builder
+      runs `git merge --abort` and stops BLOCKED). adopt records the path the builder reported with `pwd`,
       after checking that the checkout is on the slice's branch. Later briefs, the gate and the reviewer use that path.
   wf-run sync DIR [--main B] [--root R] [--dry-run]
       A slice in status merge-ready becomes done only when `git branch --merged <main>` lists its branch (the user
@@ -298,14 +300,19 @@ def build_brief(plan, s, rec, ladder, role, rnd, note, isolated=False):
                            "the checkout the slice's branch name. Run every command there. Commit there; never merge, push or "
                            "switch branch." % _tick("git branch -m " + branch))
             if rec.get("stacked_on"):
-                context.append("The slice builds on the unmerged branch %s. Your second command is %s. If it is refused, stop "
-                               "with `BLOCKED`: the user merges that branch first." % (_tick(base), _tick("git merge --ff-only " + base)))
+                # Your worktree is cut from the current main, the blocker's branch was cut earlier: main has usually moved, so a
+                # fast-forward is refused. A plain merge brings both; a conflict is the user's to resolve, never the builder's.
+                context.append("The slice builds on the unmerged branch %s. Your second command is %s: a plain merge, which is "
+                               "the only merge you run. If it stops on a conflict, run %s, then stop with `BLOCKED` naming the "
+                               "conflicting files; resolve nothing yourself."
+                               % (_tick(base), _tick("git merge --no-edit " + base), _tick("git merge --abort")))
         else:
             context.append("The worktree %s exists on branch %s (from %s). %sRun every command there. Commit there; never merge, "
                            "push or switch branch." % (_tick(wt), _tick(branch), _tick(base), stacked))
-        done = ["%s exits 0." % _tick(gate),
-                "`git log --oneline %s..HEAD` lists your commits on %s." % (base, _tick(branch)),
-                report]
+        log = "`git log --oneline %s..HEAD` lists your commits on %s." % (base, _tick(branch))
+        if isolated and rec.get("stacked_on"):
+            log += " Commits that came with main appear too."
+        done = ["%s exits 0." % _tick(gate), log, report]
     else:
         reviewer = rec.get("reviewer", "sonnet")
         model = "reviewer / %s" % ladder["reviewer_models"][reviewer]
