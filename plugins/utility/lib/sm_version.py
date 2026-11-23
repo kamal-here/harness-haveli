@@ -230,11 +230,12 @@ def main(argv=None):
         given = ([a.plugin_pos] if a.plugin_pos is not None else []) + a.plugin_opt
         names = list(dict.fromkeys(given))
         if len(names) > 1:
-            raise VersionError("different plugins given: %s" % ", ".join(names))
+            raise VersionError("different plugins given: %s" % ", ".join(repr(n) for n in names))
         only = names[0] if names else None
-        known = [n for n, _p in sm_common.marketplace_plugins(root) if n]
-        if only and only not in known:
-            raise VersionError("unknown plugin %r (marketplace has: %s)" % (only, ", ".join(known) or "none"))
+        # Checked before any file is read, so a name such as `../x` never reaches a path. Only the
+        # name is echoed, repr-escaped, so the error stays one line without terminal control bytes.
+        if only and only not in [n for n, _p in sm_common.marketplace_plugins(root) if n]:
+            raise VersionError("unknown plugin %r; see .claude-plugin/marketplace.json" % only)
         return cmd_check(root, only)
     except VersionError as exc:
         print("sm-version: %s" % exc, file=sys.stderr)

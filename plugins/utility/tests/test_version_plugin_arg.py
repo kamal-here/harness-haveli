@@ -91,6 +91,39 @@ class PluginArgTests(unittest.TestCase):
         self.assertEqual(len(err.strip().splitlines()), 1, (a, err))
         return err
 
+    def test_leading_dash_is_a_usage_error(self):
+        code, out, err = self.check("-beta")  # argparse: unrecognized option, usage on stderr
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("-beta", err)
+        code, out, err = H.run_bin("sm-version", "check", "--root", self.root, "--", "-beta")
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(err.strip(), "sm-version: unknown plugin '-beta'; see .claude-plugin/marketplace.json")
+
+    def test_path_outside_the_root_is_never_read(self):
+        outside = H.tempdir()
+        self.addCleanup(shutil.rmtree, outside, True)
+        write(os.path.join(outside, ".claude-plugin", "plugin.json"), json.dumps({"name": "x", "version": "1.0.0"}))
+        rel = os.path.relpath(outside, os.path.join(self.root, "plugins"))
+        for name in (rel, outside):
+            with self.subTest(name=name):
+                err = self.assert_usage_error(name)
+                self.assertNotIn(self.root, err)
+                self.assertNotIn("plugin.json", err)
+
+    def test_error_line_echoes_only_the_plugin_name(self):
+        err = self.assert_usage_error("nope")
+        self.assertNotIn("alpha", err)
+        self.assertNotIn("beta", err)
+        self.assertNotIn(self.root, err)
+
+    def test_control_bytes_in_a_name_are_escaped(self):
+        bad = "x\x1b[2Jy\nz"
+        for a in ((bad,), ("alpha", "--plugin", bad)):
+            with self.subTest(a=a):
+                err = self.assert_usage_error(*a)
+                self.assertNotIn("\x1b", err)
+                self.assertIn(repr(bad), err)
+
     def test_abbreviated_flag_matches_positional(self):
         self.assertEqual(self.check("--plug", "alpha")[0], 0)
         self.assertEqual(self.check("--plug", "beta")[0], 1)
