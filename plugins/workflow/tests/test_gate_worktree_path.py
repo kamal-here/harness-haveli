@@ -161,7 +161,9 @@ class PrivateFolder(Base):
         write_tool(os.path.join(self.wt_bin(root=self.sc.repo), "sm-validate"), "REPO COPY")
         rc, out, err = self.run_gate(["`printenv PATH` exits 0"], "--allow-main", "--json", cwd=self.sc.repo)
         self.assertEqual(rc, 0, out + err)
-        self.assertNotIn("wf-gate-bin-", json.loads(out)["items"][0]["checks"][0]["output"])
+        # the child PATH is the parent's, unchanged (not a substring test: a gate running this suite has its own
+        # private folder on the PATH it hands down)
+        self.assertEqual(json.loads(out)["items"][0]["checks"][0]["output"].strip(), self.env["PATH"])
 
     def test_it_is_mode_0700_and_holds_only_launchers_of_bare_tools(self):
         write_tool(os.path.join(self.wt_bin(), "brief-lint"), "WT LINT")
@@ -514,7 +516,9 @@ class MainCheckoutGetsNothingAdded(Base):
         rc, out, err = self.run_gate(["`sm-validate` prints `%s`" % MAIN_COPY, "`printenv PATH` exits 0"],
                                      "--allow-main", "--json", cwd=plain)
         self.assertEqual(rc, 0, out + err)
-        self.assertNotIn("wf-gate-bin-", json.loads(out)["items"][1]["checks"][0]["output"])
+        # the child PATH is the parent's, unchanged (not a substring test: a gate running this suite has its own
+        # private folder on the PATH it hands down)
+        self.assertEqual(json.loads(out)["items"][1]["checks"][0]["output"].strip(), self.env["PATH"])
         self.assertEqual(self.leftovers(), [])
 
     def test_a_link_out_of_the_main_checkout_is_not_looked_at(self):
