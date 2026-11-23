@@ -186,9 +186,11 @@ class LoadTests(unittest.TestCase):
         with self.assertRaises(vl_prices.PriceError, msg=text):
             vl_prices.load(self.write(text))
 
-    def test_shipped_file_loads_empty(self):
+    def test_shipped_file_loads(self):
+        """The user owns the prices, so this checks validity only, not emptiness or any value."""
         t = vl_prices.load(vl_prices.DEFAULT_PATH)
-        self.assertEqual(t["tables"], [])
+        self.assertEqual(t["currency"], "USD")
+        self.assertGreaterEqual(len(t["tables"]), 1)
 
     def test_valid(self):
         t = vl_prices.load(self.write(
