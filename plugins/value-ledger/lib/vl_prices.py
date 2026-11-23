@@ -23,6 +23,8 @@ cost_detail(model, usage, prices, day) -> {"usd": Decimal or None, "cache_tier_a
   counts 0, but a usage with none of these keys is unknown (None). A key that is present must be a non-negative
   int (not a bool, float, string, None or negative number); otherwise the cost is unknown (None), never 0, because
   a corrupt count must not turn into a made-up dollar figure. Other keys are ignored.
+  Zero tokens: when every present count is 0, the cost is Decimal(0) whatever the model or day (no price needed).
+  A row with any token and no price stays unknown.
   Cache tier: a row with only the unsplit "cache_creation" (what vl-ingest stores) has it priced at the 5m write
   price, and cache_tier_assumed is True. That is an assumption: if some of those tokens were 1h writes, the
   cost is an undercount whenever the 1h price is above the 5m price (the usual case), and it is never an
@@ -181,7 +183,20 @@ def cost_detail(model, usage, prices, day):
         raise PriceError("day must be an existing date as YYYY-MM-DD, got %r" % (day,))
     unknown = {"usd": None, "cache_tier_assumed": False}
     prices = validate(prices)
-    if not isinstance(model, str) or not model or not isinstance(usage, dict):
+    if not isinstance(usage, dict):
+        return unknown
+    n = {}
+    for k in USAGE_KEYS:
+        if k in usage:
+            v = usage[k]
+            if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+                return unknown  # a corrupt count is unknown, never 0
+            n[k] = v
+    if not n:
+        return unknown
+    if not any(n.values()):
+        return {"usd": Decimal(0), "cache_tier_assumed": False}  # zero tokens cost nothing, whatever the model
+    if not isinstance(model, str) or not model:
         return unknown
     table = None
     for t in prices["tables"]:  # ascending by "from" (validated)
@@ -193,15 +208,6 @@ def cost_detail(model, usage, prices, day):
         return unknown
     p = _pick(table["models"], model)
     if p is None:
-        return unknown
-    n = {}
-    for k in USAGE_KEYS:
-        if k in usage:
-            v = usage[k]
-            if isinstance(v, bool) or not isinstance(v, int) or v < 0:
-                return unknown  # a corrupt count is unknown, never 0
-            n[k] = v
-    if not n:
         return unknown
     split = "cache_write_5m" in n or "cache_write_1h" in n
     w5 = n.get("cache_write_5m", 0) if split else n.get("cache_creation", 0)
