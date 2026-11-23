@@ -1,0 +1,3 @@
+#!/bin/sh
+# vl-html: write the report and payoff as one self-contained HTML file (see lib/vl_html.py).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/vl_html.py" "$@"
