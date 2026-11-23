@@ -18,8 +18,10 @@ Safety, each point has a test in tests/test_hooks.py:
   2. SL_REVIEW=1 in the environment exits before anything is read.
   3. A transcript path is used only when, walked component by component from ~/.claude/projects (or $CLAUDE_CONFIG_DIR/projects),
      every component below that folder is a real folder and the last one is a regular .jsonl file: a path outside, behind a
-     file link or a directory link, a FIFO, a device or a missing file does nothing. The ingest then gets the walked path
-     and opens it with O_NOFOLLOW.
+     file link or a directory link, a FIFO, a device or a missing file does nothing. The ingest then gets the walked path,
+     and every file it opens (transcript and meta.json) is opened again component by component from a descriptor on the
+     projects folder with O_NOFOLLOW (_open_below), so a folder swapped for a link between the check and the open is
+     refused at the open.
   4. The data dir is ${CLAUDE_PLUGIN_DATA}: absolute, not a link, not inside the projects folder. Given both as --data and in
      the environment, the two must agree. Unset, relative or refused: nothing is done.
   5. Lock: DATA/hooks.lock, created with O_CREAT|O_EXCL, mode 0600, "pid timestamp" inside. A held lock (younger than 120 s)
@@ -349,6 +351,48 @@ def _limit_time(vl, deadline):
     return True
 
 
+def _open_below(root_real, path):
+    """Open `path`, a file below root_real, one component at a time from a descriptor on root_real with O_NOFOLLOW, so a
+    folder swapped for a link after the path check is refused here, at the open. -> (binary file, size); raises OSError."""
+    if not isinstance(path, str) or not path.startswith(root_real + os.sep):
+        raise OSError("outside the projects folder")
+    parts = path[len(root_real) + 1:].split(os.sep)
+    if not all(parts) or ".." in parts or "." in parts:
+        raise OSError("not a plain path below the projects folder")
+    file_flags = os.O_RDONLY | _flag("O_NOFOLLOW") | _flag("O_NONBLOCK") | _flag("O_CLOEXEC") | _flag("O_BINARY")
+    if os.open in getattr(os, "supports_dir_fd", ()):
+        dir_flags = os.O_RDONLY | _flag("O_DIRECTORY") | _flag("O_NOFOLLOW") | _flag("O_CLOEXEC")
+        dfd = os.open(root_real, dir_flags)
+        try:
+            for part in parts[:-1]:
+                nxt = os.open(part, dir_flags, dir_fd=dfd)
+                os.close(dfd)
+                dfd = nxt
+            fd = os.open(parts[-1], file_flags, dir_fd=dfd)
+        finally:
+            os.close(dfd)
+    else:                                             # no openat (Windows): check the walk again just before the open
+        if _walk(parts, root_real, "file") is None:
+            raise OSError("refused")
+        fd = os.open(path, file_flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("not a regular file")
+        return os.fdopen(fd, "rb"), st.st_size
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _confine(vl, root_real):
+    """Make every transcript and meta.json open of the ingest go through _open_below. False when it cannot be done."""
+    if not callable(getattr(vl, "_open_transcript", None)):
+        return False
+    vl._open_transcript = lambda path: _open_below(root_real, path)
+    return True
+
+
 def _regular(paths):
     """Only paths that are regular files (not links) now; the ingest also opens them with O_NOFOLLOW."""
     out = []
@@ -416,7 +460,7 @@ def run():
     if ident is None:
         return
     try:
-        if _limit_time(vl, START + _budget()):
+        if _confine(vl, root_real) and _limit_time(vl, START + _budget()):
             vl.ingest(paths, data)
     finally:
         _release(os.path.join(data, LOCK), ident)

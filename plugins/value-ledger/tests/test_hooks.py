@@ -531,6 +531,57 @@ class PathFunctions(Base):
         self.assertIsNone(self.hook._project_dir(os.path.join(self.outside, "a.jsonl"), self.roots, self.real))
 
 
+class OpenRace(Base):
+    """A folder that passes the path check and is swapped for a link before the ingest opens the file is refused."""
+
+    SWAP = (
+        "import io, json, os, shutil, sys\n"
+        "import importlib.util\n"
+        "spec = importlib.util.spec_from_file_location('h', %(hook)r)\n"
+        "h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)\n"
+        "real = h._acquire\n"
+        "def swap(d):\n"
+        "    shutil.rmtree(%(sub)r); os.symlink(%(out)r, %(sub)r)\n"
+        "    return real(d)\n"
+        "h._acquire = swap\n"
+        "sys.argv = ['h', 'stop', '--data', %(data)r]\n"
+        "h.main()\n"
+    )
+
+    def test_folder_swapped_for_a_link_after_the_check_is_not_read(self):
+        sub = os.path.join(self.proj, "sub")
+        out = os.path.join(self.outside, "sub")
+        os.makedirs(sub)
+        os.makedirs(out)
+        with open(os.path.join(sub, "s.jsonl"), "w") as f:
+            f.write(asst("req_INSIDE", 1))
+        with open(os.path.join(out, "s.jsonl"), "w") as f:
+            f.write(asst("req_OUTSIDE", 1))
+        code = self.SWAP % {"hook": HOOK, "sub": sub, "out": out, "data": self.data}
+        r = subprocess.run([sys.executable, "-I", "-c", code],
+                           input=json.dumps({"transcript_path": os.path.join(sub, "s.jsonl")}).encode(),
+                           capture_output=True, env=self.env(), cwd=self.base, timeout=60)
+        self.assertSilent(r)
+        self.assertNotIn("req_OUTSIDE", [x["request_id"] for x in self.rows()])
+        self.assertNotIn(os.path.join(sub, "s.jsonl"), self.cursors())
+
+    def test_open_below_walks_without_links(self):
+        hook = load_hook()
+        real = os.path.realpath(self.projects)
+        f, size = hook._open_below(real, self.session)
+        with f:
+            self.assertEqual(len(f.read()), size)
+        shutil.copy(self.session, os.path.join(self.outside, "s.jsonl"))
+        os.symlink(self.outside, os.path.join(self.proj, "linkdir"))
+        os.symlink(self.session, os.path.join(self.proj, "l.jsonl"))
+        os.mkfifo(os.path.join(self.proj, "f.jsonl"))
+        for bad in (os.path.join(self.proj, "linkdir", "s.jsonl"), os.path.join(self.proj, "l.jsonl"),
+                    os.path.join(self.proj, "f.jsonl"), os.path.join(self.outside, "s.jsonl"),
+                    os.path.join(real, "proj-x", "..", "proj-x", "sess-0001.jsonl"), real + "-evil/x.jsonl"):
+            with self.assertRaises(OSError, msg=bad):
+                hook._open_below(real, bad)
+
+
 class DataDir(Base):
     def test_data_from_the_environment_only(self):
         r = self.stop(data_arg=None)
