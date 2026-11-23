@@ -31,17 +31,21 @@ Children get a clean environment (PATH, HOME, locale, TMPDIR and the like; no to
 its credential helper, ssh command, pager, fsmonitor and hooks switched off, so a script that slips past the screen cannot
 push with the user's credentials.
 In a linked worktree a bare repo tool name (a `"bare": true` entry of data/gate-allow.json, such as `sm-validate`) runs
-that worktree's own copy, `plugins/*/bin/<name>`, not main's. The gate makes a private folder per run (mode 0700, removed
-in a `finally`), writes in it only a launcher per bare name (`exec '<the worktree's real file>' "$@"`, so the tool still
-finds its siblings through $0), and puts only that folder first on the child's PATH. No worktree folder is ever on
-PATH, so a file there named `python3`, `sh` or `git` cannot shadow a system tool. The run is refused (exit 2, nothing
-ran; a change mid-run fails that check) when a worktree bin folder, or a bare tool in it, resolves outside the worktree
-or is not an executable regular file; when a file in a worktree bin has the name of a non-bare allow-listed command
-(git, a shell, python) or of a binary in the allow-list's system_dirs; or when two plugins hold the same bare tool name.
-Only the child PATH changes: the deny screen and the allow-list are untouched, and the main checkout gets nothing added.
+that worktree's own copy, `plugins/*/bin/<name>`, not main's. The gate makes a private folder per run (mode 0700, in a
+TMPDIR that others cannot write or that has the sticky bit; removed in a `finally`), writes in it only a launcher per
+bare name (`exec '<the worktree's real file>' "$@"`, so the tool still finds its siblings through $0), and puts only
+that folder first on the child's PATH. No worktree folder is ever on PATH, so a file there named `python3`, `sh` or
+`git` cannot shadow a system tool. The run is refused (exit 2, nothing ran) when a worktree bin folder, or a bare tool
+in it, resolves outside the worktree or is not an executable regular file; when a file in a worktree bin has the name
+of a non-bare allow-listed command (git, a shell, python) or of a binary in the allow-list's system_dirs; or when two
+plugins hold the same bare tool name. Before each command these rules are looked at again, and the private folder
+must still hold exactly the launchers the gate wrote; a change fails that check without running it. Only the child
+PATH changes: the deny screen and the allow-list are untouched, and the main checkout gets nothing added.
 TRUST: the gate runs the slice's own code. A worktree tool is code the slice wrote, and a check that runs it, like a
-unittest module, runs with the user's rights. The deny screen and these path rules narrow the damage; the sandbox the
-gate runs under is the real boundary, not this file.
+unittest module or `sh bin/x`, runs with the user's rights: inside one check such a script can still change a tool or
+the private folder between the gate's look and the next command of that check, and a SIGKILL of the gate leaves the
+private folder behind. The deny screen and these path rules narrow the damage; the sandbox the gate runs under is the
+real boundary, not this file.
 
 adapted-from: none (original implementation)
 """
@@ -236,6 +240,11 @@ class ToolDir(object):
         if os.pathsep in self.path:
             raise GateError("the private tool folder %s has %r in its path, which would split the PATH; "
                             "set TMPDIR to another folder" % (self.path, os.pathsep))
+        parent = os.stat(os.path.dirname(self.path))
+        if parent.st_mode & 0o022 and not parent.st_mode & stat.S_ISVTX:
+            raise GateError("the temp folder %s can be written by others and has no sticky bit, so another user could "
+                            "swap the private tool folder; set TMPDIR to a folder only you can write"
+                            % os.path.dirname(self.path))
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         for name, real in sorted(self.tools.items()):
             fd = os.open(os.path.join(self.path, name), flags, 0o700)
@@ -245,15 +254,45 @@ class ToolDir(object):
     def bins(self):
         return [self.path] if self.path else []
 
+    def folder_problem(self):
+        """None while the private folder holds exactly the launchers open() wrote, else why not. It is the first PATH
+        entry and the child runs as the same user, so a script could drop a `python3` or `git` there."""
+        if not self.path:
+            return None
+        uid = os.getuid()
+        try:
+            st = os.lstat(self.path)
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid or stat.S_IMODE(st.st_mode) != 0o700:
+                return "the private tool folder %s was replaced or opened up" % self.path
+            names = sorted(os.listdir(self.path))
+            if names != sorted(self.tools):
+                return "the private tool folder %s was changed (it holds %s)" % (self.path, ", ".join(names) or "nothing")
+        except OSError as exc:
+            return "the private tool folder %s cannot be checked: %s" % (self.path, exc)
+        for name, real in self.tools.items():
+            try:  # O_NOFOLLOW: a launcher swapped for a link fails to open (ELOOP), which is a change too
+                fd = os.open(os.path.join(self.path, name), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                             | getattr(os, "O_NONBLOCK", 0))
+                with os.fdopen(fd, "rb") as fh:
+                    st = os.fstat(fh.fileno())
+                    body = fh.read(65536) if stat.S_ISREG(st.st_mode) else b""
+            except OSError as exc:
+                return "the launcher %s in the private tool folder was changed (%s)" % (name, exc.strerror or exc)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != uid or body != launcher(real).encode("utf-8"):
+                return "the launcher %s in the private tool folder was changed" % name
+        return None
+
     def verify(self):
-        """None while the worktree's tools are still what the run started with, else why not. Looked at before each command:
-        an earlier check's script may have added a link or a shadowing file since the gate began."""
+        """None while the worktree's tools, and the private folder, are still what the run started with, else why not.
+        Looked at before each command: an earlier check's script may have added a link or a shadowing file since the
+        gate began. A script inside one check can still change things between this look and the next command of that
+        same check; see TRUST in the module text."""
         tools, problem = plan_tools(self.top, self.rules)
         if problem:
             return problem
         if tools != self.tools:
             return "the worktree's plugin tools changed while the gate ran"
-        return None
+        return self.folder_problem()
 
     def close(self):
         if self.path:

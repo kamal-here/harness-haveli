@@ -220,6 +220,59 @@ class RepoShapedTools(Base):
         self.assertEqual(rc, 0, out + err)
 
 
+class PrivateFolderIsWatched(Base):
+    """The private folder leads the child's PATH and the child runs as the same user, so a script could drop a
+    `python3` there or rewrite a launcher. The next command must not run."""
+
+    def setUp(self):
+        super().setUp()
+        write_tool(os.path.join(self.wt_bin(), "sm-validate"), WT_COPY)
+
+    def plant(self, body):
+        with open(os.path.join(self.wt_bin(), "plant"), "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\nd=${PATH%%:*}\n" + body + "\n")
+
+    def assert_next_command_stopped(self, why):
+        rc, out, err = self.run_gate(["`sh plugins/p/bin/plant` exits 0", "`sm-validate` prints `%s`" % WT_COPY])
+        self.assertEqual(rc, 1, out + err)
+        planted, ran = self.items()
+        self.assertEqual(planted["status"], "pass", planted)
+        self.assertEqual(ran["status"], "fail")
+        self.assertIn(why, ran["checks"][0]["detail"])
+        self.assertNotIn("exit", ran["checks"][0])  # the command did not run at all
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_file_dropped_in_the_private_folder_stops_the_next_command(self):
+        self.plant('cp /bin/echo "$d/python3"')
+        self.assert_next_command_stopped("was changed (it holds python3, sm-validate)")
+
+    def test_a_rewritten_launcher_stops_the_next_command(self):
+        self.plant('printf "#!/bin/sh\\necho %s\\n" > "$d/sm-validate"' % WT_COPY)
+        self.assert_next_command_stopped("launcher sm-validate in the private tool folder was changed")
+
+    def test_a_launcher_swapped_for_a_link_stops_the_next_command(self):
+        self.plant('rm "$d/sm-validate"; ln -s /bin/echo "$d/sm-validate"')
+        self.assert_next_command_stopped("launcher sm-validate in the private tool folder was changed")
+
+    def test_a_private_folder_opened_up_stops_the_next_command(self):
+        self.plant('chmod 755 "$d"')
+        self.assert_next_command_stopped("replaced or opened up")
+
+    def test_a_temp_folder_others_can_write_without_the_sticky_bit_is_refused(self):
+        os.chmod(self.tmp, 0o777)
+        rc, out, err = self.run_gate(["`sm-validate` prints `%s`" % WT_COPY])
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn("sticky bit", err)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_shared_temp_folder_with_the_sticky_bit_is_fine(self):
+        os.chmod(self.tmp, 0o1777)
+        self.addCleanup(os.chmod, self.tmp, 0o700)
+        rc, out, err = self.run_gate(["`sm-validate` prints `%s`" % WT_COPY])
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(self.leftovers(), [])
+
+
 class WorktreeFilesCannotShadow(Base):
     def assert_shadow_refused(self, name, why):
         write_tool(os.path.join(self.wt_bin(), name), "SHADOW")
