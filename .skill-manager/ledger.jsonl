@@ -36,3 +36,4 @@
 {"ts": "2026-11-23T18:01:43Z", "action": "release", "target": "to-work-plan", "why": "workflow 0.1.1: says the right next step, and wf-plan lint warns (V5) on an AFK slice with no gate-checkable DONE-WHEN item", "plugin": "workflow"}
 {"ts": "2026-11-23T18:01:43Z", "action": "release", "target": "grill", "why": "workflow 0.1.1: says the right next step after the grill", "plugin": "workflow"}
 {"ts": "2026-11-23T18:01:44Z", "action": "release", "target": "qa", "why": "workflow 0.1.1: says the right next step after the walk", "plugin": "workflow"}
+{"ts": "2026-11-23T18:23:44Z", "action": "release", "target": "glossary", "why": "workflow 0.1.1: wf-glossary scan skips .claude", "plugin": "workflow"}
