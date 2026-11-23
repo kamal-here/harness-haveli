@@ -18,7 +18,9 @@
 # marketplace's plugins/<p>/bin, ...) would run on every hook event and switch every guard off. So the system dirs are
 # tried first, then the PATH, and these entries are skipped: empty and relative ones, and any entry, or any binary
 # (through symlinks), inside a project root ($CLAUDE_PROJECT_DIR; the nearest ancestor of $PWD that has .git or WORKDIR/),
-# $PWD or the plugin root. A candidate is used only when it answers the version probe (Python >= 3.9).
+# $PWD or the plugin root. A candidate is used only when it answers the version probe (Python >= 3.9). Speed: with
+# --strict (the guards, which run on every tool call and check the version themselves) python3 is exec'd without the
+# probe, which keeps the cost near one interpreter start; py and python are always probed.
 # Bytecode (audit C1): never read or written (-B, and a pycache prefix that cannot exist), so a planted `__pycache__` is
 # ignored. Cost: each import compiles its source (about 50 ms for a hook).
 # The result is exec'd by absolute path, with the PATH the hook was started with (this script never changes PATH).
@@ -95,7 +97,7 @@ if phys "$bin"; then plugin_root=${_P%/*}; add_root "$plugin_root"; fi
 add_root "${bin%/*}"
 
 # find_bin LIST NAME [FLAG]: _F = the first NAME in a trusted entry of the colon list LIST (absolute path) that answers
-# the version probe (run with FLAG first, e.g. `py -3`); fails when there is none.
+# the version probe (run with FLAG first, e.g. `py -3`; no probe when $noprobe is 1); fails when there is none.
 find_bin() {
   _rest=$1:
   while [ -n "$_rest" ]; do
@@ -118,7 +120,9 @@ find_bin() {
     done
     phys "${_f%/*}" || continue
     under "$_P" && continue
-    "$_c" ${3:+"$3"} -I -S -B -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1 || continue
+    if [ "$noprobe" != 1 ]; then
+      "$_c" ${3:+"$3"} -I -S -B -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1 || continue
+    fi
     _F=$_c
     return 0
   done
@@ -128,9 +132,12 @@ find_bin() {
 # No bytecode is read or written (audit C1): `-B` stops writes, and a pycache prefix that cannot exist makes Python look for
 # every .pyc there instead of in a `__pycache__` beside the sources, which a sandboxed process could have planted.
 system_dirs=${PYRUN_SYSTEM_DIRS:-/usr/bin:/bin}
+noprobe=0
+[ "$mode" = "strict" ] && noprobe=1
 if find_bin "$system_dirs" python3 || find_bin "$PATH" python3; then
   exec "$_F" -I -S -B -X pycache_prefix=/dev/null/pycache "$@"
 fi
+noprobe=0
 if find_bin "$system_dirs" py -3 || find_bin "$PATH" py -3; then
   exec "$_F" -3 -I -S -B -X pycache_prefix=NUL/pycache "$@"
 fi

@@ -205,6 +205,22 @@ class LookupTests(Base):
         self.assertTrue(os.path.exists(good))
         self.assertNotIn("s.py", open(os.path.join(self.markers, "old-ran")).read())
 
+    def test_strict_mode_execs_python3_without_a_version_probe_the_guards_check_themselves(self):
+        log = os.path.join(self.markers, "calls")
+        os.makedirs(self.empty, exist_ok=True)
+        p = os.path.join(self.empty, "python3")
+        with open(p, "w") as fh:
+            fh.write('#!/bin/sh\necho "$*" >> "%s"\nexit 0\n' % log)
+        os.chmod(p, 0o755)
+        self.run_pyrun("--strict", "s.py")
+        self.assertEqual(open(log).read().splitlines(), ["-I -S -B -X pycache_prefix=/dev/null/pycache s.py"])
+        os.remove(log)
+        self.run_pyrun("s.py")  # no --strict: probed first, so two calls
+        calls = open(log).read().splitlines()
+        self.assertEqual(len(calls), 2)
+        self.assertIn("-c import sys", calls[0])
+        self.assertIn("s.py", calls[1])
+
     def test_py_launcher_and_python_are_tried_in_order(self):
         py_rec = self.fake(self.empty, "py")
         r = self.run_pyrun("s.py")
