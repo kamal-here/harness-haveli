@@ -5,9 +5,14 @@ compiled into the plugin's CHANGELOG.md, both version fields move together, and 
 fragments are deleted. Tagging stays manual (`claude plugin tag`, after the user merges).
 
 Contract:
-  sm-version check [--root R] [--plugin P]
+  sm-version check [<plugin>] [--root R]
       exit 1 when plugin.json and the marketplace entry versions differ, or when
       .changes/<plugin>/ holds fragments (they are uncompiled: bump first). Exit 0 otherwise.
+      With <plugin> only that plugin is checked, so a release slice can gate on its own plugin
+      while others have unreleased fragments. Without it every marketplace plugin is checked.
+      A <plugin> that is not a marketplace name exactly (an empty string, `Coding`, `coding/`,
+      `plugins/coding` included) prints one line and exits 2. `--plugin P` is the same as the
+      positional argument; two different names (positional and flag, or the flag twice) exit 2.
   sm-version bump <plugin> [--root R] [--dry-run]
       new version = current plugin.json version raised by the highest `bump:` among the
       fragments. A plugin with no CHANGELOG.md has never been released: its first release
@@ -120,7 +125,7 @@ def _write_json(path, obj):
 
 def _plugins(root, only):
     names = [n for n, _p in sm_common.marketplace_plugins(root) if n]
-    return [only] if only else names
+    return [only] if only is not None else names
 
 
 def cmd_check(root, only):
@@ -204,7 +209,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="sm-version", description="Check versions and compile change fragments")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check")
-    c.add_argument("--plugin")
+    c.add_argument("plugin_pos", nargs="?", metavar="plugin", help="check only this plugin (default: all)")
+    c.add_argument("--plugin", dest="plugin_opt", action="append", default=[],
+                   help="same as the positional plugin")
     b = sub.add_parser("bump")
     b.add_argument("plugin")
     b.add_argument("--dry-run", action="store_true")
@@ -216,7 +223,20 @@ def main(argv=None):
         print("sm-version: no marketplace root found; pass --root <repo>", file=sys.stderr)
         return 2
     try:
-        return cmd_check(root, a.plugin) if a.cmd == "check" else cmd_bump(root, a.plugin, a.dry_run)
+        if a.cmd != "check":
+            return cmd_bump(root, a.plugin, a.dry_run)
+        # Every spelling the user gave counts: the positional and each --plugin (or --plug). A repeat
+        # with another name would otherwise let the last one win and hide the first plugin's failures.
+        given = ([a.plugin_pos] if a.plugin_pos is not None else []) + a.plugin_opt
+        names = list(dict.fromkeys(given))
+        if len(names) > 1:
+            raise VersionError("different plugins given: %s" % ", ".join(repr(n) for n in names))
+        only = names[0] if names else None
+        # Checked before any file is read, so a name such as `../x` never reaches a path. Only the
+        # name is echoed, repr-escaped, so the error stays one line without terminal control bytes.
+        if only is not None and only not in [n for n, _p in sm_common.marketplace_plugins(root) if n]:
+            raise VersionError("unknown plugin %r; see .claude-plugin/marketplace.json" % only)
+        return cmd_check(root, only)
     except VersionError as exc:
         print("sm-version: %s" % exc, file=sys.stderr)
         return 2
