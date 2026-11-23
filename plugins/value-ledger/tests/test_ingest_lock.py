@@ -59,6 +59,20 @@ class IngestLock(unittest.TestCase):
         with open(lock) as f:
             self.assertEqual(f.read(), content)        # a lock this run did not create is left alone
 
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "root can write a read-only folder")
+    def test_unwritable_data_reports_at_once_not_busy(self):
+        os.chmod(self.data, 0o500)
+        self.addCleanup(os.chmod, self.data, 0o700)
+        t = time.monotonic()
+        r = subprocess.run([sys.executable, "-I", os.path.join(LIB, "vl_ingest.py"), "--data", self.data, self.t],
+                           capture_output=True, text=True, timeout=60)
+        self.assertLess(time.monotonic() - t, 10)       # no 30 s wait for a lock that can never be made
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertNotIn("busy", r.stderr)
+        self.assertRegex(r.stderr, r"^vl-ingest: cannot use .*(denied|not permitted)")
+        self.assertEqual(os.listdir(self.data), [])
+
 
 if __name__ == "__main__":
     unittest.main()
