@@ -148,8 +148,11 @@ def _which(plugin_dir, generated):
         gen = None
         if os.path.normpath(pdir) == own:
             gen = {r: t for r, t in generated.items() if r.startswith("agents/")}
+        items = _plugin_items(name, pdir, gen)
+        if not items:
+            continue
         lines.append("## " + name)
-        for call, purpose in _plugin_items(name, pdir, gen):
+        for call, purpose in items:
             lines.append("- `%s`: %s" % (call, purpose))
         lines.append("")
     return "\n".join(lines).rstrip("\n") + "\n"
