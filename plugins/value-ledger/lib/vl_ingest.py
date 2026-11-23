@@ -26,6 +26,8 @@ Contract:
     type, are skipped and counted. rows.jsonl and cursors.json are written atomically with safefs. No cost is
     computed here.
     Prints: files=N added=N updated=N bad_json=N unknown=N too_long=N missing=N refused=N
+    The run takes the ledger hooks' lock (DATA/hooks.lock) and waits up to 30 s for it; a lock still held then exits 2.
+    A data folder this user cannot write is not waited on: the ingest reports why at once, as before.
 Exit codes: 0 ok (also for a missing file, which is counted), 2 usage error, a --project that is not a readable
 folder (one line on stderr), or a data folder or ledger that cannot be read or written.
 """
@@ -49,6 +51,7 @@ LEDGER_LIMIT = 256 * 1024 * 1024   # rows.jsonl is read whole (about 250 bytes a
 STATE_LIMIT = 16 * 1024 * 1024   # cursors.json
 MAX_LINE = 32 * 1024 * 1024        # a longer transcript line is skipped without being held in memory
 FINGERPRINT = 256                # bytes before the cursor that must still match
+LOCK_WAIT = 30.0                 # seconds a manual run waits for the hooks' lock
 ROWS = "rows.jsonl"
 CURSORS = "cursors.json"
 KNOWN_TYPES = frozenset((
@@ -361,8 +364,19 @@ def main(argv=None):
         except OSError as e:
             print("vl-ingest: cannot read --project %r: %s" % (d, e.strerror or "not a folder"), file=sys.stderr)
             return 2
+    hooks = os.path.join(os.path.dirname(LIB), "hooks")
+    if hooks not in sys.path:
+        sys.path.append(hooks)
+    import ledger_hook                       # run_locked: the same lock the ledger hooks take
+
+    def run():
+        return ingest(paths, args.data)
+    real = os.path.realpath(args.data)
     try:
-        s = ingest(paths, args.data)
+        if os.path.isdir(real) and not os.access(real, os.W_OK | os.X_OK):
+            s = run()                        # no lock can be made there, and no write either: report why at once
+        else:
+            s = ledger_hook.run_locked(args.data, run, wait=LOCK_WAIT)
     except (OSError, safefs.SafeFsError) as e:
         print("vl-ingest: cannot use %s: %s" % (args.data, e), file=sys.stderr)
         return 2
