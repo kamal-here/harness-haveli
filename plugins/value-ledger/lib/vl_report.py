@@ -193,8 +193,10 @@ def build(rows, prices, days=None, today=None):
             continue
         if first is not None and day < first:
             continue
-        usage = {k: _int(r.get(k)) for k in FIELDS}
-        tokens = sum(usage.values())
+        tokens = sum(_int(r.get(k)) for k in FIELDS)
+        # The raw counts go to the price check: a corrupt or missing count must make the cost unknown there.
+        # _int would turn it into 0, and a row of "zeros" costs 0 even with no price.
+        usage = {k: r[k] for k in FIELDS if k in r}
         try:
             d = vl_prices.cost_detail(r.get("model"), usage, prices, day)
             usd = d["usd"]

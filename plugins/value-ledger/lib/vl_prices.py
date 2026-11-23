@@ -18,13 +18,15 @@ cost_detail(model, usage, prices, day) -> {"usd": Decimal or None, "cache_tier_a
   fallback to an older table. A day before the first table or an empty table list gives None.
   Model match: the exact id first; else the longest listed id P such that model starts with P + "-" (so
   "claude-sonnet-5-5-20261001" matches "claude-sonnet-5-5", but "model-ax" does not match "model-a"); else None.
-  A model that is not a non-empty string is unknown (None).
+  A model that is not a non-empty string is unknown (None), unless every count is 0 (see Zero tokens below).
   usage keys: input, output, cache_read, cache_write_5m, cache_write_1h, cache_creation. A key that is absent
   counts 0, but a usage with none of these keys is unknown (None). A key that is present must be a non-negative
   int (not a bool, float, string, None or negative number); otherwise the cost is unknown (None), never 0, because
   a corrupt count must not turn into a made-up dollar figure. Other keys are ignored.
   Zero tokens: when every present count is 0, the cost is Decimal(0) whatever the model or day (no price needed).
-  A row with any token and no price stays unknown.
+  A row with any token and no price stays unknown. The count check comes first and still applies: a usage that is
+  not a dict, has none of the keys, or has a corrupt count is unknown, never 0, even when the other counts are 0.
+  A bad day or an invalid price table still raises PriceError before any of this.
   Cache tier: a row with only the unsplit "cache_creation" (what vl-ingest stores) has it priced at the 5m write
   price, and cache_tier_assumed is True. That is an assumption: if some of those tokens were 1h writes, the
   cost is an undercount whenever the 1h price is above the 5m price (the usual case), and it is never an
