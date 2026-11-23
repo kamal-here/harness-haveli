@@ -37,3 +37,8 @@
 {"ts": "2026-11-23T18:01:43Z", "action": "release", "target": "grill", "why": "workflow 0.1.1: says the right next step after the grill", "plugin": "workflow"}
 {"ts": "2026-11-23T18:01:44Z", "action": "release", "target": "qa", "why": "workflow 0.1.1: says the right next step after the walk", "plugin": "workflow"}
 {"ts": "2026-11-23T18:23:44Z", "action": "release", "target": "glossary", "why": "workflow 0.1.1: wf-glossary scan skips .claude", "plugin": "workflow"}
+{"ts": "2026-11-23T19:02:18Z", "action": "release", "target": "report", "why": "value-ledger 0.1.0: ingests, then shows tokens, share and cost by model, subagent type and top sessions, with unknown never shown as 0", "plugin": "value-ledger"}
+{"ts": "2026-11-23T19:02:18Z", "action": "release", "target": "payoff", "why": "value-ledger 0.1.0: ingests, then shows cost per outcome kind and the share of tokens and cost with no outcome tagged", "plugin": "value-ledger"}
+{"ts": "2026-11-23T19:02:19Z", "action": "release", "target": "log", "why": "value-ledger 0.1.0: asks kind, estimate, unit and confidence, then tags the current session with your own estimate", "plugin": "value-ledger"}
+{"ts": "2026-11-23T19:02:19Z", "action": "release", "target": "html", "why": "value-ledger 0.1.0: ingests, then writes the report and payoff as one self-contained local HTML page", "plugin": "value-ledger"}
+{"ts": "2026-11-23T19:02:19Z", "action": "release", "target": "value-analyst", "why": "value-ledger 0.1.0: read-only agent that explains a report or payoff table in plain words and states no savings figure", "plugin": "value-ledger"}
