@@ -934,28 +934,89 @@ class LockTests(Base):
         hook._release(lock, other)
         self.assertFalse(os.path.exists(lock))
 
-    def test_takeover_that_finds_a_lock_swapped_in_gives_it_back(self):
-        hook = load_hook()
-        lock = os.path.join(self.data, "hooks.lock")
+    def _late_taker(self, same_inode):
+        """B judges the stale lock stale; before B gets the takeover guard, A takes the lock over in full. -> (A, B)."""
+        a, b = load_hook(), load_hook()
+        if same_inode:                       # a file system that gives the freed inode number to the next file
+            a._identity = b._identity = lambda st: (st.st_dev, 0)
         self.write_lock("1 1.0\n", age=3600)
-        real_rename = os.rename
+        won = {}
+        real_create = b._create
 
-        def swap_then_rename(src, dst):
-            # between "judged stale" and the rename, another process replaced the stale lock with a live one
-            with open(src + ".new", "w") as f:
-                f.write("%d %.3f\n" % (os.getpid(), time.time()))
-            os.replace(src + ".new", src)
-            real_rename(src, dst)
+        def create(path):
+            if path.endswith(b.GUARD) and "a" not in won:
+                won["a"] = a._acquire(self.data)
+            return real_create(path)
 
-        hook.os = type(os)("os_proxy")
-        for k in dir(os):
-            setattr(hook.os, k, getattr(os, k))
-        hook.os.rename = swap_then_rename
+        b._create = create
+        won["b"] = b._acquire(self.data)
+        return won["a"], won["b"]
+
+    def test_a_late_taker_leaves_the_lock_another_taker_just_won(self):
+        for same_inode in (False, True):
+            for f in os.listdir(self.data):
+                os.unlink(os.path.join(self.data, f))
+            a, b = self._late_taker(same_inode)
+            self.assertIsNotNone(a, same_inode)
+            self.assertIsNone(b, same_inode)                              # never two holders
+            with open(os.path.join(self.data, "hooks.lock")) as f:
+                self.assertEqual(int(f.read().split()[0]), os.getpid())
+            self.assertEqual(self.data_files(), ["hooks.lock"])           # the guard is gone, A's lock stays
+
+    def test_a_takeover_in_progress_makes_another_taker_skip(self):
+        hook = load_hook()
+        self.write_lock("1 1.0\n", age=3600)
+        guard = os.path.join(self.data, "hooks.lock" + hook.GUARD)
+        with open(guard, "w") as f:
+            f.write("%d %.3f\n" % (os.getpid(), time.time()))
         self.assertIsNone(hook._acquire(self.data))
-        self.assertTrue(os.path.exists(lock))                            # the live lock was put back
-        with open(lock) as f:
-            self.assertEqual(int(f.read().split()[0]), os.getpid())
+        self.assertEqual(self.data_files(), ["hooks.lock", "hooks.lock" + hook.GUARD])
+
+    def test_a_guard_left_by_a_crash_expires(self):
+        hook = load_hook()
+        self.write_lock("1 1.0\n", age=3600)
+        guard = os.path.join(self.data, "hooks.lock" + hook.GUARD)
+        with open(guard, "w") as f:
+            f.write("1 1.0\n")
+        self.assertIsNone(hook._acquire(self.data))                      # this run removes the old guard and skips
         self.assertEqual(self.data_files(), ["hooks.lock"])
+        self.assertSilent(self.stop())                                   # the next one takes the lock over
+        self.assertEqual(len(self.rows()), 3)
+
+    RACER = (
+        "import importlib.util, os, sys, time\n"
+        "spec = importlib.util.spec_from_file_location('h', %(hook)r)\n"
+        "h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)\n"
+        "while time.time() < %(start)r:\n"
+        "    pass\n"
+        "ident = h._acquire(%(data)r)\n"
+        "if ident is not None:\n"
+        "    fd = os.open(%(log)r, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)\n"
+        "    os.write(fd, ('W %%.6f\\n' %% time.time()).encode())\n"
+        "    time.sleep(0.2)\n"
+        "    os.write(fd, ('E %%.6f\\n' %% time.time()).encode())\n"
+        "    os.close(fd)\n"
+        "    h._release(os.path.join(%(data)r, h.LOCK), ident)\n"
+    )
+
+    def test_processes_racing_for_a_stale_lock_never_both_hold_it(self):
+        log = os.path.join(self.base, "holders.log")
+        for _ in range(3):
+            if os.path.exists(log):
+                os.unlink(log)
+            self.write_lock("1 1.0\n", age=3600)
+            code = self.RACER % {"hook": HOOK, "data": self.data, "log": log, "start": time.time() + 1.0}
+            procs = [subprocess.Popen([sys.executable, "-I", "-c", code]) for _ in range(6)]
+            for p in procs:
+                self.assertEqual(p.wait(timeout=60), 0)
+            with open(log) as f:
+                events = sorted((float(t), k == "W") for k, t in (line.split() for line in f))
+            held = most = 0
+            for _, took in events:
+                held += 1 if took else -1
+                most = max(most, held)
+            self.assertEqual(most, 1, events)                              # a winner, never two at once
+            self.assertEqual(self.data_files(), [])
 
 
 class TimeBudget(Base):

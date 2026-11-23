@@ -25,9 +25,11 @@ Safety, each point has a test in tests/test_hooks.py:
   4. The data dir is ${CLAUDE_PLUGIN_DATA}: absolute, not a link, not inside the projects folder. Given both as --data and in
      the environment, the two must agree. Unset, relative or refused: nothing is done.
   5. Lock: DATA/hooks.lock, created with O_CREAT|O_EXCL, mode 0600, "pid timestamp" inside. A held lock (younger than 120 s)
-     makes this run skip at once: the cursors let the next event catch up, and a turn is never delayed. A stale lock is moved
-     aside with one atomic rename and the inode of the file moved is compared with the one judged stale (a lock somebody else
-     just took is put back); a lock that is a link, a folder or a device is refused. The lock is removed in `finally`, and only
+     makes this run skip at once: the cursors let the next event catch up, and a turn is never delayed. A stale lock is
+     removed only by the holder of a second O_EXCL file, hooks.lock.takeover, after it reads the lock again and finds it still
+     stale by its own timestamp, so of two takers only one wins, even where a file system gives a freed inode number to the
+     next file (a guard left by a crash expires after 120 s the same way). A lock that is a link, a folder or a device is
+     refused. The lock is removed in `finally`, and only
      when it is still the file this run made; a crash leaves a lock that expires. Not covered: a manual `vl-ingest` run does
      not take this lock yet.
   6. No subprocess, no network, no eval.
@@ -51,6 +53,7 @@ MAX_PATH = 4096
 BUDGET = 8.0
 STALE = 120.0
 LOCK = "hooks.lock"
+GUARD = ".takeover"
 LOCK_READ = 256
 AGENT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 
@@ -227,23 +230,46 @@ def _identity(st):
     return (st.st_dev, st.st_ino)
 
 
-def _lock_age(path):
-    """Seconds since the lock was taken: its own timestamp, else (empty or unreadable text) its mtime. None when it
-    cannot be read as a plain file."""
+def _stale(path):
+    """The identity of the lock file at `path` when it is a plain file older than STALE by its own timestamp (else, for
+    empty or unreadable text, by its mtime), or dated far in the future. None when it is held, missing, or not a plain
+    file (a link, a folder, a FIFO, a device)."""
     flags = os.O_RDONLY | _flag("O_NOFOLLOW") | _flag("O_NONBLOCK") | _flag("O_CLOEXEC") | _flag("O_BINARY")
-    fd = os.open(path, flags)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        return None
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             return None
         text = os.read(fd, LOCK_READ)
+    except OSError:
+        return None
     finally:
         os.close(fd)
     now = time.time()
     try:
-        return now - float(text.decode("ascii").split()[1])
-    except (ValueError, IndexError, UnicodeDecodeError):
-        return now - st.st_mtime
+        age = now - float(text.decode("ascii").split()[1])
+    except (ValueError, IndexError, UnicodeDecodeError, OverflowError):
+        age = now - st.st_mtime
+    return _identity(st) if not abs(age) <= STALE else None
+
+
+def _remove_stale(path):
+    """Unlink `path` when it is a stale lock now, judged again from its content (an inode number alone is not trusted: a
+    file system may give a freed one to the next file). -> True when it was removed."""
+    ident = _stale(path)
+    if ident is None:
+        return False
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode) or _identity(st) != ident:
+            return False
+        os.unlink(path)
+    except OSError:
+        return False
+    return True
 
 
 def _create(path):
@@ -283,38 +309,19 @@ def _acquire(data):
     ident = _create(path)
     if ident is not None:
         return ident
-    try:
-        st = os.lstat(path)
-    except OSError:
-        return None                                   # gone again or unreadable: skip, the next event catches up
-    if not stat.S_ISREG(st.st_mode):
-        return None                                   # a link, a folder, a FIFO, a device: refused, left alone
-    try:
-        age = _lock_age(path)
-    except OSError:
-        return None
-    if age is None or abs(age) <= STALE:
-        return None                                   # held (a lock dated far in the future is not trusted either)
-    aside = "%s.stale.%d.%d" % (path, os.getpid(), time.time_ns() if hasattr(time, "time_ns") else int(time.time() * 1e6))
-    try:
-        os.rename(path, aside)                        # atomic: of two takers only one finds the file
-    except OSError:
+    if _stale(path) is None:
+        return None                                   # held, gone again, or a link/folder/FIFO/device: skip
+    guard = path + GUARD
+    g = _create(guard)                                # only the holder of the guard may remove a stale lock
+    if g is None:
+        _remove_stale(guard)                          # a guard left by a crash expires like the lock; this run skips
         return None
     try:
-        moved = os.lstat(aside)
-        same = _identity(moved) == _identity(st)
-    except OSError:
-        return None
-    if not same:                                      # somebody took the lock in between: put it back, do not run
-        try:
-            os.link(aside, path)
-        except OSError:
-            pass
-    try:
-        os.unlink(aside)
-    except OSError:
-        pass
-    return _create(path) if same else None
+        if not _remove_stale(path):                   # judged again under the guard: another taker may have won
+            return None
+        return _create(path)
+    finally:
+        _release(guard, g)
 
 
 # ---------------------------------------------------------------- ingest
