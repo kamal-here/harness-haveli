@@ -165,6 +165,87 @@ class Escaping(Env):
         self.assertIn("&quot;&gt;&lt;svg", page)
 
 
+NASTY = ["<", ">", '"', "'", "&", "`", "</svg>", "<!--", "--!>", "]]>", "<![CDATA[x]]>", "a\x00b", "a\x1bb",
+         "a\u2028b", "\u202eevil", "</title><script>alert(1)</script>", '" onload="x', "' onmouseover='x",
+         "javascript:alert(1)", "data:text/html,x", "<svg/onload=1>", "&lt;", "x" * 100000]
+TAGS = {"html", "head", "meta", "title", "style", "body", "h1", "h2", "h3", "p", "section", "div", "table", "tr",
+        "th", "td", "svg", "text", "rect", "ul", "li"}
+ATTRS = {"lang", "charset", "name", "content", "class", "scope", "viewbox", "role", "aria-label", "x", "y", "width",
+         "height", "rx"}
+
+
+class Structure(html.parser.HTMLParser):
+    """Records anything outside the page's own vocabulary: a tag, an attribute, a comment, a declaration, a bad nest."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack, self.bad, self.text = [], [], []
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in TAGS:
+            self.bad.append(("tag", tag))
+        for k, v in attrs:
+            if k not in ATTRS or v is None or "<" in v or ">" in v:
+                self.bad.append(("attr", k, v))
+        if tag != "meta":
+            self.stack.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        if tag != "rect":
+            self.bad.append(("selfclosing", tag))
+        self.handle_starttag(tag, attrs)
+        self.stack.pop()
+
+    def handle_endtag(self, tag):
+        if not self.stack or self.stack[-1] != tag:
+            self.bad.append(("nest", tag, self.stack[-2:]))
+        else:
+            self.stack.pop()
+
+    def handle_comment(self, data):
+        self.bad.append(("comment", data))
+
+    def unknown_decl(self, data):
+        self.bad.append(("decl", data))
+
+    def handle_pi(self, data):
+        self.bad.append(("pi", data))
+
+    def handle_data(self, data):
+        self.text.append(data)
+
+
+class WellFormed(Env):
+    def test_hostile_names_leave_the_tag_sequence_and_attributes_alone(self):
+        rows = [row(session=n, model=n, agent="a%d" % i, agent_type=n) for i, n in enumerate(NASTY)]
+        self.ledger(rows, [out(session=n, unit=n, conf=n, note="SECRETNOTE" + n) for n in NASTY])
+        page = self.page("--days", "3650")
+        st = Structure()
+        st.feed(page)
+        st.close()
+        self.assertEqual(st.bad, [])
+        self.assertEqual(st.stack, [])
+        for raw in ("\x00", "\x1b", "\u2028", "\u202e", "<!--", "]]>", "SECRETNOTE"):
+            self.assertNotIn(raw, page)
+        # the only angle brackets left are tags; a name shows as text, never as markup
+        self.assertEqual(len(re.findall(r"<script|<img|<iframe|<link|<object|<form", page, re.I)), 0)
+        self.assertIn("&lt;/svg&gt;", page)
+        self.assertEqual(page.count("</svg>"), page.count("<svg "))
+
+    def test_value_text_in_svg_is_escaped(self):
+        # the same model priced on one day and not priced (before the first table) on another: ">= $X (some unknown)"
+        self.ledger([row(session="s1"), row(session="s1", ts="2025-12-31T00:00:00Z")])
+        page = self.page("--days", "3650")
+        svgs = re.findall(r"<svg.*?</svg>", page, re.S)
+        self.assertTrue(svgs)
+        self.assertTrue(any("&gt;= $" in svg for svg in svgs))
+        for svg in svgs:
+            self.assertNotIn(">= $", svg)
+        st = Structure()
+        st.feed(page)
+        self.assertEqual(st.bad, [])
+
+
 class SelfContained(Env):
     def setUp(self):
         super().setUp()
@@ -253,7 +334,7 @@ class EmptyLedger(Env):
     def test_undated_only(self):
         self.ledger([row(ts="garbage")])
         page = self.page()
-        self.assertIn("no dated rows", page)
+        self.assertEqual(page.count("no dated rows"), 2)        # the report part and the payoff part
         self.assertIn("undated: 1 rows", page)
 
 
@@ -290,8 +371,8 @@ class Agreement(Env):
             joined = " ".join(c for c in r if c)
             if joined in norm:
                 matched += 1
-        # by model (4), by type (1), top sessions (4) match the report; payoff rows match the payoff below
-        self.assertGreaterEqual(matched, 9)
+        # by model (4), by type (2), top sessions (4) match the report line for line: one changed number fails this
+        self.assertGreaterEqual(matched, 10)
 
     def test_payoff_tables_match_line_for_line(self):
         code, text, e = self.run_main(vl_report, ["--payoff", "--data", self.data, "--prices", self.prices(),
@@ -308,9 +389,9 @@ class Agreement(Env):
                     and r[2].isdigit() and r[3].isdigit()]
         self.assertEqual(len(untagged), 1)
         line = [l for l in norm if l.startswith("untagged spend:")][0]
-        for c in untagged[0]:
-            if c != "-":
-                self.assertIn(c, line)
+        self.assertNotIn("-", untagged[0])
+        self.assertEqual(line, "untagged spend: %s of %s sessions, %s of %s tokens (%s), cost %s of %s (%s of known cost)"
+                         % tuple(untagged[0]))
         top = [r for r in p.rows if len(r) == 3 and r[0] not in ("session",)]
         for r in top:
             self.assertIn(" ".join(r), norm)
@@ -335,6 +416,42 @@ class Agreement(Env):
         self.assertTrue(shares)
         for c in shares:
             self.assertRegex(c, r"^[0-9]{1,3}\.[0-9]%$")
+
+    def test_bar_widths_follow_the_tokens(self):
+        page = self.page("--days", "30")
+        svg = re.findall(r"<svg.*?</svg>", page, re.S)[0]
+        widths = [int(w) for w in re.findall(r'<rect class="bar" x="0" y="\d+" width="(\d+)"', svg)]
+        p = self.cells(page)
+        toks = [int(r[2]) for r in p.rows if r[1] in ("main", "subagent")]
+        total = sum(toks)
+        self.assertEqual(widths, [max((t * vl_html.BAR_MAX + total // 2) // total, 1) for t in toks])   # a bar is at least 1 wide
+        self.assertEqual(vl_html.share_width(5, 0), 0)
+
+    def test_cost_bar_widths(self):
+        from decimal import Decimal
+        a, b, c = vl_report.Group(), vl_report.Group(), vl_report.Group()
+        a.add(1, Decimal("4"))
+        b.add(1, Decimal("1"))
+        c.add(1, None)
+        top = Decimal("4")
+        self.assertEqual([vl_html.cost_width(g, top) for g in (a, b, c)], [110, 28, 0])
+        self.assertEqual(vl_html.cost_width(a, Decimal(0)), 0)
+
+    def test_notes_and_labels_say_what_the_text_report_says(self):
+        self.ledger([row(session="s1")], [])
+        code, text, e = self.run_main(vl_report, ["--payoff", "--data", self.data, "--prices", self.prices(),
+                                                    "--days", "30"])
+        line = [l for l in text.splitlines() if l.startswith("no outcomes recorded")][0]
+        self.assertIn(line, self.cells_text_of(self.page("--days", "30")))
+        self.ledger([row(session="s1"), row(session="s2")], [out(session="s1", kind="none")])
+        page = self.cells_text_of(self.page("--days", "30"))
+        self.assertIn("kind none counts as tagged", page)
+        self.ledger([row(session="s1")], [out(session="s1")])
+        self.assertIn("none, every session has an outcome", self.cells_text_of(self.page("--days", "30")))
+
+    @staticmethod
+    def cells_text_of(page):
+        return re.sub(r"<[^>]+>", "", page).replace("&gt;", ">").replace("&#x27;", "'")
 
     def test_without_days_matches_report_without_window(self):
         text = self.text("--days", "36500")
@@ -398,6 +515,23 @@ class OutRefusals(Env):
         self.refused(os.path.join(link, "r.html"))
         self.assertEqual(os.listdir(self.data), [])
 
+    def test_inside_data_folder_written_in_another_letter_case(self):
+        other = os.path.join(self.tmp, "DATA")
+        if not os.path.isdir(other):
+            self.skipTest("the disk tells upper and lower case apart")
+        self.refused(os.path.join(other, "r.html"))
+        self.assertEqual(os.listdir(self.data), [])
+
+    def test_inside_projects_folder_through_a_linked_home(self):
+        home = os.path.join(self.tmp, "home")
+        proj = os.path.join(home, ".claude", "projects")
+        os.makedirs(proj)
+        link = os.path.join(self.tmp, "pl")
+        os.symlink(proj, link)
+        with mock.patch.dict(os.environ, {"HOME": home}):
+            self.refused(os.path.join(link, "r.html"))
+        self.assertEqual(os.listdir(proj), [])
+
     def test_inside_projects_folder(self):
         home = os.path.join(self.tmp, "home")
         proj = os.path.join(home, ".claude", "projects")
@@ -450,6 +584,51 @@ class BadArguments(Env):
         self.assertEqual(code, 2)
         self.assertEqual(len(e.strip().splitlines()), 1, e)
         self.assertFalse(os.path.exists(self.out))
+
+
+SECRET = "typed-value-0123456789-marker"   # any typed value: none may come back in an error line
+
+
+class NoEcho(Env):
+    """An error line never repeats a value the user typed (it may be secret-shaped), a path or an OS message."""
+
+    def check(self, argv):
+        code, o, e = self.run_main(vl_html, argv)
+        self.assertEqual(code, 2, argv)
+        self.assertEqual(o, "")
+        self.assertEqual(len(e.strip().splitlines()), 1, e)
+        self.assertNotIn("Traceback", e)
+        self.assertNotIn(SECRET, e)
+        self.assertNotIn(self.tmp, e)
+        self.assertNotIn("Errno", e)
+        return e
+
+    def test_every_refusal_leaves_the_value_out(self):
+        good = ["--data", self.data, "--out", self.out]
+        bad_json = os.path.join(self.tmp, SECRET + ".json")
+        with open(bad_json, "w") as f:
+            f.write("{bad")
+        self.check(good + ["--days", SECRET])
+        self.check(["--data", os.path.join(self.tmp, SECRET), "--out", self.out])
+        self.check(good + ["--prices", os.path.join(self.tmp, SECRET)])
+        self.check(good + ["--prices", bad_json])
+        self.check(["--data", self.data, "--out", os.path.join(self.outdir, SECRET, "r.html")])
+        self.check(["--data", self.data, "--out", self.outdir])
+        self.check(["--data", self.data, "--out", os.path.join(self.data, SECRET)])
+        self.check(good + [SECRET])
+        self.check(good + ["--bogus=" + SECRET])
+        self.check(good + ["--d=" + SECRET])          # an abbreviation is not accepted, so it is not "ambiguous"
+        self.check(good + ["--days"])
+        self.check(["--data", self.data])
+
+    def test_unreadable_ledger_and_write_failure_leave_paths_out(self):
+        target = os.path.join(self.tmp, SECRET)
+        open(target, "w").close()
+        os.symlink(target, os.path.join(self.data, "rows.jsonl"))
+        self.check(["--data", self.data, "--out", self.out, "--prices", self.prices()])
+        os.unlink(os.path.join(self.data, "rows.jsonl"))
+        with mock.patch("os.replace", side_effect=OSError(2, "No such file", self.out)):
+            self.check(["--data", self.data, "--out", self.out, "--prices", self.prices()])
 
 
 class AtomicWrite(Env):
@@ -553,6 +732,7 @@ class Skill(unittest.TestCase):
         self.assertIn('--data "${CLAUDE_PLUGIN_DATA}" --project "$HOME/.claude/projects"', t[i:h])
         self.assertIn('--data "${CLAUDE_PLUGIN_DATA}" --days N --out FILE', t[h:])
         self.assertIn("use 30", t)
+        self.assertIn("double quotes", t)
         self.assertIn("Never open the file, upload it, host it", t)
         self.assertIn("Never state or estimate a savings", t)
 

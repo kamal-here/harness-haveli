@@ -16,6 +16,7 @@ Rules:
 - Only run the two commands below. Do not write, edit or read the page yourself, and do not add a figure of your own.
 - Never state or estimate a savings, a counterfactual or a return. A cost the page shows as `unknown` stays `unknown`.
 - Tell the user the file path. Never open the file, upload it, host it or send it anywhere.
+- Put the file path in double quotes in the command, so a space or a shell character in it is not run.
 - Read nothing from the transcripts yourself: `vl-ingest` does that and stores only numbers and ids.
 
 ## Steps

@@ -13,9 +13,11 @@ Contract:
     valid page that says "no rows".
     --days N and --prices FILE are as in vl-report (default prices: data/prices.json in the plugin).
     --out FILE must be a new or existing regular file in an existing folder. A link, a directory, an empty value,
-    a folder that does not exist, and a path inside the data folder or the projects folder are refused. The file is
+    a folder that does not exist, and a path inside the data folder or the projects folder (judged by folder
+    identity, so a link or another letter case does not hide it) are refused. The file is
     written to a temporary file in the same folder, then renamed, with mode 0600.
-Exit codes: 0 ok, 2 usage error, bad price file, unreadable ledger or refused --out (one stderr line).
+Exit codes: 0 ok, 2 usage error, bad price file, unreadable ledger or refused --out (one stderr line that
+    never repeats an argument value, a path or file content).
 """
 from __future__ import annotations
 
@@ -143,10 +145,10 @@ def report_sections(models, types, sessions, total, info):
     return out
 
 
-def payoff_sections(sessions, total, by_session, oinfo, days):
+def payoff_sections(sessions, total, by_session, oinfo, days, info):
     out = []
     if total.rows == 0:
-        return [note("no rows")]
+        return [note("no rows" if not info["undated"] else "no dated rows")]
     kind_sessions, estimates, tagged = vl_payoff.kind_groups(sessions, by_session)
     if not tagged and oinfo["total"] == 0:
         out.append(note("no outcomes recorded%s: all spend is untagged (tag a session with /value-ledger:log)"
@@ -225,7 +227,7 @@ def render_page(rows, by_session, oinfo, prices, days=None, today=None):
             "<h2>report</h2>"]
     body += report_sections(models, types, sessions, total, info)
     body.append("<h2>payoff</h2>")
-    body += payoff_sections(sessions, total, by_session, oinfo, days)
+    body += payoff_sections(sessions, total, by_session, oinfo, days, info)
     n = notes(by_session, sessions, oinfo, total, info)
     if n:
         body.append(section("notes", "<ul>%s</ul>" % "".join("<li>%s</li>" % e(x) for x in n)))
@@ -240,18 +242,47 @@ def check_out(out, data):
     if not out or not out.strip() or "\0" in out:
         return "--out needs a file path"
     if os.path.islink(out):
-        return "--out is a link: %s" % vl_report.clean(out)
+        return "--out is a link"
     if os.path.lexists(out) and not stat.S_ISREG(os.lstat(out).st_mode):
-        return "--out is not a regular file: %s" % vl_report.clean(out)
+        return "--out is not a regular file"
     parent = os.path.dirname(os.path.abspath(out))
     if not os.path.isdir(parent):
-        return "folder of --out does not exist: %s" % vl_report.clean(parent)
+        return "the folder of --out does not exist"
     real = os.path.join(os.path.realpath(parent), os.path.basename(out))
     projects = os.path.join(os.path.expanduser("~"), ".claude", "projects")
     for name, root in (("data", data), ("projects", projects)):
-        if safefs.inside(root, real):
+        if safefs.inside(root, real) or same_or_below(root, parent):
             return "--out must not be inside the %s folder" % name
     return None
+
+
+def same_or_below(root, folder):
+    """True when `folder` is `root` or lies below it, judged by the identity of each folder on the way up, so a
+    link, a relative path or another letter case on a case-insensitive disk cannot hide it."""
+    try:
+        rs = os.stat(root)
+    except OSError:
+        return False
+    p = os.path.realpath(folder)
+    while True:
+        try:
+            if os.path.samestat(os.stat(p), rs):
+                return True
+        except OSError:
+            pass
+        up = os.path.dirname(p)
+        if up == p:
+            return False
+        p = up
+
+
+def why(ex):
+    """A short reason for an error line: never a path or a value."""
+    if isinstance(ex, safefs.SafeFsError):
+        return ex.reason
+    if isinstance(ex, OSError) and ex.strerror:
+        return ex.strerror
+    return "refused"
 
 
 def write_atomic(path, text):
@@ -272,15 +303,26 @@ def write_atomic(path, text):
         raise
 
 
+SAFE_USAGE = re.compile(r"argument --(?:data|days|prices|out): expected one argument"
+                        r"|the following arguments are required: (?:--(?:data|out)(?:, )?)+"
+                        r"|--days must be a whole number from 1 to [0-9]+")
+
+
 class Parser(vl_report.OneLineParser):
+    """A usage error is one line and never repeats what the user typed (it could be secret-shaped)."""
+
     def error(self, message):
-        print("vl-html: error: %s" % " ".join(message.split()), file=sys.stderr)
+        msg = " ".join(message.split())
+        if not SAFE_USAGE.fullmatch(msg):
+            msg = "unrecognized or bad arguments (see --help)"
+        print("vl-html: error: %s" % msg, file=sys.stderr)
         raise SystemExit(2)
 
 
 def main(argv=None, today=None):
     argv = sys.argv[1:] if argv is None else list(argv)
-    ap = Parser(prog="vl-html", description="Write the report and payoff as one self-contained HTML file.")
+    ap = Parser(prog="vl-html", allow_abbrev=False,
+                description="Write the report and payoff as one self-contained HTML file.")
     ap.add_argument("--data", required=True, help="data folder (rows.jsonl, outcomes.jsonl)")
     ap.add_argument("--days", metavar="N", help="only the last N UTC days (today included)")
     ap.add_argument("--prices", metavar="FILE", help="price table (default data/prices.json in the plugin)")
@@ -292,7 +334,7 @@ def main(argv=None, today=None):
             ap.error("--days must be a whole number from 1 to %d" % vl_report.MAX_DAYS)
         days = int(args.days)
     if not args.data or not os.path.isdir(args.data):
-        print("vl-html: --data is not a folder: %s" % vl_report.clean(args.data), file=sys.stderr)
+        print("vl-html: --data is not a folder", file=sys.stderr)
         return 2
     bad = check_out(args.out, args.data)
     if bad:
@@ -301,7 +343,7 @@ def main(argv=None, today=None):
     try:
         prices = vl_prices.load(args.prices or vl_prices.DEFAULT_PATH)
     except vl_prices.PriceError as ex:
-        print("vl-html: bad price file: %s" % " ".join(str(ex).split()), file=sys.stderr)
+        print("vl-html: bad price file (it cannot be read or is not a valid price table)", file=sys.stderr)
         return 2
     today = today or datetime.datetime.now(datetime.timezone.utc).date()
     first = (today - datetime.timedelta(days=days - 1)).isoformat() if days is not None else None
@@ -309,15 +351,13 @@ def main(argv=None, today=None):
         rows = load_rows(args.data)
         by_session, oinfo = vl_payoff.read_outcomes(args.data, days, first)
     except (OSError, safefs.SafeFsError, vl_outcomes.Refused) as ex:
-        print("vl-html: cannot read the ledger in %s: %s" % (vl_report.clean(args.data), " ".join(str(ex).split())),
-              file=sys.stderr)
+        print("vl-html: cannot read the ledger in the data folder: %s" % why(ex), file=sys.stderr)
         return 2
     page = render_page(rows, by_session, oinfo, prices, days, today)
     try:
         write_atomic(args.out, page)
     except OSError as ex:
-        print("vl-html: cannot write %s: %s" % (vl_report.clean(args.out), " ".join(str(ex).split())),
-              file=sys.stderr)
+        print("vl-html: cannot write the page: %s" % why(ex), file=sys.stderr)
         return 2
     print("wrote %s" % vl_report.clean(args.out))
     return 0
