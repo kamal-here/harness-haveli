@@ -10,9 +10,9 @@ Contract:
       .changes/<plugin>/ holds fragments (they are uncompiled: bump first). Exit 0 otherwise.
       With <plugin> only that plugin is checked, so a release slice can gate on its own plugin
       while others have unreleased fragments. Without it every marketplace plugin is checked.
-      A <plugin> that is not in the marketplace prints one line and exits 2. `--plugin P` is
-      the same as the positional argument; two different names (positional and flag, or the
-      flag twice) exit 2.
+      A <plugin> that is not a marketplace name exactly (an empty string, `Coding`, `coding/`,
+      `plugins/coding` included) prints one line and exits 2. `--plugin P` is the same as the
+      positional argument; two different names (positional and flag, or the flag twice) exit 2.
   sm-version bump <plugin> [--root R] [--dry-run]
       new version = current plugin.json version raised by the highest `bump:` among the
       fragments. A plugin with no CHANGELOG.md has never been released: its first release
@@ -125,7 +125,7 @@ def _write_json(path, obj):
 
 def _plugins(root, only):
     names = [n for n, _p in sm_common.marketplace_plugins(root) if n]
-    return [only] if only else names
+    return [only] if only is not None else names
 
 
 def cmd_check(root, only):
@@ -234,7 +234,7 @@ def main(argv=None):
         only = names[0] if names else None
         # Checked before any file is read, so a name such as `../x` never reaches a path. Only the
         # name is echoed, repr-escaped, so the error stays one line without terminal control bytes.
-        if only and only not in [n for n, _p in sm_common.marketplace_plugins(root) if n]:
+        if only is not None and only not in [n for n, _p in sm_common.marketplace_plugins(root) if n]:
             raise VersionError("unknown plugin %r; see .claude-plugin/marketplace.json" % only)
         return cmd_check(root, only)
     except VersionError as exc:

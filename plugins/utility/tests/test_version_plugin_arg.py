@@ -91,6 +91,22 @@ class PluginArgTests(unittest.TestCase):
         self.assertEqual(len(err.strip().splitlines()), 1, (a, err))
         return err
 
+    def test_named_plugin_with_version_mismatch_fails(self):
+        write(os.path.join(self.root, "plugins", "alpha", ".claude-plugin", "plugin.json"),
+              json.dumps({"name": "alpha", "version": "9.9.9"}))
+        code, out, _ = self.check("alpha")
+        self.assertEqual(code, 1)
+        self.assertIn("alpha: plugin.json version 9.9.9 differs", out)
+
+    def test_other_spellings_of_a_failing_plugin_never_pass(self):
+        for name in ("Beta", "BETA", "beta/", "plugins/beta", "./beta", "../beta", " beta", "beta ", ""):
+            with self.subTest(name=name):
+                err = self.assert_usage_error(name)
+                self.assertIn("unknown plugin %r" % name, err)
+
+    def test_empty_plugin_flag_is_unknown_not_all(self):
+        self.assertIn("unknown plugin ''", self.assert_usage_error("--plugin", ""))
+
     def test_leading_dash_is_a_usage_error(self):
         code, out, err = self.check("-beta")  # argparse: unrecognized option, usage on stderr
         self.assertEqual((code, out), (2, ""))
