@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 - 2026-11-23
+
+### Added
+- `sm-version check <plugin>` checks only that plugin, and an unknown plugin exits 2 with one line. A release gate had to run the global check, which failed on unreleased fragments in other plugins that the release had nothing to do with.
+
+### Changed
+- The README now says where the restart log is. A successful restart was logged to the plugin data directory while the project log showed only `armed`, so a working restart looked like a silent failure.
+
+### Fixed
+- `sm-index` writes no empty `## <plugin>` heading for a plugin with no skills or agents, so the `which` index is not stale right after a plugin is added.
+
 ## 0.1.0 - 2026-11-18
 
 ### Added

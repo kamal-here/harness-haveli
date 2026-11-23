@@ -12,3 +12,21 @@
 {"ts": "2026-11-23T01:14:24Z", "action": "release", "target": "code-check", "why": "coding 0.1.0: runs format, lint and test steps from presets with a per-step timeout", "plugin": "coding"}
 {"ts": "2026-11-23T01:14:24Z", "action": "release", "target": "code-redfirst", "why": "coding 0.1.0: records that a test failed before it passed", "plugin": "coding"}
 {"ts": "2026-11-23T01:14:24Z", "action": "release", "target": "format-hook", "why": "coding 0.1.0: formats the one edited file with the user's own ruff or prettier", "plugin": "coding"}
+{"ts": "2026-11-23T17:33:59Z", "action": "release", "target": "delegate", "why": "utility 0.2.0: picks a tier, writes the brief and launches a subagent", "plugin": "utility"}
+{"ts": "2026-11-23T17:33:59Z", "action": "release", "target": "fresh", "why": "utility 0.2.0: starts a new session from a handoff", "plugin": "utility"}
+{"ts": "2026-11-23T17:33:59Z", "action": "release", "target": "refresh", "why": "utility 0.2.0: restarts the session and resumes the conversation", "plugin": "utility"}
+{"ts": "2026-11-23T17:33:59Z", "action": "release", "target": "setup", "why": "utility 0.2.0: checks the machine for what the harness needs", "plugin": "utility"}
+{"ts": "2026-11-23T17:33:59Z", "action": "release", "target": "skill-manager", "why": "utility 0.2.0: scaffolds, validates and releases skills and agents", "plugin": "utility"}
+{"ts": "2026-11-23T17:33:59Z", "action": "release", "target": "state", "why": "utility 0.2.0: records decisions and facts in the work STATE log", "plugin": "utility"}
+{"ts": "2026-11-23T17:34:00Z", "action": "release", "target": "which", "why": "utility 0.2.0: lists every skill and agent; index writes no empty plugin heading", "plugin": "utility"}
+{"ts": "2026-11-23T17:34:00Z", "action": "release", "target": "work", "why": "utility 0.2.0: creates, switches, lists and closes work folders", "plugin": "utility"}
+{"ts": "2026-11-23T17:34:00Z", "action": "release", "target": "builder", "why": "utility 0.2.0: implements one slice with tests at sonnet/medium", "plugin": "utility"}
+{"ts": "2026-11-23T17:34:00Z", "action": "release", "target": "debugger", "why": "utility 0.2.0: reproduces, isolates and fixes hard bugs at sonnet/max", "plugin": "utility"}
+{"ts": "2026-11-23T17:34:00Z", "action": "release", "target": "mechanic", "why": "utility 0.2.0: does exact renames and boilerplate at haiku/low", "plugin": "utility"}
+{"ts": "2026-11-23T17:34:00Z", "action": "release", "target": "money-path-builder", "why": "utility 0.2.0: builds money paths at sonnet/xhigh", "plugin": "utility"}
+{"ts": "2026-11-23T17:34:00Z", "action": "release", "target": "planner", "why": "utility 0.2.0: plans and slices read-only at opus/high", "plugin": "utility"}
+{"ts": "2026-11-23T17:34:00Z", "action": "release", "target": "reviewer", "why": "utility 0.2.0: reviews finished work in fresh context at sonnet/high", "plugin": "utility"}
+{"ts": "2026-11-23T17:34:01Z", "action": "release", "target": "scout", "why": "utility 0.2.0: searches read-only at haiku/low", "plugin": "utility"}
+{"ts": "2026-11-23T17:34:01Z", "action": "release", "target": "security-auditor", "why": "utility 0.2.0: audits money paths read-only at opus/max", "plugin": "utility"}
+{"ts": "2026-11-23T17:34:01Z", "action": "release", "target": "specialist", "why": "utility 0.2.0: handles UI and tricky features at sonnet/high", "plugin": "utility"}
+{"ts": "2026-11-23T17:34:01Z", "action": "release", "target": "test-writer", "why": "utility 0.2.0: writes tests red first at sonnet/low", "plugin": "utility"}
