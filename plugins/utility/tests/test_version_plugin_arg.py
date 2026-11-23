@@ -1,0 +1,89 @@
+"""Tests for `sm-version check <plugin>`: a release gate for one plugin ignores the others."""
+import json
+import os
+import shutil
+import unittest
+
+import sm_helpers as H
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+class PluginArgTests(unittest.TestCase):
+    """Marketplace with alpha (clean) and beta (one unreleased fragment)."""
+
+    def setUp(self):
+        self.root = H.tempdir()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        entries = []
+        for name in ("alpha", "beta"):
+            write(os.path.join(self.root, "plugins", name, ".claude-plugin", "plugin.json"),
+                  json.dumps({"name": name, "version": "1.0.0"}))
+            entries.append({"name": name, "source": "./plugins/" + name, "version": "1.0.0"})
+        write(os.path.join(self.root, ".claude-plugin", "marketplace.json"),
+              json.dumps({"name": "m", "owner": {"name": "x"}, "plugins": entries}))
+        self.add_fragment("beta")
+
+    def add_fragment(self, plugin):
+        write(os.path.join(self.root, ".changes", plugin, "2026-01-01-a.md"),
+              "---\ntype: fixed\nbump: patch\n---\nFixed a thing.\n")
+
+    def check(self, *a):
+        return H.run_bin("sm-version", "check", *a, "--root", self.root)
+
+    def test_clean_plugin_passes_while_another_has_a_fragment(self):
+        code, out, _ = self.check("alpha")
+        self.assertEqual(code, 0, out)
+        self.assertIn("ok", out)
+
+    def test_plugin_with_fragment_fails(self):
+        code, out, _ = self.check("beta")
+        self.assertEqual(code, 1)
+        self.assertIn("beta: 1 change fragment", out)
+
+    def test_other_plugins_are_ignored(self):
+        code, out, _ = self.check("alpha")
+        self.assertEqual(code, 0)
+        self.assertNotIn("beta", out)
+        # a version mismatch in another plugin is ignored too
+        write(os.path.join(self.root, "plugins", "beta", ".claude-plugin", "plugin.json"),
+              json.dumps({"name": "beta", "version": "9.9.9"}))
+        self.assertEqual(self.check("alpha")[0], 0)
+
+    def test_unknown_plugin_exits_2_with_one_line(self):
+        code, out, err = self.check("nope")
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertEqual(len(err.strip().splitlines()), 1)
+        self.assertIn("unknown plugin", err)
+        self.assertIn("nope", err)
+
+    def test_no_argument_checks_every_plugin_as_before(self):
+        code, out, _ = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("beta: 1 change fragment", out)
+        self.assertNotIn("alpha:", out)
+
+    def test_no_argument_clean_marketplace_passes(self):
+        os.remove(os.path.join(self.root, ".changes", "beta", "2026-01-01-a.md"))
+        code, out, _ = self.check()
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "sm-version: ok")
+
+    def test_plugin_flag_still_works_and_matches_positional(self):
+        self.assertEqual(self.check("--plugin", "alpha")[0], 0)
+        self.assertEqual(self.check("--plugin", "beta")[0], 1)
+        self.assertEqual(self.check("--plugin", "nope")[0], 2)
+
+    def test_conflicting_positional_and_flag_exit_2(self):
+        code, _, err = self.check("alpha", "--plugin", "beta")
+        self.assertEqual(code, 2)
+        self.assertEqual(len(err.strip().splitlines()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

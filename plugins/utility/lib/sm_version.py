@@ -5,9 +5,13 @@ compiled into the plugin's CHANGELOG.md, both version fields move together, and 
 fragments are deleted. Tagging stays manual (`claude plugin tag`, after the user merges).
 
 Contract:
-  sm-version check [--root R] [--plugin P]
+  sm-version check [<plugin>] [--root R]
       exit 1 when plugin.json and the marketplace entry versions differ, or when
       .changes/<plugin>/ holds fragments (they are uncompiled: bump first). Exit 0 otherwise.
+      With <plugin> only that plugin is checked, so a release slice can gate on its own plugin
+      while others have unreleased fragments. Without it every marketplace plugin is checked.
+      A <plugin> that is not in the marketplace prints one line and exits 2. `--plugin P` is
+      the same as the positional argument.
   sm-version bump <plugin> [--root R] [--dry-run]
       new version = current plugin.json version raised by the highest `bump:` among the
       fragments. A plugin with no CHANGELOG.md has never been released: its first release
@@ -204,7 +208,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="sm-version", description="Check versions and compile change fragments")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check")
-    c.add_argument("--plugin")
+    c.add_argument("plugin_pos", nargs="?", metavar="plugin", help="check only this plugin (default: all)")
+    c.add_argument("--plugin", dest="plugin_opt", help="same as the positional plugin")
     b = sub.add_parser("bump")
     b.add_argument("plugin")
     b.add_argument("--dry-run", action="store_true")
@@ -216,7 +221,15 @@ def main(argv=None):
         print("sm-version: no marketplace root found; pass --root <repo>", file=sys.stderr)
         return 2
     try:
-        return cmd_check(root, a.plugin) if a.cmd == "check" else cmd_bump(root, a.plugin, a.dry_run)
+        if a.cmd != "check":
+            return cmd_bump(root, a.plugin, a.dry_run)
+        only = a.plugin_pos or a.plugin_opt
+        if a.plugin_pos and a.plugin_opt and a.plugin_pos != a.plugin_opt:
+            raise VersionError("two different plugins given: %s and %s" % (a.plugin_pos, a.plugin_opt))
+        known = [n for n, _p in sm_common.marketplace_plugins(root) if n]
+        if only and only not in known:
+            raise VersionError("unknown plugin %r (marketplace has: %s)" % (only, ", ".join(known) or "none"))
+        return cmd_check(root, only)
     except VersionError as exc:
         print("sm-version: %s" % exc, file=sys.stderr)
         return 2
