@@ -136,6 +136,20 @@ class PrivateFolder(Base):
                 wf_gate.main([path, "--cwd", self.sc.wt, "--no-report"])
         self.assertEqual(self.leftovers(), [])
 
+    def test_it_is_removed_when_the_run_is_interrupted(self):
+        path = self.sc.slice(["`ls` exits 0"])
+        with mock.patch.object(tempfile, "tempdir", self.tmp), \
+                mock.patch.object(wf_gate, "run_command", side_effect=KeyboardInterrupt):
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+                wf_gate.main([path, "--cwd", self.sc.wt, "--no-report"])
+        self.assertEqual(self.leftovers(), [])
+
+    def test_it_is_removed_after_a_check_that_times_out(self):
+        rc, out, err = self.run_gate(["`sleep 5` exits 0"], "--timeout", "1")
+        self.assertEqual(rc, 1, out + err)
+        self.assertTrue(self.items()[0]["checks"][0]["timed_out"])
+        self.assertEqual(self.leftovers(), [])
+
     def test_it_is_never_made_when_the_run_is_refused_up_front(self):
         os.makedirs(os.path.join(self.sc.wt, "plugins", "q"))
         os.symlink(self.outside, self.wt_bin("q"))
@@ -393,6 +407,16 @@ class PlanToolsUnit(unittest.TestCase):
         self.assertIsNone(problem)
         self.assertEqual(sorted(tools), ["bare-tool"])
 
+    def test_names_compare_without_case_for_refusal_but_exactly_for_linking(self):
+        self.rules["_allow"]["commands"]["Mixed-Cmd"] = {}
+        self.bin("mixed-cmd")
+        tools, problem = wf_gate.plan_tools(self.top, self.rules)
+        self.assertEqual(tools, {})
+        self.assertIn("allow-listed command", problem)
+        os.remove(os.path.join(self.top, "plugins", "p", "bin", "mixed-cmd"))
+        self.bin("BARE-TOOL")  # not the listed spelling: neither linked nor refused
+        self.assertEqual(wf_gate.plan_tools(self.top, self.rules), ({}, None))
+
     def test_no_allow_list_plans_nothing(self):
         self.bin("bare-tool")
         self.assertEqual(wf_gate.plan_tools(self.top, {}), ({}, None))
@@ -482,6 +506,17 @@ class MainCheckoutGetsNothingAdded(Base):
         self.assertEqual(rc, 2, out + err)
         self.assertIn("main checkout", err)
 
+    def test_a_folder_that_is_no_git_repository_gets_nothing_added(self):
+        plain = os.path.join(self.sc.root, "plain")
+        write_tool(os.path.join(self.wt_bin(root=plain), "sm-validate"), "PLAIN COPY")
+        os.makedirs(os.path.join(plain, "plugins", "q"))
+        os.symlink(self.outside, self.wt_bin("q", root=plain))  # would be refused in a worktree
+        rc, out, err = self.run_gate(["`sm-validate` prints `%s`" % MAIN_COPY, "`printenv PATH` exits 0"],
+                                     "--allow-main", "--json", cwd=plain)
+        self.assertEqual(rc, 0, out + err)
+        self.assertNotIn("wf-gate-bin-", json.loads(out)["items"][1]["checks"][0]["output"])
+        self.assertEqual(self.leftovers(), [])
+
     def test_a_link_out_of_the_main_checkout_is_not_looked_at(self):
         os.makedirs(os.path.join(self.sc.repo, "plugins", "p"))
         os.symlink(self.outside, self.wt_bin(root=self.sc.repo))
@@ -525,6 +560,18 @@ class TheScreenIsUnchanged(Base):
         want = [(i["status"], i["reason"]) for i in json.loads(bare[1])["items"]]
         self.assertEqual(got, want)
         self.assertEqual([s for s, _ in got], ["checkable", "refused", "refused"])
+
+
+class DryRunDoesNotLook(Base):
+    def test_a_dry_run_ignores_a_worktree_that_a_real_run_would_refuse(self):
+        os.makedirs(os.path.join(self.sc.wt, "plugins", "p"))
+        os.symlink(self.outside, self.wt_bin())
+        path = self.sc.slice(["`sm-validate` exits 0"])
+        rc, out, err = gate(path, "--dry-run", "--cwd", self.sc.wt, env=self.env)
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn("1 checkable", out)
+        self.assertEqual(self.leftovers(), [])
+        self.assertEqual(self.run_gate(["`sm-validate` exits 0"])[0], 2)  # and the real run does refuse
 
 
 class ChildEnvBins(unittest.TestCase):
