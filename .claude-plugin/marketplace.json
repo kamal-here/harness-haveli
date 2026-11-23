@@ -15,7 +15,7 @@
       "name": "version-control",
       "source": "./plugins/version-control",
       "description": "Guard git and gh for Claude Code: no pushes to main, no history rewrites or work loss, no .git edits, a commit-time secret gate, and clear asks for risky config and remote changes.",
-      "version": "0.1.0"
+      "version": "0.1.1"
     },
     {
       "name": "workflow",
