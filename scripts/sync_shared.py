@@ -15,6 +15,9 @@ Contract:
   (a `../` name in vendor.json is an error); `--plugin NAME` with no such plugin
   is an error (exit 2).
   --check changes nothing; exits 1 listing drifted, missing or extra files.
+  shared/pyrun is the one source of every plugin's launcher: sync copies it to plugins/<p>/bin/pyrun (mode 0755) for
+  every plugin that has a bin/ folder, and --check lists a missing, drifted, non-executable or symlinked copy.
+  With such a plugin and no shared/pyrun the script exits 2.
   Usage: python3 -I scripts/sync_shared.py [--check] [--root DIR] [--plugin NAME]
 
 adapted-from: none (original implementation)
@@ -28,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 
 INIT_TEXT = '"""Vendored copies of shared/ modules. Do not edit; run scripts/sync_shared.py."""\n'
@@ -103,6 +107,41 @@ def plugins(root, only=None, found=None):
             yield name, os.path.join(pdir, name, "lib", "_vendor"), mods
 
 
+def bin_plugins(root, only=None):
+    """Names of the plugins that have a bin/ folder (each one gets bin/pyrun)."""
+    pdir = os.path.join(root, "plugins")
+    if not os.path.isdir(pdir):
+        return []
+    return [n for n in sorted(os.listdir(pdir))
+            if (not only or n == only) and os.path.isdir(os.path.join(pdir, n, "bin"))]
+
+
+def pyrun_problem(shared_data, path):
+    """(kind, note) for why the plugin copy at `path` is not the shared pyrun; None when it is right."""
+    if os.path.islink(path):
+        return "drifted", " (a symlink, not a file)"
+    if not os.path.lexists(path):
+        return "missing", ""
+    if not os.path.isfile(path):
+        return "drifted", " (not a file)"
+    with open(path, "rb") as fh:
+        if fh.read() != shared_data:
+            return "drifted", ""
+    if not os.stat(path).st_mode & stat.S_IXUSR:
+        return "not executable", ""
+    return None
+
+
+def write_pyrun(shared_data, path):
+    if os.path.islink(path):
+        os.remove(path)  # never write through a link into shared/
+    elif os.path.isdir(path):
+        raise SystemExit("error: %s is a directory; remove it by hand" % path)
+    with open(path, "wb") as fh:
+        fh.write(shared_data)
+    os.chmod(path, 0o755)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--check", action="store_true")
@@ -142,8 +181,25 @@ def main(argv=None):
                     else:
                         os.remove(p)
             changed.append(name)
-    if a.plugin and not found[0]:
-        print("error: no plugin %r with lib/vendor.json under %s" % (a.plugin, os.path.join(a.root, "plugins")), file=sys.stderr)
+    with_bin = bin_plugins(a.root, a.plugin)
+    shared_pyrun = os.path.join(shared_dir, "pyrun")
+    if with_bin:
+        if not os.path.isfile(shared_pyrun):
+            print("error: shared/pyrun does not exist (plugins/%s/bin needs a copy of it)" % with_bin[0], file=sys.stderr)
+            return 2
+        with open(shared_pyrun, "rb") as fh:
+            pyrun_data = fh.read()
+        for name in with_bin:
+            path = os.path.join(a.root, "plugins", name, "bin", "pyrun")
+            why = pyrun_problem(pyrun_data, path)
+            if why:
+                problems.append("%s: plugins/%s/bin/pyrun%s" % (why[0], name, why[1]))
+            if not a.check:
+                if why:
+                    write_pyrun(pyrun_data, path)
+                changed.append(name + "/bin/pyrun")
+    if a.plugin and not found[0] and not with_bin:
+        print("error: no plugin %r with lib/vendor.json or a bin/ folder under %s" % (a.plugin, os.path.join(a.root, "plugins")), file=sys.stderr)
         return 2
     if a.check:
         for p in problems:
