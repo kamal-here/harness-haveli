@@ -30,3 +30,4 @@
 {"ts": "2026-11-23T17:34:01Z", "action": "release", "target": "security-auditor", "why": "utility 0.2.0: audits money paths read-only at opus/max", "plugin": "utility"}
 {"ts": "2026-11-23T17:34:01Z", "action": "release", "target": "specialist", "why": "utility 0.2.0: handles UI and tricky features at sonnet/high", "plugin": "utility"}
 {"ts": "2026-11-23T17:34:01Z", "action": "release", "target": "test-writer", "why": "utility 0.2.0: writes tests red first at sonnet/low", "plugin": "utility"}
+{"ts": "2026-11-23T17:52:25Z", "action": "release", "target": "pr", "why": "version-control 0.1.1: vc-prbody lists at most 30 files in the PR body and names how many more", "plugin": "version-control"}
