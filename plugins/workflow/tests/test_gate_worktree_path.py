@@ -10,6 +10,7 @@ import io
 import json
 import os
 import re
+import shutil
 import stat
 import tempfile
 import unittest
@@ -148,7 +149,7 @@ class PrivateFolder(Base):
         self.assertEqual(rc, 0, out + err)
         self.assertNotIn("wf-gate-bin-", json.loads(out)["items"][0]["checks"][0]["output"])
 
-    def test_it_is_mode_0700_and_holds_only_links_to_bare_tools(self):
+    def test_it_is_mode_0700_and_holds_only_launchers_of_bare_tools(self):
         write_tool(os.path.join(self.wt_bin(), "brief-lint"), "WT LINT")
         write_tool(os.path.join(self.wt_bin(), "private-tool"), "NOT BARE")  # in no list: stays out
         write_tool(os.path.join(self.wt_bin("q"), "pyrun"), "NOT BARE")
@@ -164,9 +165,13 @@ class PrivateFolder(Base):
             self.assertEqual(stat.S_IMODE(os.stat(td.path).st_mode), 0o700)
             self.assertEqual(sorted(os.listdir(td.path)), ["brief-lint", "sm-validate"])
             for name in os.listdir(td.path):
-                self.assertTrue(os.path.islink(os.path.join(td.path, name)))
-                self.assertEqual(os.readlink(os.path.join(td.path, name)), tools[name])
+                launcher = os.path.join(td.path, name)
+                self.assertFalse(os.path.islink(launcher))
+                self.assertEqual(stat.S_IMODE(os.lstat(launcher).st_mode), 0o700)
+                with open(launcher, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read(), "#!/bin/sh\nexec %s \"$@\"\n" % tools[name])
             self.assertEqual(td.bins(), [td.path])
+            self.assertIsNone(td.verify())
         td.close()
         self.assertEqual(self.leftovers(), [])
 
@@ -178,6 +183,41 @@ class PrivateFolder(Base):
         self.assertEqual(rc, 2, out + err)
         self.assertIn("split the PATH", err)
         self.assertEqual(os.listdir(bad), [])  # and it left nothing behind
+
+
+class RepoShapedTools(Base):
+    """The repo's own tools find their siblings through $0 (`d=$(cd "$(dirname "$0")" && pwd)`, then `$d/pyrun` and
+    `$d/../lib`). The worktree's copy must run with $0 naming its real place, not the private folder."""
+
+    def write_repo_shaped_tool(self, bindir, says):
+        os.makedirs(bindir, exist_ok=True)
+        write_tool(os.path.join(bindir, "helper"), says)
+        path = os.path.join(bindir, "sm-validate")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write('#!/bin/sh\nd=$(cd "$(dirname "$0")" && pwd); exec sh "$d/helper" "$@"\n')
+        os.chmod(path, 0o755)
+
+    def test_a_tool_that_finds_its_siblings_through_dollar_zero_still_finds_them(self):
+        self.write_repo_shaped_tool(self.wt_bin(), WT_COPY)
+        rc, out, err = self.run_gate(["`sm-validate` prints `%s`" % WT_COPY])
+        self.assertEqual(rc, 0, out + err)
+
+    def test_the_real_utility_tools_run_from_a_worktree_copy(self):
+        src = os.path.join(os.path.dirname(PLUGIN), "utility")
+        os.makedirs(os.path.join(self.sc.wt, "plugins"))
+        shutil.copytree(src, os.path.join(self.sc.wt, "plugins", "utility"), symlinks=True,
+                        ignore=shutil.ignore_patterns("__pycache__", "tests"))
+        rc, out, err = self.run_gate(["`brief-lint --help` exits 0"], "--json")
+        self.assertEqual(rc, 0, out + err)
+        self.assertNotIn("No such file", json.loads(out)["items"][0]["checks"][0]["output"])
+
+    def test_a_real_path_with_a_space_and_a_quote_is_launched_whole(self):
+        odd = os.path.join(self.sc.wt, "it's a dir")
+        write_tool(os.path.join(odd, "sm-validate"), WT_COPY)
+        os.makedirs(self.wt_bin())
+        os.symlink(os.path.join("..", "..", "..", "it's a dir", "sm-validate"), os.path.join(self.wt_bin(), "sm-validate"))
+        rc, out, err = self.run_gate(["`sm-validate` prints `%s`" % WT_COPY])
+        self.assertEqual(rc, 0, out + err)
 
 
 class WorktreeFilesCannotShadow(Base):

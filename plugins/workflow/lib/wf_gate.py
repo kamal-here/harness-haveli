@@ -32,14 +32,14 @@ its credential helper, ssh command, pager, fsmonitor and hooks switched off, so 
 push with the user's credentials.
 In a linked worktree a bare repo tool name (a `"bare": true` entry of data/gate-allow.json, such as `sm-validate`) runs
 that worktree's own copy, `plugins/*/bin/<name>`, not main's. The gate makes a private folder per run (mode 0700, removed
-in a `finally`), links in it only those bare names, each to the worktree's real file, and puts only that folder first on
-the child's PATH. No worktree folder is ever on PATH, so a file there named `python3`, `sh` or `git` cannot shadow a system
-tool. The run is refused (exit 2, nothing ran; a change mid-run fails that check) when a worktree bin folder, or a bare tool
-in it, resolves outside the worktree or is not an executable regular file; when a file in a worktree bin has the name of a
-non-bare allow-listed command (git, a shell, python) or of a binary in the allow-list's system_dirs; or when two plugins
-hold the same bare tool name. Only the child PATH changes: the deny screen and the allow-list are untouched, and the main
-checkout gets nothing added.
-TRUST: the gate runs the slice's own code. A linked tool is code the slice wrote, and a check that runs it, like a
+in a `finally`), writes in it only a launcher per bare name (`exec '<the worktree's real file>' "$@"`, so the tool still
+finds its siblings through $0), and puts only that folder first on the child's PATH. No worktree folder is ever on
+PATH, so a file there named `python3`, `sh` or `git` cannot shadow a system tool. The run is refused (exit 2, nothing
+ran; a change mid-run fails that check) when a worktree bin folder, or a bare tool in it, resolves outside the worktree
+or is not an executable regular file; when a file in a worktree bin has the name of a non-bare allow-listed command
+(git, a shell, python) or of a binary in the allow-list's system_dirs; or when two plugins hold the same bare tool name.
+Only the child PATH changes: the deny screen and the allow-list are untouched, and the main checkout gets nothing added.
+TRUST: the gate runs the slice's own code. A worktree tool is code the slice wrote, and a check that runs it, like a
 unittest module, runs with the user's rights. The deny screen and these path rules narrow the damage; the sandbox the
 gate runs under is the real boundary, not this file.
 
@@ -52,8 +52,10 @@ import datetime
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -213,8 +215,15 @@ def plan_tools(top, rules):
     return tools, None
 
 
+def launcher(real):
+    """The text of one launcher in the private folder. It execs the worktree's real file by its full path, so the tool
+    sees its own location in $0 and finds its siblings (`pyrun`, `../lib`) the way it does on the user's PATH. A
+    symlink would not do: a repo tool's `$(dirname "$0")` would then name the private folder."""
+    return "#!/bin/sh\nexec %s \"$@\"\n" % shlex.quote(real)
+
+
 class ToolDir(object):
-    """The private PATH folder of one gate run: links to the worktree's bare tools, mode 0700, removed by close()."""
+    """The private PATH folder of one gate run: one launcher per bare worktree tool, mode 0700, removed by close()."""
 
     def __init__(self, top, tools, rules):
         self.top, self.tools, self.rules, self.path = top, dict(tools), rules, None
@@ -227,8 +236,11 @@ class ToolDir(object):
         if os.pathsep in self.path:
             raise GateError("the private tool folder %s has %r in its path, which would split the PATH; "
                             "set TMPDIR to another folder" % (self.path, os.pathsep))
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         for name, real in sorted(self.tools.items()):
-            os.symlink(real, os.path.join(self.path, name))
+            fd = os.open(os.path.join(self.path, name), flags, 0o700)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(launcher(real))
 
     def bins(self):
         return [self.path] if self.path else []
