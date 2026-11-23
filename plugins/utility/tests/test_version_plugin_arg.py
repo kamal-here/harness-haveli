@@ -84,6 +84,27 @@ class PluginArgTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(len(err.strip().splitlines()), 1)
 
+    def assert_usage_error(self, *a):
+        code, out, err = self.check(*a)
+        self.assertEqual(code, 2, (a, out, err))
+        self.assertEqual(out, "", a)
+        self.assertEqual(len(err.strip().splitlines()), 1, (a, err))
+        return err
+
+    def test_abbreviated_flag_matches_positional(self):
+        self.assertEqual(self.check("--plug", "alpha")[0], 0)
+        self.assertEqual(self.check("--plug", "beta")[0], 1)
+        self.assertEqual(self.check("alpha", "--plug", "alpha")[0], 0)
+        self.assertEqual(self.check("beta", "--plug", "beta")[0], 1)
+
+    def test_repeated_flag_with_another_plugin_cannot_hide_the_first(self):
+        for a in (("--plugin", "beta", "--plug", "alpha"), ("--plugin", "beta", "--plugin", "alpha"),
+                  ("beta", "--plugin", "alpha", "--plugin", "beta")):
+            with self.subTest(a=a):
+                self.assertIn("different plugins given", self.assert_usage_error(*a))
+        self.assertEqual(self.check("--plugin", "beta", "--plugin", "beta")[0], 1)
+        self.assertEqual(self.check("--plugin", "alpha", "--plugin", "alpha")[0], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

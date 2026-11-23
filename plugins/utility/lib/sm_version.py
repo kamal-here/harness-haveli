@@ -11,7 +11,8 @@ Contract:
       With <plugin> only that plugin is checked, so a release slice can gate on its own plugin
       while others have unreleased fragments. Without it every marketplace plugin is checked.
       A <plugin> that is not in the marketplace prints one line and exits 2. `--plugin P` is
-      the same as the positional argument.
+      the same as the positional argument; two different names (positional and flag, or the
+      flag twice) exit 2.
   sm-version bump <plugin> [--root R] [--dry-run]
       new version = current plugin.json version raised by the highest `bump:` among the
       fragments. A plugin with no CHANGELOG.md has never been released: its first release
@@ -209,7 +210,8 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check")
     c.add_argument("plugin_pos", nargs="?", metavar="plugin", help="check only this plugin (default: all)")
-    c.add_argument("--plugin", dest="plugin_opt", help="same as the positional plugin")
+    c.add_argument("--plugin", dest="plugin_opt", action="append", default=[],
+                   help="same as the positional plugin")
     b = sub.add_parser("bump")
     b.add_argument("plugin")
     b.add_argument("--dry-run", action="store_true")
@@ -223,9 +225,13 @@ def main(argv=None):
     try:
         if a.cmd != "check":
             return cmd_bump(root, a.plugin, a.dry_run)
-        only = a.plugin_pos or a.plugin_opt
-        if a.plugin_pos and a.plugin_opt and a.plugin_pos != a.plugin_opt:
-            raise VersionError("two different plugins given: %s and %s" % (a.plugin_pos, a.plugin_opt))
+        # Every spelling the user gave counts: the positional and each --plugin (or --plug). A repeat
+        # with another name would otherwise let the last one win and hide the first plugin's failures.
+        given = ([a.plugin_pos] if a.plugin_pos is not None else []) + a.plugin_opt
+        names = list(dict.fromkeys(given))
+        if len(names) > 1:
+            raise VersionError("different plugins given: %s" % ", ".join(names))
+        only = names[0] if names else None
         known = [n for n, _p in sm_common.marketplace_plugins(root) if n]
         if only and only not in known:
             raise VersionError("unknown plugin %r (marketplace has: %s)" % (only, ", ".join(known) or "none"))
