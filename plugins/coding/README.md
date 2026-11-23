@@ -10,32 +10,36 @@ claude plugin install coding@value-harness
 After an edit, run `/reload-plugins` or start a new session. Use the plugin only in projects you trust: `code-check` runs the commands your project names, and the hook runs a formatter with your permissions.
 
 ## .claude/checks.json
-A project picks presets (`"preset": "python"` or `["python", "ts-js"]`) and may override a step per language. The full format is in `references/checks-format.md`. Without the file, `code-check` prints `nothing to run` and exits 3.
+A project picks presets (`"preset": "python"` or `["python", "ts-js"]`) and may override a step per language. The full format is in `references/checks-format.md`. Without the file, `code-check` prints `nothing to run` and exits 3. A preset gives you the steps; a step you write in the file replaces the preset's step of the same name.
 
 ## code-check
 ```sh
 code-check [FILE ...] [--lang python|ts-js] [--cwd DIR] [--timeout SECONDS]
 ```
-It runs the steps format, lint and test in that order, as argv lists with no shell. The language comes from `--lang` or from each file's extension. A step whose tool is not installed is skipped. Exit codes: 0 every step that ran passed, 1 a step failed, timed out or could not start, 2 usage or config error, 3 nothing to run.
+It runs the steps format, lint and test in that order, as argv lists with no shell. The language comes from `--lang` or from each file's extension. A preset step whose tool is not installed is skipped; a step you wrote in `checks.json` is never skipped and fails the run if it cannot start. Exit codes:
+- 0: every step that ran passed.
+- 1: a step failed, timed out or could not start.
+- 2: usage or config error, including no FILE and no `--lang`.
+- 3: nothing to run (no config, no steps, or every step skipped).
 
 Each step has its own timeout, 120 s by default (`--timeout`). A step that runs past it is killed together with its child processes, is reported as `timeout`, and makes the run exit 1.
 
 ## code-redfirst
 ```sh
-code-redfirst red ID -- TEST COMMAND      # the command must fail; records it
-code-redfirst green ID -- TEST COMMAND    # must pass, and a red record for the same command must exist
-code-redfirst status [ID]                 # list records
+code-redfirst red ID [--cwd DIR] [--timeout SECONDS] -- TEST COMMAND     # the command must fail; records it
+code-redfirst green ID [--cwd DIR] [--timeout SECONDS] -- TEST COMMAND   # must pass, and a red record for the same command must exist
+code-redfirst status [ID] [--cwd DIR]                                      # list records
 ```
 Exit codes: 0 the expected result, 1 not the expected result (or no red record), 2 usage or error. A run past `--timeout` (default 600 s) is killed and exits 2 with nothing recorded. Records go to the active work folder, or to a private folder under `$TMPDIR`.
 
 ## Format hook
-After an Edit, Write or MultiEdit of one `.py` or ts-js file, a PostToolUse hook formats that file with `ruff format` or `prettier`. It acts only when the project has `.claude/checks.json` and the file is a regular file inside the project.
+After an Edit, Write or MultiEdit of one `.py` or ts-js file, a PostToolUse hook formats that file with `ruff format` or `prettier`. It acts only when the project has `.claude/checks.json` that names a `python` or `ts-js` preset, and the file is a regular file inside the project.
 
 What it refuses:
 - It formats only with tools found on your own PATH outside the project. It never runs `npx` or any wrapper, and never a binary from `node_modules/.bin` or `.venv/bin`.
 - It never runs a `format` step written in `checks.json`; only the preset formatters.
 - The formatter runs with a clean environment (a PATH of your own entries, no `NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH`).
-- It never blocks an edit; any error ends silently.
+- It never blocks an edit; any error ends silently. A formatter that runs longer than 8 s is killed.
 
 Known limits:
 - Prettier 3 may reject `--no-plugin-search`. Then ts-js formatting does nothing.
