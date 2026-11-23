@@ -997,6 +997,33 @@ class LockTests(Base):
         self.assertSilent(self.stop())                                   # the next one takes the lock over
         self.assertEqual(len(self.rows()), 3)
 
+    # -- run_locked: the helper a manual vl-ingest would call to take the same lock
+    def test_run_locked_holds_the_lock_while_it_runs_and_releases_it(self):
+        hook = load_hook()
+        lock = os.path.join(self.data, "hooks.lock")
+        seen = []
+        self.assertEqual(hook.run_locked(self.data, lambda: seen.append(os.path.exists(lock)) or "done"), "done")
+        self.assertEqual(seen, [True])
+        self.assertFalse(os.path.exists(lock))
+        with self.assertRaises(ValueError):
+            hook.run_locked(self.data, lambda: int("x"))
+        self.assertFalse(os.path.exists(lock))                           # released when fn raises
+
+    def test_run_locked_waits_then_gives_up_on_a_held_lock(self):
+        hook = load_hook()
+        self.write_lock(self.now())
+        ran = []
+        t = time.monotonic()
+        with self.assertRaises(OSError):
+            hook.run_locked(self.data, lambda: ran.append(1), wait=0.5)
+        self.assertGreaterEqual(time.monotonic() - t, 0.5)
+        self.assertEqual(ran, [])
+        self.assertEqual(self.data_files(), ["hooks.lock"])
+
+    def test_run_locked_without_a_data_dir_lets_the_ingest_report(self):
+        hook = load_hook()
+        self.assertEqual(hook.run_locked(os.path.join(self.base, "missing"), lambda: "ran"), "ran")
+
     RACER = (
         "import importlib.util, os, sys, time\n"
         "spec = importlib.util.spec_from_file_location('h', %(hook)r)\n"

@@ -31,7 +31,7 @@ Safety, each point has a test in tests/test_hooks.py:
      next file (a guard left by a crash expires after 120 s the same way). A lock that is a link, a folder or a device is
      refused. The lock is removed in `finally`, and only
      when it is still the file this run made; a crash leaves a lock that expires. Not covered: a manual `vl-ingest` run does
-     not take this lock yet.
+     not take this lock yet; run_locked() is the helper for it (one line in vl_ingest.main, which is outside this slice).
   6. No subprocess, no network, no eval.
   7. Time budget: no ingest reads or opens anything after 8 seconds (VL_HOOK_BUDGET can only lower it); the cursor keeps the
      position and the next event reads on. It is done by wrapping vl_ingest's private _lines and _open_transcript, not by
@@ -322,6 +322,27 @@ def _acquire(data):
         return _create(path)
     finally:
         _release(guard, g)
+
+
+def run_locked(data, fn, wait=30.0):
+    """For a manual vl-ingest: return fn() run while holding the hooks' lock in `data`, waiting up to `wait` seconds for
+    it (a hook never waits; a person can). A data dir that does not exist yet has no lock to take: fn() runs and reports
+    its own error. Raises OSError when the lock is not free in time."""
+    data = os.path.realpath(data)
+    if not os.path.isdir(data):
+        return fn()
+    path = os.path.join(data, LOCK)
+    end = time.monotonic() + wait
+    ident = _acquire(data)
+    while ident is None:
+        if time.monotonic() >= end:
+            raise OSError("the ledger is busy: %s is held" % path)
+        time.sleep(0.2)
+        ident = _acquire(data)
+    try:
+        return fn()
+    finally:
+        _release(path, ident)
 
 
 # ---------------------------------------------------------------- ingest
