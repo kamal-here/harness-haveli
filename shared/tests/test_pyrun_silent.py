@@ -1,0 +1,328 @@
+"""shared/pyrun (slice H5): one script for every plugin, silent for hooks, bytecode protection everywhere.
+
+Each test copies shared/pyrun to <tmp>/plugins/<name>/bin/pyrun, as sync_shared.py does, and runs it with `sh`.
+"No Python" is simulated with PYRUN_SYSTEM_DIRS pointing at an empty folder and an empty PATH. "Stdin is not a terminal"
+is always set explicitly (DEVNULL), so the tests give the same result when run from a terminal. "Stdin is a terminal" is
+tested with a real pseudo-terminal when the machine has one (skipped otherwise) and, always, through the PYRUN_FORCE_TTY=1
+seam of the script, so the hint branch is covered inside a sandbox that has no pty devices.
+"""
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SHARED_PYRUN = os.path.join(REPO, "shared", "pyrun")
+SYSTEM_PY = "/usr/bin/python3"
+
+
+def _pty_available():
+    try:
+        import pty
+        m, s = pty.openpty()
+    except (ImportError, OSError):
+        return False
+    os.close(m)
+    os.close(s)
+    return True
+
+
+class Base(unittest.TestCase):
+    plugin = "demo-plugin"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.t = os.path.realpath(tmp.name)
+        self.proj = os.path.join(self.t, "proj")
+        os.makedirs(os.path.join(self.proj, ".git"))
+        self.empty = os.path.join(self.t, "empty")
+        os.makedirs(self.empty)
+        self.pyrun = self.install(os.path.join(self.t, "plugins", self.plugin))
+        self.markers = os.path.join(self.t, "markers")
+        os.makedirs(self.markers)
+
+    def install(self, plugin_dir):
+        os.makedirs(os.path.join(plugin_dir, "bin"))
+        dst = os.path.join(plugin_dir, "bin", "pyrun")
+        shutil.copyfile(SHARED_PYRUN, dst)
+        os.chmod(dst, 0o755)
+        return dst
+
+    def env(self, **extra):
+        e = {"PATH": "", "PYRUN_SYSTEM_DIRS": self.empty, "CLAUDE_PROJECT_DIR": self.proj}
+        e.update(extra)
+        return e
+
+    def run_pyrun(self, *args, env=None, cwd=None, pyrun=None):
+        return subprocess.run(["/bin/sh", pyrun or self.pyrun] + list(args), capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, env=self.env() if env is None else env, cwd=cwd or self.proj)
+
+    def fake(self, directory, name):
+        """A fake interpreter `name` in directory: exit 0 for the version probe, else record its arguments."""
+        os.makedirs(directory, exist_ok=True)
+        self.fakes = getattr(self, "fakes", 0) + 1
+        record = os.path.join(self.markers, "%s-%d" % (name, self.fakes))
+        p = os.path.join(directory, name)
+        with open(p, "w") as fh:
+            fh.write('#!/bin/sh\ncase "$*" in *"-c import sys"*) exit 0 ;; esac\necho "$@" > "%s"\nexit 0\n' % record)
+        os.chmod(p, 0o755)
+        return record
+
+
+class SilentWithoutPythonTests(Base):
+    def test_no_python_and_stdin_not_a_terminal_prints_nothing_and_exits_zero(self):
+        r = self.run_pyrun("-c", "1")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+    def test_silent_with_only_a_planted_python_in_the_project(self):
+        venv = os.path.join(self.proj, ".venv", "bin")
+        record = self.fake(venv, "python3")
+        r = self.run_pyrun("-c", "1", env=self.env(PATH=venv))
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertFalse(os.path.exists(record))
+
+    def test_hint_once_on_stderr_when_stdin_is_a_terminal_seam(self):
+        r = self.run_pyrun("-c", "1", env=self.env(PYRUN_FORCE_TTY="1"))
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1)
+        self.assertIn("Python 3.9+ not found", r.stderr)
+
+    @unittest.skipUnless(_pty_available(), "no pseudo-terminal devices here; the PYRUN_FORCE_TTY seam test covers the branch")
+    def test_hint_once_on_stderr_when_stdin_is_a_real_terminal(self):
+        import pty
+        master, slave = pty.openpty()
+        try:
+            r = subprocess.run(["/bin/sh", self.pyrun, "-c", "1"], capture_output=True, text=True, stdin=slave,
+                               env=self.env(), cwd=self.proj)
+        finally:
+            os.close(master)
+            os.close(slave)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1)
+        self.assertIn("Python 3.9+ not found", r.stderr)
+
+    def test_ask_json_stays_on_stdout_for_the_flag_and_the_variable(self):
+        for args, env in (("--ask", self.env()), (None, self.env(PYRUN_ON_MISSING="ask"))):
+            with self.subTest(flag=args):
+                r = self.run_pyrun(*([args] if args else []), "-c", "1", env=env)
+                self.assertEqual(r.returncode, 0)
+                out = __import__("json").loads(r.stdout)["hookSpecificOutput"]
+                self.assertEqual(out["hookEventName"], "PreToolUse")
+                self.assertEqual(out["permissionDecision"], "ask")
+                self.assertIn("Python 3.9+ not found", out["permissionDecisionReason"])
+                self.assertEqual(r.stderr, "")  # silent on stderr too when not a terminal
+
+    def test_ask_with_a_terminal_also_prints_the_hint_on_stderr(self):
+        r = self.run_pyrun("--ask", "-c", "1", env=self.env(PYRUN_FORCE_TTY="1"))
+        self.assertIn('"permissionDecision":"ask"', r.stdout)
+        self.assertIn("Python 3.9+ not found", r.stderr)
+
+    def test_strict_variable_exits_127_and_says_why(self):
+        r = self.run_pyrun("-c", "1", env=self.env(PYRUN_STRICT="1"))
+        self.assertEqual((r.returncode, r.stdout), (127, ""))
+        self.assertIn("Python 3.9+ not found", r.stderr)
+
+    def test_strict_flag_exits_2_and_says_why_even_when_stdin_is_not_a_terminal(self):
+        r = self.run_pyrun("--strict", "-c", "1")
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertIn("Python 3.9+ not found", r.stderr)
+
+    def test_flags_are_not_passed_to_python(self):
+        record = self.fake(self.empty, "python3")
+        r = self.run_pyrun("--ask", "--strict", "script.py", "x", env=self.env())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(open(record).read().split()[-2:], ["script.py", "x"])
+
+
+class NameTests(Base):
+    def message(self, pyrun):
+        r = self.run_pyrun("--strict", "-c", "1", pyrun=pyrun)
+        self.assertEqual(r.returncode, 2)
+        return r.stderr
+
+    def test_the_plugin_name_comes_from_the_plugin_folder(self):
+        self.assertIn("the demo-plugin plugin cannot run", self.message(self.pyrun))
+        other = self.install(os.path.join(self.t, "plugins", "other-one"))
+        self.assertIn("the other-one plugin cannot run", self.message(other))
+        r = self.run_pyrun("--ask", "-c", "1", pyrun=other)
+        self.assertIn("the other-one plugin", r.stdout)
+
+    def test_no_other_plugin_name_is_baked_into_the_file(self):
+        text = open(SHARED_PYRUN).read()
+        for word in ("workflow", "value-ledger", "version-control", "utility", "coding"):
+            self.assertNotIn("the %s" % word, text)
+
+    def test_a_version_folder_uses_the_plugin_folder_above_it(self):
+        for version in ("0.1.0", "12.3.4", "0123456789abcdef0123456789abcdef01234567"):
+            with self.subTest(version=version):
+                p = self.install(os.path.join(self.t, "cache", "mkt", "demo", version))
+                self.assertIn("the demo plugin cannot run", self.message(p))
+
+    def test_a_short_hex_plugin_name_is_kept(self):
+        p = self.install(os.path.join(self.t, "plugins", "decade"))
+        self.assertIn("the decade plugin cannot run", self.message(p))
+
+    def test_run_through_a_symlinked_bin_folder_still_names_the_real_folder(self):
+        link = os.path.join(self.t, "link-to-bin")
+        os.symlink(os.path.dirname(self.pyrun), link)
+        self.assertIn("the demo-plugin plugin", self.message(os.path.join(link, "pyrun")))
+
+
+class LookupTests(Base):
+    def test_system_dirs_decide_the_lookup(self):
+        sysdir = os.path.join(self.t, "sys")
+        record = self.fake(sysdir, "python3")
+        r = self.run_pyrun("s.py", env=self.env(PYRUN_SYSTEM_DIRS=sysdir))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.exists(record))
+
+    def test_system_dirs_come_before_the_path(self):
+        sysdir = os.path.join(self.t, "sys")
+        userdir = os.path.join(self.t, "user")
+        a = self.fake(sysdir, "python3")
+        b = self.fake(userdir, "python3")
+        self.run_pyrun("s.py", env=self.env(PYRUN_SYSTEM_DIRS=sysdir, PATH=userdir))
+        self.assertTrue(os.path.exists(a))
+        self.assertFalse(os.path.exists(b))
+
+    def test_the_path_is_used_when_the_system_dirs_have_nothing(self):
+        userdir = os.path.join(self.t, "user")
+        b = self.fake(userdir, "python3")
+        self.run_pyrun("s.py", env=self.env(PATH=userdir))
+        self.assertTrue(os.path.exists(b))
+
+    def test_a_python_older_than_3_9_is_skipped(self):
+        old = os.path.join(self.t, "old")
+        os.makedirs(old)
+        with open(os.path.join(old, "python3"), "w") as fh:
+            fh.write('#!/bin/sh\necho "$@" >> "%s/old-ran"\nexit 1\n' % self.markers)  # the version probe fails
+        os.chmod(os.path.join(old, "python3"), 0o755)
+        good = self.fake(os.path.join(self.t, "good"), "python3")
+        self.run_pyrun("s.py", env=self.env(PATH=old + ":" + os.path.join(self.t, "good")))
+        self.assertTrue(os.path.exists(good))
+        self.assertNotIn("s.py", open(os.path.join(self.markers, "old-ran")).read())
+
+    def test_py_launcher_and_python_are_tried_in_order(self):
+        py_rec = self.fake(self.empty, "py")
+        r = self.run_pyrun("s.py")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(open(py_rec).read().startswith("-3 -I -S -B -X pycache_prefix=NUL/pycache s.py"))
+        os.remove(os.path.join(self.empty, "py"))
+        py_rec = self.fake(self.empty, "python")
+        self.run_pyrun("s.py")
+        self.assertTrue(open(py_rec).read().startswith("-I -S -B -X pycache_prefix=/dev/null/pycache s.py"))
+
+    def test_a_project_local_path_entry_is_skipped(self):
+        for rel in (os.path.join(".venv", "bin"), "node_modules/.bin"):
+            record = self.fake(os.path.join(self.proj, rel), "python3")
+            r = self.run_pyrun("s.py", env=self.env(PATH=os.path.join(self.proj, rel)))
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+            self.assertFalse(os.path.exists(record), rel)
+
+    def test_the_project_found_from_the_working_directory_is_skipped_too(self):
+        venv = os.path.join(self.proj, ".venv", "bin")
+        record = self.fake(venv, "python3")
+        sub = os.path.join(self.proj, "src", "deep")
+        os.makedirs(sub)
+        env = self.env(PATH=venv)
+        del env["CLAUDE_PROJECT_DIR"]
+        self.run_pyrun("s.py", env=env, cwd=sub)
+        self.assertFalse(os.path.exists(record))
+
+    def test_a_workdir_folder_marks_the_project_root(self):
+        shutil.rmtree(os.path.join(self.proj, ".git"))
+        os.makedirs(os.path.join(self.proj, "WORKDIR"))
+        venv = os.path.join(self.proj, ".venv", "bin")
+        record = self.fake(venv, "python3")
+        env = self.env(PATH=venv)
+        del env["CLAUDE_PROJECT_DIR"]
+        self.run_pyrun("s.py", env=env)
+        self.assertFalse(os.path.exists(record))
+
+    def test_relative_and_empty_path_entries_are_skipped(self):
+        record = self.fake(os.path.join(self.proj, "bin"), "python3")
+        here = self.fake(self.proj, "python3")
+        for path in ("bin", ".", "", "./bin", ":bin:"):
+            with self.subTest(path=path):
+                r = self.run_pyrun("s.py", env=self.env(PATH=path, CLAUDE_PROJECT_DIR=os.path.join(self.t, "elsewhere")))
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertFalse(os.path.exists(record))
+        self.assertFalse(os.path.exists(here))
+
+    def test_a_python_that_is_a_symlink_into_the_project_is_skipped(self):
+        venv = os.path.join(self.proj, ".venv", "bin")
+        record = self.fake(venv, "python3")
+        safe = os.path.join(self.t, "safe")
+        os.makedirs(safe)
+        os.symlink(os.path.join(venv, "python3"), os.path.join(safe, "python3"))
+        r = self.run_pyrun("s.py", env=self.env(PATH=safe))
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertFalse(os.path.exists(record))
+
+    def test_the_plugin_root_is_skipped(self):
+        bindir = os.path.dirname(self.pyrun)
+        record = self.fake(bindir, "python3")
+        r = self.run_pyrun("s.py", env=self.env(PATH=bindir))
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertFalse(os.path.exists(record))
+
+    def test_the_users_path_is_kept_for_the_child(self):
+        record = self.fake(self.empty, "python3")
+        path = "%s:/usr/bin:/bin" % os.path.join(self.t, "somewhere")
+        env_dump = os.path.join(self.t, "env-dump")
+        with open(os.path.join(self.empty, "python3"), "w") as fh:
+            fh.write('#!/bin/sh\ncase "$*" in *"-c import sys"*) exit 0 ;; esac\necho "$PATH" > "%s"\n' % env_dump)
+        os.chmod(os.path.join(self.empty, "python3"), 0o755)
+        self.run_pyrun("s.py", env=self.env(PATH=path))
+        self.assertEqual(open(env_dump).read().strip(), path)
+        self.assertFalse(os.path.exists(record))
+
+
+class BytecodeTests(Base):
+    def test_every_exec_line_carries_the_bytecode_flags(self):
+        lines = [l for l in open(SHARED_PYRUN).read().splitlines() if re.match(r"\s*exec ", l)]
+        self.assertEqual(len(lines), 3)
+        for line in lines:
+            self.assertIn("-I -S -B", line)
+            self.assertRegex(line, r"-X pycache_prefix=\S+/pycache ")
+
+    def test_every_candidate_is_started_with_the_bytecode_flags(self):
+        for name, head in (("python3", ""), ("python", ""), ("py", "-3 ")):
+            with self.subTest(name=name):
+                d = os.path.join(self.t, "d-" + name)
+                record = self.fake(d, name)
+                self.run_pyrun("s.py", env=self.env(PYRUN_SYSTEM_DIRS=d))
+                got = open(record).read()
+                self.assertTrue(got.startswith(head + "-I -S -B -X pycache_prefix="), got)
+
+    @unittest.skipUnless(os.path.exists(SYSTEM_PY) or shutil.which("python3"), "needs a Python 3.9+")
+    def test_a_real_python_runs_isolated_without_bytecode(self):
+        script = os.path.join(self.t, "flags.py")
+        with open(script, "w") as fh:
+            fh.write("import sys; print(sys.flags.isolated, sys.flags.no_site, sys.dont_write_bytecode, sys.pycache_prefix)\n")
+        real = shutil.which("python3")
+        if sys_ok(real):
+            d = os.path.join(self.t, "real")
+            os.makedirs(d)
+            os.symlink(os.path.realpath(real), os.path.join(d, "python3"))
+            env = self.env(PYRUN_SYSTEM_DIRS=d)
+        else:
+            self.skipTest("no usable python3 on PATH")
+        r = self.run_pyrun(script, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.split()[:3], ["1", "1", "True"])
+        self.assertIn("pycache", r.stdout)
+
+
+def sys_ok(path):
+    if not path:
+        return False
+    return subprocess.run([path, "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)"],
+                          capture_output=True).returncode == 0
+
+
+if __name__ == "__main__":
+    unittest.main()
