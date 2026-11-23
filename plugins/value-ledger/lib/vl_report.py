@@ -22,6 +22,7 @@ Contract:
     (hundredths of a cent): an exact cost rounds half up; the known part of a ">= $X" total rounds DOWN, so it never
     claims more than was priced. Shares of tokens use integer arithmetic, in tenths of a percent rounded half up,
     so the rows of a table add to 100 within rounding (the top-sessions table shows only 10 sessions). No savings or counterfactual figure is ever printed.
+    --payoff [--days N] [--prices FILE] prints the payoff tables instead (see vl_payoff.py).
     --session limits it to one session. With no rows it prints "no rows".
 Exit codes: 0 ok, 2 usage error, a bad price file or a ledger that cannot be read (too big, a link).
 """
@@ -256,6 +257,10 @@ class OneLineParser(argparse.ArgumentParser):
 
 
 def main(argv=None, today=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if "--payoff" in argv:   # cost per outcome kind and untagged spend: see vl_payoff.py
+        import vl_payoff
+        return vl_payoff.main([a for a in argv if a != "--payoff"], today)
     ap = OneLineParser(prog="vl-report", description="Print tokens per model from the ledger.")
     ap.add_argument("--data", required=True, help="data folder (rows.jsonl)")
     ap.add_argument("--session", help="only this session id")
