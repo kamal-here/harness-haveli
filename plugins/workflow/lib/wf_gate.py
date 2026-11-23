@@ -30,6 +30,22 @@ blocks, are replaced); matching sees the first 256 KB.
 Children get a clean environment (PATH, HOME, locale, TMPDIR and the like; no tokens, no SSH agent) and git there has
 its credential helper, ssh command, pager, fsmonitor and hooks switched off, so a script that slips past the screen cannot
 push with the user's credentials.
+In a linked worktree a bare repo tool name (a `"bare": true` entry of data/gate-allow.json, such as `sm-validate`) runs
+that worktree's own copy, `plugins/*/bin/<name>`, not main's. The gate makes a private folder per run (mode 0700, in a
+TMPDIR that others cannot write or that has the sticky bit; removed in a `finally`), writes in it only a launcher per
+bare name (`exec '<the worktree's real file>' "$@"`, so the tool still finds its siblings through $0), and puts only
+that folder first on the child's PATH. No worktree folder is ever on PATH, so a file there named `python3`, `sh` or
+`git` cannot shadow a system tool. The run is refused (exit 2, nothing ran) when a worktree bin folder, or a bare tool
+in it, resolves outside the worktree or is not an executable regular file; when a file in a worktree bin has the name
+of a non-bare allow-listed command (git, a shell, python) or of a binary in the allow-list's system_dirs; or when two
+plugins hold the same bare tool name. Before each command these rules are looked at again, and the private folder
+must still hold exactly the launchers the gate wrote; a change fails that check without running it. Only the child
+PATH changes: the deny screen and the allow-list are untouched, and the main checkout gets nothing added.
+TRUST: the gate runs the slice's own code. A worktree tool is code the slice wrote, and a check that runs it, like a
+unittest module or `sh bin/x`, runs with the user's rights: inside one check such a script can still change a tool or
+the private folder between the gate's look and the next command of that check, and a SIGKILL of the gate leaves the
+private folder behind. The deny screen and these path rules narrow the damage; the sandbox the gate runs under is the
+real boundary, not this file.
 
 adapted-from: none (original implementation)
 """
@@ -40,9 +56,13 @@ import datetime
 import json
 import os
 import re
+import shlex
+import shutil
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -70,9 +90,12 @@ class GateError(Exception):
 
 # ---------------------------------------------------------------- environment and processes
 
-def child_env():
+def child_env(bins=()):
+    """The clean child environment. `bins` are folders put FIRST on the child's PATH, nothing else changes."""
     env = {k: os.environ[k] for k in os.environ if k in _ENV_KEEP or k.startswith("LC_")}
     env.setdefault("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    if bins:
+        env["PATH"] = os.pathsep.join(list(bins) + [env["PATH"]])
     git_config = [("core.fsmonitor", "false"), ("core.pager", "cat"), ("core.sshCommand", "/usr/bin/false"),
                   ("credential.helper", ""), ("diff.external", ""), ("core.attributesFile", "/dev/null"),
                   ("core.hooksPath", "/dev/null")]
@@ -126,6 +149,157 @@ def check_worktree(cwd):
     return None
 
 
+def worktree_top(cwd):
+    """The real top level of the git worktree that holds cwd, or None."""
+    git = _git_bin(cwd)
+    if not git:
+        return None
+    try:
+        p = subprocess.run([git, "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                           env=child_env(), stdin=subprocess.DEVNULL, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if p.returncode != 0 or not p.stdout.strip():
+        return None
+    return os.path.realpath(os.path.join(cwd, p.stdout.strip()))
+
+
+def plan_tools(top, rules):
+    """-> (tools, problem). tools maps each bare tool name to the real path of the worktree's copy
+    (`plugins/*/bin/<name>`). Nothing here trusts a link: every bin folder and every tool is resolved with realpath
+    and must stay inside `top`, and a tool must be an executable regular file. problem is set, and tools is empty,
+    when that fails, when a file in a worktree bin has the name of a non-bare allow-listed command or of a binary in
+    the system folders (it would shadow a system tool), or when two plugins hold the same bare name. A rules object
+    with no allow-list gives no tools."""
+    allow = rules.get("_allow") if isinstance(rules, dict) else None
+    if not allow:
+        return {}, None
+    commands = allow.get("commands", {})
+    bare = {n for n, spec in commands.items() if isinstance(spec, dict) and spec.get("bare")}
+    reserved = {n.lower() for n in commands if n not in bare}
+    reserved.add("git")
+    reserved.update(n.lower() for n in allow.get("shell", {}).get("names", []))
+    python_name = allow.get("_python")
+    system_dirs = allow.get("system_dirs", [])
+    plugins = os.path.join(top, "plugins")
+    try:
+        names = sorted(os.listdir(plugins))
+    except OSError:
+        return {}, None
+    tools, owner = {}, {}
+    for plugin in names:
+        shown = "plugins/%s/bin" % plugin
+        bindir = os.path.join(plugins, plugin, "bin")
+        if not os.path.lexists(bindir):
+            continue
+        real_dir = os.path.realpath(bindir)
+        if not safefs.inside(top, real_dir):
+            return {}, "%s leaves the worktree (it resolves to %s)" % (shown, real_dir)
+        if not os.path.isdir(real_dir):
+            continue
+        try:
+            files = sorted(os.listdir(real_dir))
+        except OSError as exc:
+            return {}, "%s cannot be listed: %s" % (shown, exc)
+        for name in files:
+            if name in bare:
+                real = os.path.realpath(os.path.join(real_dir, name))
+                if not safefs.inside(top, real):
+                    return {}, "%s/%s leaves the worktree (it resolves to %s)" % (shown, name, real)
+                if not os.path.isfile(real) or not os.access(real, os.X_OK):
+                    return {}, "%s/%s is not an executable regular file (it resolves to %s)" % (shown, name, real)
+                if name in tools:
+                    return {}, "the bare tool %s is in both %s and %s" % (name, owner[name], shown)
+                tools[name], owner[name] = real, shown
+                continue
+            if name.lower() in reserved or (python_name and (python_name.match(name) or python_name.match(name.lower()))):
+                return {}, "%s/%s has the name of an allow-listed command and would shadow it" % (shown, name)
+            if any(os.path.lexists(os.path.join(d, name)) for d in system_dirs):
+                return {}, "%s/%s has the name of a system binary and would shadow it" % (shown, name)
+    return tools, None
+
+
+def launcher(real):
+    """The text of one launcher in the private folder. It execs the worktree's real file by its full path, so the tool
+    sees its own location in $0 and finds its siblings (`pyrun`, `../lib`) the way it does on the user's PATH. A
+    symlink would not do: a repo tool's `$(dirname "$0")` would then name the private folder."""
+    return "#!/bin/sh\nexec %s \"$@\"\n" % shlex.quote(real)
+
+
+class ToolDir(object):
+    """The private PATH folder of one gate run: one launcher per bare worktree tool, mode 0700, removed by close()."""
+
+    def __init__(self, top, tools, rules):
+        self.top, self.tools, self.rules, self.path = top, dict(tools), rules, None
+
+    def open(self):
+        if not self.tools:
+            return
+        self.path = os.path.realpath(tempfile.mkdtemp(prefix="wf-gate-bin-"))  # set first, so close() always finds it
+        os.chmod(self.path, 0o700)
+        if os.pathsep in self.path:
+            raise GateError("the private tool folder %s has %r in its path, which would split the PATH; "
+                            "set TMPDIR to another folder" % (self.path, os.pathsep))
+        parent = os.stat(os.path.dirname(self.path))
+        if parent.st_mode & 0o022 and not parent.st_mode & stat.S_ISVTX:
+            raise GateError("the temp folder %s can be written by others and has no sticky bit, so another user could "
+                            "swap the private tool folder; set TMPDIR to a folder only you can write"
+                            % os.path.dirname(self.path))
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        for name, real in sorted(self.tools.items()):
+            fd = os.open(os.path.join(self.path, name), flags, 0o700)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(launcher(real))
+
+    def bins(self):
+        return [self.path] if self.path else []
+
+    def folder_problem(self):
+        """None while the private folder holds exactly the launchers open() wrote, else why not. It is the first PATH
+        entry and the child runs as the same user, so a script could drop a `python3` or `git` there."""
+        if not self.path:
+            return None
+        uid = os.getuid()
+        try:
+            st = os.lstat(self.path)
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid or stat.S_IMODE(st.st_mode) != 0o700:
+                return "the private tool folder %s was replaced or opened up" % self.path
+            names = sorted(os.listdir(self.path))
+            if names != sorted(self.tools):
+                return "the private tool folder %s was changed (it holds %s)" % (self.path, ", ".join(names) or "nothing")
+        except OSError as exc:
+            return "the private tool folder %s cannot be checked: %s" % (self.path, exc)
+        for name, real in self.tools.items():
+            try:  # O_NOFOLLOW: a launcher swapped for a link fails to open (ELOOP), which is a change too
+                fd = os.open(os.path.join(self.path, name), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                             | getattr(os, "O_NONBLOCK", 0))
+                with os.fdopen(fd, "rb") as fh:
+                    st = os.fstat(fh.fileno())
+                    body = fh.read(65536) if stat.S_ISREG(st.st_mode) else b""
+            except OSError as exc:
+                return "the launcher %s in the private tool folder was changed (%s)" % (name, exc.strerror or exc)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != uid or body != launcher(real).encode("utf-8"):
+                return "the launcher %s in the private tool folder was changed" % name
+        return None
+
+    def verify(self):
+        """None while the worktree's tools, and the private folder, are still what the run started with, else why not.
+        Looked at before each command: an earlier check's script may have added a link or a shadowing file since the
+        gate began. A script inside one check can still change things between this look and the next command of that
+        same check; see TRUST in the module text."""
+        tools, problem = plan_tools(self.top, self.rules)
+        if problem:
+            return problem
+        if tools != self.tools:
+            return "the worktree's plugin tools changed while the gate ran"
+        return self.folder_problem()
+
+    def close(self):
+        if self.path:
+            shutil.rmtree(self.path, ignore_errors=True)
+            self.path = None
+
+
 def _drain(stream, sink, cap):
     kept = 0
     try:
@@ -143,10 +317,10 @@ def _drain(stream, sink, cap):
         pass
 
 
-def run_command(command, cwd, timeout):
-    """-> (returncode, output bytes, timed_out, truncated, seconds)."""
+def run_command(command, cwd, timeout, bins=()):
+    """-> (returncode, output bytes, timed_out, truncated, seconds). `bins` lead the child's PATH."""
     t0 = time.monotonic()
-    proc = subprocess.Popen(["/bin/sh", "-c", command], cwd=cwd, env=child_env(), stdin=subprocess.DEVNULL,
+    proc = subprocess.Popen(["/bin/sh", "-c", command], cwd=cwd, env=child_env(bins), stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     sink = {"data": [], "truncated": False}
     reader = threading.Thread(target=_drain, args=(proc.stdout, sink, MATCH_CAP), daemon=True)
@@ -250,7 +424,7 @@ def _result(chk, ok, detail, **extra):
     return base
 
 
-def run_check(chk, cwd, remaining):
+def run_check(chk, cwd, remaining, tools=None):
     if remaining <= 0:
         return _result(chk, False, "the item ran out of time before this check", timed_out=True)
     if chk["kind"] == "exists":
@@ -267,7 +441,13 @@ def run_check(chk, cwd, remaining):
             return _result(chk, False, "cannot read the file safely: %s" % exc, needle=chk["text"])
         ok = chk["text"] in body
         return _result(chk, ok, "found" if ok else "text not found", needle=chk["text"])
-    rc, raw, timed, trunc, secs = run_command(chk["command"], cwd, remaining)
+    bins = []
+    if tools:
+        problem = tools.verify()
+        if problem:
+            return _result(chk, False, "refused: %s; the command did not run" % problem)
+        bins = tools.bins()
+    rc, raw, timed, trunc, secs = run_command(chk["command"], cwd, remaining, bins)
     text = clean_output(raw)
     out = report_text(raw)
     extra = {"exit": rc, "timed_out": timed, "duration_s": round(secs, 2), "output": out}
@@ -289,11 +469,11 @@ def run_check(chk, cwd, remaining):
     return _result(chk, not problems, "; ".join(problems) if problems else "as expected", **extra)
 
 
-def run_item(checks, cwd, timeout):
+def run_item(checks, cwd, timeout, tools=None):
     deadline = time.monotonic() + timeout
     results = []
     for chk in checks:
-        r = run_check(chk, cwd, deadline - time.monotonic())
+        r = run_check(chk, cwd, deadline - time.monotonic(), tools)
         results.append(r)
         if not r["ok"]:
             return "fail", results
@@ -420,14 +600,21 @@ def _main(argv, rules_path, allow_path):
         print("wf-gate: %s has no `## DONE-WHEN` checkbox items" % args.slice)
         return 3
     cwd = os.path.realpath(args.cwd or os.getcwd())
+    tools = None
     if not args.dry_run:
         if not os.path.isdir(cwd):
             raise GateError("--cwd %s is not a directory" % cwd)
-        if not args.allow_main:
-            why = check_worktree(cwd)
-            if why:
-                raise GateError("%s. Run the gate in the slice's worktree, or pass --allow-main to run in the main "
-                                "checkout on purpose." % why)
+        why = check_worktree(cwd)
+        if why and not args.allow_main:
+            raise GateError("%s. Run the gate in the slice's worktree, or pass --allow-main to run in the main "
+                            "checkout on purpose." % why)
+        if not why:  # a linked worktree: its bare repo tools run its own copies. The main checkout gets nothing added.
+            wt_top = worktree_top(cwd)
+            if wt_top:
+                planned, problem = plan_tools(wt_top, rules)
+                if problem:
+                    raise GateError("%s; nothing was run" % problem)
+                tools = ToolDir(wt_top, planned, rules)
 
     items = []
     for it in items_raw:
@@ -445,10 +632,16 @@ def _main(argv, rules_path, allow_path):
         items.append(row)
 
     if not args.dry_run:
-        for row in items:
-            if row["status"] != "checkable":
-                continue
-            row["status"], row["checks"] = run_item(row["checks"], cwd, timeout)
+        try:
+            if tools:
+                tools.open()
+            for row in items:
+                if row["status"] != "checkable":
+                    continue
+                row["status"], row["checks"] = run_item(row["checks"], cwd, timeout, tools)
+        finally:
+            if tools:
+                tools.close()
 
     report = _redact_all(build_report(sid, args.slice, cwd, items, args.dry_run))
     code = exit_code(report)
