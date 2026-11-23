@@ -5,3 +5,10 @@
 {"ts": "2026-11-21T15:27:50Z", "action": "release", "target": "afk", "why": "workflow 0.1.0: unattended once and loop with path guard and merge-ready marking", "plugin": "workflow"}
 {"ts": "2026-11-21T15:27:51Z", "action": "release", "target": "qa", "why": "workflow 0.1.0: walks a merged slice and files findings as slices", "plugin": "workflow"}
 {"ts": "2026-11-21T15:27:53Z", "action": "release", "target": "retro", "why": "workflow 0.1.0: looks back and proposes small fixes in five buckets", "plugin": "workflow"}
+{"ts": "2026-11-23T01:14:23Z", "action": "release", "target": "tdd", "why": "coding 0.1.0: one failing test recorded red, smallest fix confirmed green, then refactor", "plugin": "coding"}
+{"ts": "2026-11-23T01:14:23Z", "action": "release", "target": "diagnose", "why": "coding 0.1.0: reproduce, shrink, one hypothesis at a time, then a red test and a green fix", "plugin": "coding"}
+{"ts": "2026-11-23T01:14:24Z", "action": "release", "target": "implement", "why": "coding 0.1.0: builds one slice test-first, checks it, runs wf-gate when present", "plugin": "coding"}
+{"ts": "2026-11-23T01:14:24Z", "action": "release", "target": "standards-review", "why": "coding 0.1.0: reviews a branch diff tests first, names test lies, fixes on the branch", "plugin": "coding"}
+{"ts": "2026-11-23T01:14:24Z", "action": "release", "target": "code-check", "why": "coding 0.1.0: runs format, lint and test steps from presets with a per-step timeout", "plugin": "coding"}
+{"ts": "2026-11-23T01:14:24Z", "action": "release", "target": "code-redfirst", "why": "coding 0.1.0: records that a test failed before it passed", "plugin": "coding"}
+{"ts": "2026-11-23T01:14:24Z", "action": "release", "target": "format-hook", "why": "coding 0.1.0: formats the one edited file with the user's own ruff or prettier", "plugin": "coding"}

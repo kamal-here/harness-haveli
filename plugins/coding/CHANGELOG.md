@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.1.0 - 2026-11-23
+
+### Added
+- Added `code-check`: it runs the format, lint and test steps of a project from `.claude/checks.json` (Python and TS/JS presets, with per-step overrides), picks the language from `--lang` or a file extension, skips preset steps whose tool is not installed, and stops any step that runs past its timeout (120 s by default, set with `--timeout`). It exits 0 on pass, 1 on fail, 2 on a usage or config error and 3 when there is nothing to run.
+- Added `code-redfirst`: `red <id> -- <test command>` records a failing run, `green <id> -- <test command>` passes only after a red record for the same command exists, and `status` lists the records. Records go to the active work folder, or to a private folder under `$TMPDIR` that is refused when it is a link, owned by someone else or open to others.
+- Added a format-on-edit hook: after an Edit, Write or MultiEdit of a `.py` or ts-js file in a project with `.claude/checks.json`, it formats that one file with `ruff format` or `prettier`. It uses only tools found on your own PATH: never `npx`, never a binary inside the project (`node_modules/.bin`, `.venv/bin`). The formatter gets a cleaned environment: a PATH of your own entries, and no `NODE_OPTIONS`, `NODE_PATH` or `PYTHONPATH`. It does nothing without `.claude/checks.json`, for a file outside the project or behind a link that leaves it, or when the tool is not installed, and it never blocks an edit. Use it in projects you trust.
+- Added `/coding:tdd`: one failing test recorded with `code-redfirst red`, the smallest fix confirmed with `code-redfirst green` (same test command as red), then a refactor checked with `code-check`.
+- Added `/coding:diagnose`: reproduce a bug, shrink it, test one hypothesis at a time (logged with `util-state`), stop after 3 failed ones and suggest `utility:debugger`, then write a failing test with `code-redfirst red` and confirm the fix with `code-redfirst green`.
+- Added `/coding:implement <slice file>`, which you invoke yourself: it reads the slice brief and `CODING_STANDARDS.md`, builds each behaviour with `/coding:tdd`, runs `code-check`, then `wf-gate` when the workflow plugin is installed, and reports with a status line.
+- Added `/coding:standards-review [base branch]`, which you invoke yourself: it reviews the branch diff tests first, names test lies from `references/test-lies.md`, checks the code against `CODING_STANDARDS.md`, drops findings under confidence 80, and commits fixes only on a feature branch. It never merges or pushes.

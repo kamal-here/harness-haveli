@@ -8,7 +8,7 @@ A personal Claude Code plugin marketplace. Each plugin is judged by what it save
 | `utility` | building | `skill-manager` authors every skill, agent, hook and rule. Routing tiers run each subagent on the right model and effort. Context survival keeps a sourced STATE file per work folder. `/fresh` starts a new session with a handoff; `/refresh` restarts and resumes the same one. |
 | `version-control` | building | Git guard (protected branches, destructive commands, secret scan), Conventional Commits, branches, local PR text with Merge Danger. |
 | `workflow` | built | grill, glossary, to-work-plan, run (gate and fresh review), afk (once or loop, with edit guard), qa, retro, on local WORK-PLAN files. |
-| `coding` | building | TDD, diagnose, standards review, architecture, quality hooks for Python, TS/JS, C/C++, SystemVerilog. |
+| `coding` | built | `code-check` and `code-redfirst`, a format-on-edit hook for Python and TS/JS, and skills tdd, diagnose, implement, standards-review. |
 | `value-ledger` | building | Per-session and per-subagent usage, model mix, and outcome ROI. |
 | `design` | planned | UI build with taste, three-variant prototypes, diagrams, design critic. |
 | `docs-writing` | planned | Output ladder (text → diagram → HTML → video), STE-style rewrite, doc lint. |
