@@ -30,6 +30,10 @@ blocks, are replaced); matching sees the first 256 KB.
 Children get a clean environment (PATH, HOME, locale, TMPDIR and the like; no tokens, no SSH agent) and git there has
 its credential helper, ssh command, pager, fsmonitor and hooks switched off, so a script that slips past the screen cannot
 push with the user's credentials.
+In a linked worktree the child's PATH starts with that worktree's own `plugins/*/bin` folders (name order), so a bare
+`sm-validate` runs the slice's copy, not main's. Only the child's PATH changes; the screen and the allow-list are
+untouched. A bin folder or a tool that is a link leaving the worktree stops the run (exit 2, nothing ran; a link that
+appears mid-run fails that check). With --allow-main on the main checkout nothing is added to PATH.
 
 adapted-from: none (original implementation)
 """
@@ -70,9 +74,12 @@ class GateError(Exception):
 
 # ---------------------------------------------------------------- environment and processes
 
-def child_env():
+def child_env(bins=()):
+    """The clean child environment. `bins` are folders put FIRST on the child's PATH, nothing else changes."""
     env = {k: os.environ[k] for k in os.environ if k in _ENV_KEEP or k.startswith("LC_")}
     env.setdefault("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    if bins:
+        env["PATH"] = os.pathsep.join(list(bins) + [env["PATH"]])
     git_config = [("core.fsmonitor", "false"), ("core.pager", "cat"), ("core.sshCommand", "/usr/bin/false"),
                   ("credential.helper", ""), ("diff.external", ""), ("core.attributesFile", "/dev/null"),
                   ("core.hooksPath", "/dev/null")]
@@ -126,6 +133,58 @@ def check_worktree(cwd):
     return None
 
 
+def worktree_top(cwd):
+    """The real top level of the git worktree that holds cwd, or None."""
+    git = _git_bin(cwd)
+    if not git:
+        return None
+    try:
+        p = subprocess.run([git, "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                           env=child_env(), stdin=subprocess.DEVNULL, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if p.returncode != 0 or not p.stdout.strip():
+        return None
+    return os.path.realpath(os.path.join(cwd, p.stdout.strip()))
+
+
+def worktree_bins(top):
+    """-> (folders, problem). The worktree's own `plugins/*/bin` folders, in name order, as real paths; they go first
+    on the child's PATH so a bare tool name runs this worktree's copy. problem is set, and no folder is returned, when
+    a bin folder or a tool in one is a link that leaves the worktree (it would run code from outside the slice's
+    own tree), or a folder name holds the PATH separator (it would split into two entries). Nothing is trusted from
+    a link: every folder and every tool is resolved and must stay inside `top`."""
+    plugins = os.path.join(top, "plugins")
+    try:
+        names = sorted(os.listdir(plugins))
+    except OSError:
+        return [], None
+    found = []
+    for name in names:
+        shown = "plugins/%s/bin" % name
+        bindir = os.path.join(plugins, name, "bin")
+        if not os.path.lexists(bindir):
+            continue
+        real = os.path.realpath(bindir)
+        if not safefs.inside(top, real):
+            return [], "%s leaves the worktree (it resolves to %s)" % (shown, real)
+        if not os.path.isdir(real):
+            continue
+        if os.pathsep in real:
+            return [], "%s has %r in its path, which would split the PATH" % (shown, os.pathsep)
+        try:
+            tools = sorted(os.listdir(real))
+        except OSError as exc:
+            return [], "%s cannot be listed: %s" % (shown, exc)
+        for tool in tools:
+            full = os.path.join(real, tool)
+            if os.path.islink(full) and not safefs.inside(top, full):
+                return [], "%s/%s is a link that leaves the worktree (it resolves to %s)" % (
+                    shown, tool, os.path.realpath(full))
+        found.append(real)
+    return found, None
+
+
 def _drain(stream, sink, cap):
     kept = 0
     try:
@@ -143,10 +202,10 @@ def _drain(stream, sink, cap):
         pass
 
 
-def run_command(command, cwd, timeout):
-    """-> (returncode, output bytes, timed_out, truncated, seconds)."""
+def run_command(command, cwd, timeout, bins=()):
+    """-> (returncode, output bytes, timed_out, truncated, seconds). `bins` lead the child's PATH."""
     t0 = time.monotonic()
-    proc = subprocess.Popen(["/bin/sh", "-c", command], cwd=cwd, env=child_env(), stdin=subprocess.DEVNULL,
+    proc = subprocess.Popen(["/bin/sh", "-c", command], cwd=cwd, env=child_env(bins), stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     sink = {"data": [], "truncated": False}
     reader = threading.Thread(target=_drain, args=(proc.stdout, sink, MATCH_CAP), daemon=True)
@@ -250,7 +309,7 @@ def _result(chk, ok, detail, **extra):
     return base
 
 
-def run_check(chk, cwd, remaining):
+def run_check(chk, cwd, remaining, top=None):
     if remaining <= 0:
         return _result(chk, False, "the item ran out of time before this check", timed_out=True)
     if chk["kind"] == "exists":
@@ -267,7 +326,12 @@ def run_check(chk, cwd, remaining):
             return _result(chk, False, "cannot read the file safely: %s" % exc, needle=chk["text"])
         ok = chk["text"] in body
         return _result(chk, ok, "found" if ok else "text not found", needle=chk["text"])
-    rc, raw, timed, trunc, secs = run_command(chk["command"], cwd, remaining)
+    bins = []
+    if top:  # looked at again for each command: an earlier check's script may have added a link since the gate began
+        bins, problem = worktree_bins(top)
+        if problem:
+            return _result(chk, False, "refused: %s; the command did not run" % problem)
+    rc, raw, timed, trunc, secs = run_command(chk["command"], cwd, remaining, bins)
     text = clean_output(raw)
     out = report_text(raw)
     extra = {"exit": rc, "timed_out": timed, "duration_s": round(secs, 2), "output": out}
@@ -289,11 +353,11 @@ def run_check(chk, cwd, remaining):
     return _result(chk, not problems, "; ".join(problems) if problems else "as expected", **extra)
 
 
-def run_item(checks, cwd, timeout):
+def run_item(checks, cwd, timeout, top=None):
     deadline = time.monotonic() + timeout
     results = []
     for chk in checks:
-        r = run_check(chk, cwd, deadline - time.monotonic())
+        r = run_check(chk, cwd, deadline - time.monotonic(), top)
         results.append(r)
         if not r["ok"]:
             return "fail", results
@@ -420,14 +484,20 @@ def _main(argv, rules_path, allow_path):
         print("wf-gate: %s has no `## DONE-WHEN` checkbox items" % args.slice)
         return 3
     cwd = os.path.realpath(args.cwd or os.getcwd())
+    wt_top = None
     if not args.dry_run:
         if not os.path.isdir(cwd):
             raise GateError("--cwd %s is not a directory" % cwd)
-        if not args.allow_main:
-            why = check_worktree(cwd)
-            if why:
-                raise GateError("%s. Run the gate in the slice's worktree, or pass --allow-main to run in the main "
-                                "checkout on purpose." % why)
+        why = check_worktree(cwd)
+        if why and not args.allow_main:
+            raise GateError("%s. Run the gate in the slice's worktree, or pass --allow-main to run in the main "
+                            "checkout on purpose." % why)
+        if not why:  # a linked worktree: its own plugin tools lead the child PATH. The main checkout gets nothing added.
+            wt_top = worktree_top(cwd)
+            if wt_top:
+                _, problem = worktree_bins(wt_top)
+                if problem:
+                    raise GateError("%s; nothing was run" % problem)
 
     items = []
     for it in items_raw:
@@ -448,7 +518,7 @@ def _main(argv, rules_path, allow_path):
         for row in items:
             if row["status"] != "checkable":
                 continue
-            row["status"], row["checks"] = run_item(row["checks"], cwd, timeout)
+            row["status"], row["checks"] = run_item(row["checks"], cwd, timeout, wt_top)
 
     report = _redact_all(build_report(sid, args.slice, cwd, items, args.dry_run))
     code = exit_code(report)
