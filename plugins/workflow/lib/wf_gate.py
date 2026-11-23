@@ -30,10 +30,18 @@ blocks, are replaced); matching sees the first 256 KB.
 Children get a clean environment (PATH, HOME, locale, TMPDIR and the like; no tokens, no SSH agent) and git there has
 its credential helper, ssh command, pager, fsmonitor and hooks switched off, so a script that slips past the screen cannot
 push with the user's credentials.
-In a linked worktree the child's PATH starts with that worktree's own `plugins/*/bin` folders (name order), so a bare
-`sm-validate` runs the slice's copy, not main's. Only the child's PATH changes; the screen and the allow-list are
-untouched. A bin folder or a tool that is a link leaving the worktree stops the run (exit 2, nothing ran; a link that
-appears mid-run fails that check). With --allow-main on the main checkout nothing is added to PATH.
+In a linked worktree a bare repo tool name (a `"bare": true` entry of data/gate-allow.json, such as `sm-validate`) runs
+that worktree's own copy, `plugins/*/bin/<name>`, not main's. The gate makes a private folder per run (mode 0700, removed
+in a `finally`), links in it only those bare names, each to the worktree's real file, and puts only that folder first on
+the child's PATH. No worktree folder is ever on PATH, so a file there named `python3`, `sh` or `git` cannot shadow a system
+tool. The run is refused (exit 2, nothing ran; a change mid-run fails that check) when a worktree bin folder, or a bare tool
+in it, resolves outside the worktree or is not an executable regular file; when a file in a worktree bin has the name of a
+non-bare allow-listed command (git, a shell, python) or of a binary in the allow-list's system_dirs; or when two plugins
+hold the same bare tool name. Only the child PATH changes: the deny screen and the allow-list are untouched, and the main
+checkout gets nothing added.
+TRUST: the gate runs the slice's own code. A linked tool is code the slice wrote, and a check that runs it, like a
+unittest module, runs with the user's rights. The deny screen and these path rules narrow the damage; the sandbox the
+gate runs under is the real boundary, not this file.
 
 adapted-from: none (original implementation)
 """
@@ -44,9 +52,11 @@ import datetime
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -148,41 +158,95 @@ def worktree_top(cwd):
     return os.path.realpath(os.path.join(cwd, p.stdout.strip()))
 
 
-def worktree_bins(top):
-    """-> (folders, problem). The worktree's own `plugins/*/bin` folders, in name order, as real paths; they go first
-    on the child's PATH so a bare tool name runs this worktree's copy. problem is set, and no folder is returned, when
-    a bin folder or a tool in one is a link that leaves the worktree (it would run code from outside the slice's
-    own tree), or a folder name holds the PATH separator (it would split into two entries). Nothing is trusted from
-    a link: every folder and every tool is resolved and must stay inside `top`."""
+def plan_tools(top, rules):
+    """-> (tools, problem). tools maps each bare tool name to the real path of the worktree's copy
+    (`plugins/*/bin/<name>`). Nothing here trusts a link: every bin folder and every tool is resolved with realpath
+    and must stay inside `top`, and a tool must be an executable regular file. problem is set, and tools is empty,
+    when that fails, when a file in a worktree bin has the name of a non-bare allow-listed command or of a binary in
+    the system folders (it would shadow a system tool), or when two plugins hold the same bare name. A rules object
+    with no allow-list gives no tools."""
+    allow = rules.get("_allow") if isinstance(rules, dict) else None
+    if not allow:
+        return {}, None
+    commands = allow.get("commands", {})
+    bare = {n for n, spec in commands.items() if isinstance(spec, dict) and spec.get("bare")}
+    reserved = {n.lower() for n in commands if n not in bare}
+    reserved.add("git")
+    reserved.update(n.lower() for n in allow.get("shell", {}).get("names", []))
+    python_name = allow.get("_python")
+    system_dirs = allow.get("system_dirs", [])
     plugins = os.path.join(top, "plugins")
     try:
         names = sorted(os.listdir(plugins))
     except OSError:
-        return [], None
-    found = []
-    for name in names:
-        shown = "plugins/%s/bin" % name
-        bindir = os.path.join(plugins, name, "bin")
+        return {}, None
+    tools, owner = {}, {}
+    for plugin in names:
+        shown = "plugins/%s/bin" % plugin
+        bindir = os.path.join(plugins, plugin, "bin")
         if not os.path.lexists(bindir):
             continue
-        real = os.path.realpath(bindir)
-        if not safefs.inside(top, real):
-            return [], "%s leaves the worktree (it resolves to %s)" % (shown, real)
-        if not os.path.isdir(real):
+        real_dir = os.path.realpath(bindir)
+        if not safefs.inside(top, real_dir):
+            return {}, "%s leaves the worktree (it resolves to %s)" % (shown, real_dir)
+        if not os.path.isdir(real_dir):
             continue
-        if os.pathsep in real:
-            return [], "%s has %r in its path, which would split the PATH" % (shown, os.pathsep)
         try:
-            tools = sorted(os.listdir(real))
+            files = sorted(os.listdir(real_dir))
         except OSError as exc:
-            return [], "%s cannot be listed: %s" % (shown, exc)
-        for tool in tools:
-            full = os.path.join(real, tool)
-            if os.path.islink(full) and not safefs.inside(top, full):
-                return [], "%s/%s is a link that leaves the worktree (it resolves to %s)" % (
-                    shown, tool, os.path.realpath(full))
-        found.append(real)
-    return found, None
+            return {}, "%s cannot be listed: %s" % (shown, exc)
+        for name in files:
+            if name in bare:
+                real = os.path.realpath(os.path.join(real_dir, name))
+                if not safefs.inside(top, real):
+                    return {}, "%s/%s leaves the worktree (it resolves to %s)" % (shown, name, real)
+                if not os.path.isfile(real) or not os.access(real, os.X_OK):
+                    return {}, "%s/%s is not an executable regular file (it resolves to %s)" % (shown, name, real)
+                if name in tools:
+                    return {}, "the bare tool %s is in both %s and %s" % (name, owner[name], shown)
+                tools[name], owner[name] = real, shown
+                continue
+            if name.lower() in reserved or (python_name and (python_name.match(name) or python_name.match(name.lower()))):
+                return {}, "%s/%s has the name of an allow-listed command and would shadow it" % (shown, name)
+            if any(os.path.lexists(os.path.join(d, name)) for d in system_dirs):
+                return {}, "%s/%s has the name of a system binary and would shadow it" % (shown, name)
+    return tools, None
+
+
+class ToolDir(object):
+    """The private PATH folder of one gate run: links to the worktree's bare tools, mode 0700, removed by close()."""
+
+    def __init__(self, top, tools, rules):
+        self.top, self.tools, self.rules, self.path = top, dict(tools), rules, None
+
+    def open(self):
+        if not self.tools:
+            return
+        self.path = os.path.realpath(tempfile.mkdtemp(prefix="wf-gate-bin-"))  # set first, so close() always finds it
+        os.chmod(self.path, 0o700)
+        if os.pathsep in self.path:
+            raise GateError("the private tool folder %s has %r in its path, which would split the PATH; "
+                            "set TMPDIR to another folder" % (self.path, os.pathsep))
+        for name, real in sorted(self.tools.items()):
+            os.symlink(real, os.path.join(self.path, name))
+
+    def bins(self):
+        return [self.path] if self.path else []
+
+    def verify(self):
+        """None while the worktree's tools are still what the run started with, else why not. Looked at before each command:
+        an earlier check's script may have added a link or a shadowing file since the gate began."""
+        tools, problem = plan_tools(self.top, self.rules)
+        if problem:
+            return problem
+        if tools != self.tools:
+            return "the worktree's plugin tools changed while the gate ran"
+        return None
+
+    def close(self):
+        if self.path:
+            shutil.rmtree(self.path, ignore_errors=True)
+            self.path = None
 
 
 def _drain(stream, sink, cap):
@@ -309,7 +373,7 @@ def _result(chk, ok, detail, **extra):
     return base
 
 
-def run_check(chk, cwd, remaining, top=None):
+def run_check(chk, cwd, remaining, tools=None):
     if remaining <= 0:
         return _result(chk, False, "the item ran out of time before this check", timed_out=True)
     if chk["kind"] == "exists":
@@ -327,10 +391,11 @@ def run_check(chk, cwd, remaining, top=None):
         ok = chk["text"] in body
         return _result(chk, ok, "found" if ok else "text not found", needle=chk["text"])
     bins = []
-    if top:  # looked at again for each command: an earlier check's script may have added a link since the gate began
-        bins, problem = worktree_bins(top)
+    if tools:
+        problem = tools.verify()
         if problem:
             return _result(chk, False, "refused: %s; the command did not run" % problem)
+        bins = tools.bins()
     rc, raw, timed, trunc, secs = run_command(chk["command"], cwd, remaining, bins)
     text = clean_output(raw)
     out = report_text(raw)
@@ -353,11 +418,11 @@ def run_check(chk, cwd, remaining, top=None):
     return _result(chk, not problems, "; ".join(problems) if problems else "as expected", **extra)
 
 
-def run_item(checks, cwd, timeout, top=None):
+def run_item(checks, cwd, timeout, tools=None):
     deadline = time.monotonic() + timeout
     results = []
     for chk in checks:
-        r = run_check(chk, cwd, deadline - time.monotonic(), top)
+        r = run_check(chk, cwd, deadline - time.monotonic(), tools)
         results.append(r)
         if not r["ok"]:
             return "fail", results
@@ -484,7 +549,7 @@ def _main(argv, rules_path, allow_path):
         print("wf-gate: %s has no `## DONE-WHEN` checkbox items" % args.slice)
         return 3
     cwd = os.path.realpath(args.cwd or os.getcwd())
-    wt_top = None
+    tools = None
     if not args.dry_run:
         if not os.path.isdir(cwd):
             raise GateError("--cwd %s is not a directory" % cwd)
@@ -492,12 +557,13 @@ def _main(argv, rules_path, allow_path):
         if why and not args.allow_main:
             raise GateError("%s. Run the gate in the slice's worktree, or pass --allow-main to run in the main "
                             "checkout on purpose." % why)
-        if not why:  # a linked worktree: its own plugin tools lead the child PATH. The main checkout gets nothing added.
+        if not why:  # a linked worktree: its bare repo tools run its own copies. The main checkout gets nothing added.
             wt_top = worktree_top(cwd)
             if wt_top:
-                _, problem = worktree_bins(wt_top)
+                planned, problem = plan_tools(wt_top, rules)
                 if problem:
                     raise GateError("%s; nothing was run" % problem)
+                tools = ToolDir(wt_top, planned, rules)
 
     items = []
     for it in items_raw:
@@ -515,10 +581,16 @@ def _main(argv, rules_path, allow_path):
         items.append(row)
 
     if not args.dry_run:
-        for row in items:
-            if row["status"] != "checkable":
-                continue
-            row["status"], row["checks"] = run_item(row["checks"], cwd, timeout, wt_top)
+        try:
+            if tools:
+                tools.open()
+            for row in items:
+                if row["status"] != "checkable":
+                    continue
+                row["status"], row["checks"] = run_item(row["checks"], cwd, timeout, tools)
+        finally:
+            if tools:
+                tools.close()
 
     report = _redact_all(build_report(sid, args.slice, cwd, items, args.dry_run))
     code = exit_code(report)
