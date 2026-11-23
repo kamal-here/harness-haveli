@@ -128,6 +128,21 @@ class CostPerKind(Env):
         self.assertRegex(text, r"revenue\s+1\s+5000000\s+\$5\.0000")
         self.assertIn("total tokens 12000000, cost $12.0000", text)
 
+    def test_payoff_and_report_agree_on_every_session_cost(self):
+        rows = [row("s1", i=5 * M), row("s2", i=3), row("s3", model="model-zeta", i=7),
+                row("s4", i=M), row("s4", model="model-zeta", i=M), row("s5", i=0)]
+        self.ledger(rows, [])
+        top = self.pay("--days", "7")[1].split("top untagged sessions")[1]
+        rep = vl_report.render_report(rows, FAKE, 7, TODAY).split("top sessions")[1]
+        pay = {m.group(1): (m.group(2), m.group(3)) for m in
+               re.finditer(r"^(s\d)\s+(\d+)\s+(.+)$", top, re.M)}
+        ref = {m.group(1): (m.group(2), m.group(3)) for m in
+               re.finditer(r"^(s\d)\s+(\d+)\s+[\d.]+%\s+(.+)$", rep, re.M)}
+        self.assertEqual(len(ref), 5)
+        self.assertEqual(pay, ref)
+        self.assertEqual(ref["s3"][1], "unknown")
+        self.assertTrue(ref["s4"][1].startswith(">= $1.0000"))
+
     def test_huge_counts_stay_exact(self):
         big = 10 ** 15
         self.ledger([row("s1", i=big), row("s2", i=big)], [out("s1", est="999999999999.999999"),
@@ -143,6 +158,32 @@ class Untagged(Env):
         text = self.pay("--days", "7")[1]
         self.assertIn("untagged spend: 2 of 3 sessions, 3000000 of 4000000 tokens (75.0%), "
                       "cost $3.0000 of $4.0000 (75.0% of known cost)", text)
+
+    def test_share_denominators_are_the_totals(self):
+        self.ledger([row("s1", i=1), row("s2", i=2)], [out("s2")])
+        text = self.pay("--days", "7")[1]
+        self.assertIn("untagged spend: 1 of 2 sessions, 1 of 3 tokens (33.3%), "
+                      "cost $0.0000 of $0.0000 (33.3% of known cost)", text)
+
+    def test_zero_total_never_divides_by_zero(self):
+        self.ledger([row("s1", i=0), row("s2", i=0)], [out("s2")])
+        code, text, err = self.pay("--days", "7")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("untagged spend: 1 of 2 sessions, 0 of 0 tokens (0.0%), cost $0.0000 of $0.0000\n", text + "\n")
+        self.assertNotIn("known cost", text)
+
+    def test_all_unknown_untagged_cost_has_no_share_of_known_cost(self):
+        self.ledger([row("s1", model="model-zeta"), row("s2")], [out("s2")])
+        text = self.pay("--days", "7")[1]
+        self.assertIn("1 of 2 sessions, 1000000 of 2000000 tokens (50.0%), cost unknown of >= $1.0000 (some unknown)", text)
+        self.assertNotIn("known cost)", text)
+
+    def test_no_outcomes_inside_the_window_says_so(self):
+        self.ledger([row("s1")], [out("s1", ts="2026-10-01T10:00:00Z")])
+        text = self.pay("--days", "3")[1]
+        self.assertIn("no outcomes recorded in this window: all spend is untagged", text)
+        self.assertIn("untagged spend: 1 of 1 sessions", text)
+        self.assertNotIn("no outcomes recorded", self.pay()[1])      # without --days the old outcome counts
 
     def test_top_untagged_sessions_by_cost_then_name_max_ten(self):
         rows = [row("tagged", i=50 * M)] + [row("u%02d" % n, i=(n + 1) * M) for n in range(12)]
@@ -223,6 +264,62 @@ class EdgeCases(Env):
         self.assertRegex(text, r"reach\s+1")
         self.assertNotIn("no rows", text)               # the old s2 outcome is outside the window, not "no rows"
 
+    def test_window_edges_for_outcomes_and_rows(self):
+        # TODAY is 2026-11-20 and --days 3 starts at 2026-11-18 00:00:00Z
+        cases = (("2026-11-18T00:00:00Z", True), ("2026-11-17T23:59:59Z", False),
+                 ("2026-11-18T01:00:00+02:00", False),     # 2026-11-17T23:00:00Z
+                 ("2026-11-17T23:00:00-02:00", True),      # 2026-11-18T01:00:00Z
+                 ("2026-11-18T00:00:00+00:00", True), ("2026-11-18", True), ("2026-11-17", False))
+        for ts, inside in cases:
+            self.ledger([row("s1")], [out("s1", ts=ts)])
+            text = self.pay("--days", "3")[1]
+            self.assertEqual(bool(re.search(r"revenue\s+1", text)), inside, ts)
+            self.assertNotIn("no usable timestamp", text, ts)
+        for ts, inside in cases:
+            self.ledger([row("s1", ts=ts)], [out("s1")])
+            self.assertEqual("no rows" not in self.pay("--days", "3")[1], inside, ts)
+
+    def test_kind_none_ignores_a_hand_written_estimate(self):
+        self.ledger([row("s1")], [out("s1", "none", estimate="9", unit="USD", confidence="high")])
+        text = self.pay("--days", "7")[1]
+        self.assertRegex(text, r"none\s+1\s+1000000\s+\$1\.0000\s+-\s+-\s+-\s+-")
+        self.assertNotIn("USD", text)
+
+    def test_huge_and_binary_outcome_lines_are_skipped_and_counted(self):
+        raw = ('{"session":"s1","kind":"revenue","note":"' + "x" * 40000 + '"}\n').encode()
+        raw += b"\xff\xfe\x00\x01\n" + bytes(b for b in range(256) if b != 10) + b"\n" + b"\n   \n"
+        self.ledger([row("s1")], [out("s1")])
+        with open(os.path.join(self.data, "outcomes.jsonl"), "ab") as f:
+            f.write(raw)
+        code, text, _ = self.pay("--days", "7")
+        self.assertEqual(code, 0)
+        self.assertEqual(sum("skipped outcome lines: 3" in l for l in text.splitlines()), 1)
+        self.assertRegex(text, r"revenue\s+1\s+1000000")
+
+    def test_outcomes_are_streamed(self):
+        import vl_outcomes
+        self.ledger([row("s1")], [out("s1")] * 3)
+        it = vl_outcomes.iter_outcomes(self.data, {})
+        self.assertTrue(hasattr(it, "__next__"))       # a generator, not a list
+
+    def test_odd_names_never_break_lines_or_alignment(self):
+        names = ["a\nb", "c\x1b[31m" + "z" * 120, "d\u2028e\t" + "q" * 50, "f" * 200]
+        self.ledger([row(n, i=(k + 1) * M) for k, n in enumerate(names)], [])
+        text = self.pay("--days", "7")[1]
+        for ch in ("\r", "\x1b", "\u2028", "\t"):
+            self.assertNotIn(ch, text)
+        sec = text.split("top untagged sessions\n")[1].split("\n\n")[0].splitlines()
+        self.assertEqual(len(sec), 5)                      # header and four sessions, no stray line breaks
+        self.assertEqual(len({len(l) for l in sec}), 1)    # right aligned last column: every line equally wide
+        for l in sec[1:]:
+            self.assertLessEqual(len(l.split()[0]), 40)
+
+    def test_long_unit_is_cut(self):
+        self.ledger([row("s1")], [out("s1", unit="u" * 100)])
+        text = self.pay("--days", "7")[1]
+        self.assertIn("u" * 37 + "...", text)
+        self.assertNotIn("u" * 41, text)
+
     def test_outcome_without_usable_ts_is_counted_when_days_is_given(self):
         self.ledger([row("s1")], [out("s1", ts="garbage"), out("s1", "reach", "2", "people")])
         text = self.pay("--days", "7")[1]
@@ -260,6 +357,16 @@ class EdgeCases(Env):
         self.assertEqual(code, 2)
         self.assertEqual(len(e.getvalue().strip().splitlines()), 1)
         self.assertIn("bad price file", e.getvalue())
+        self.assertEqual(o.getvalue(), "")
+
+    def test_missing_price_file_exits_2_with_one_line(self):
+        self.ledger([row()])
+        o, e = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+            code = vl_report.main(["--payoff", "--data", self.data, "--prices", os.path.join(self.tmp, "nope.json")])
+        self.assertEqual(code, 2)
+        self.assertEqual(len(e.getvalue().strip().splitlines()), 1)
+        self.assertNotIn("Traceback", e.getvalue())
         self.assertEqual(o.getvalue(), "")
 
     def test_usage_errors_are_one_line_no_traceback(self):
@@ -338,6 +445,7 @@ class Skill(unittest.TestCase):
         self.assertIn("Never state or estimate a savings", t)
         self.assertIn("exactly as `vl-report --payoff` gives them", t)
         self.assertIn("/value-ledger:log", t)
+        self.assertIn("`none` counts as tagged", t)
         self.assertIsNone(re.search(r"\$\s*\d", t))
 
 
@@ -366,6 +474,7 @@ class Agent(unittest.TestCase):
         self.assertIn("Never state or estimate a savings", body)
         self.assertIn("Never edit data or files", body)
         self.assertIn("recorded", body)
+        self.assertIn("`none` counts as tagged", body)
         self.assertIn("`unknown`", body)
         self.assertTrue(body.rstrip().endswith("`NEEDS_CONTEXT`."))
         self.assertNotIn("generated", self.head)

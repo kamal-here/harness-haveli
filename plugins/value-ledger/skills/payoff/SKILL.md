@@ -16,6 +16,7 @@ Rules:
 - Print the tables exactly as `vl-report --payoff` gives them. Do not reword, round, convert or add to them.
 - Never state or estimate a savings, a counterfactual, a return or a price of your own. Never divide an estimate by a cost or add estimates of different units. A cost the tables show as `unknown` stays `unknown`.
 - The estimates in the tables are what the user recorded; show them as printed and do not invent one.
+- A session tagged `none` counts as tagged (the user judged it had no outcome); only a session with no outcome at all is untagged. A session with two outcome kinds appears under both, so the kind rows do not add up to the total.
 - Read nothing from the transcripts yourself: `vl-ingest` does that and stores only numbers and ids.
 
 ## Steps

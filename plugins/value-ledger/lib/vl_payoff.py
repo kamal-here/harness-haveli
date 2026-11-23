@@ -134,7 +134,8 @@ def render_payoff(rows, by_session, oinfo, prices, days=None, today=None):
                     e[0] = exact_sum(e[0], d)
                     e[1] += 1
         if not tagged and oinfo["total"] == 0:
-            out.append("no outcomes recorded: all spend is untagged (tag a session with /value-ledger:log)")
+            out.append("no outcomes recorded%s: all spend is untagged (tag a session with /value-ledger:log)"
+                       % (" in this window" if days is not None else ""))
         body = []
         for kind in KINDS:
             gs = kind_sessions[kind]
