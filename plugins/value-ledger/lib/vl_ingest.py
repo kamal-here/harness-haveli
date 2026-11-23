@@ -26,6 +26,7 @@ Contract:
     type, are skipped and counted. rows.jsonl and cursors.json are written atomically with safefs. No cost is
     computed here.
     Prints: files=N added=N updated=N bad_json=N unknown=N too_long=N missing=N refused=N
+    The run takes the ledger hooks' lock (DATA/hooks.lock) and waits up to 30 s for it; a lock still held then exits 2.
 Exit codes: 0 ok (also for a missing file, which is counted), 2 usage error, a --project that is not a readable
 folder (one line on stderr), or a data folder or ledger that cannot be read or written.
 """
@@ -361,8 +362,12 @@ def main(argv=None):
         except OSError as e:
             print("vl-ingest: cannot read --project %r: %s" % (d, e.strerror or "not a folder"), file=sys.stderr)
             return 2
+    hooks = os.path.join(os.path.dirname(LIB), "hooks")
+    if hooks not in sys.path:
+        sys.path.append(hooks)
+    import ledger_hook                       # run_locked: the same lock the ledger hooks take
     try:
-        s = ingest(paths, args.data)
+        s = ledger_hook.run_locked(args.data, lambda: ingest(paths, args.data))
     except (OSError, safefs.SafeFsError) as e:
         print("vl-ingest: cannot use %s: %s" % (args.data, e), file=sys.stderr)
         return 2
