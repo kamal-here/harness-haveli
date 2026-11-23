@@ -111,28 +111,35 @@ def read_outcomes(data, days, first):
     return by_session, info
 
 
+def kind_groups(sessions, by_session):
+    """-> (kind_sessions, estimates, tagged): per kind the session Groups carrying it (once each), the recorded
+    estimates as {(kind, unit, confidence): [exact sum, count]}, and the set of tagged sessions in the window."""
+    kind_sessions = {k: [] for k in KINDS}
+    estimates = {}
+    tagged = set()
+    for sid, outs in by_session.items():
+        if sid not in sessions:
+            continue
+        tagged.add(sid)
+        seen = set()
+        for kind, d, unit, conf in outs:
+            if kind not in seen:
+                seen.add(kind)
+                kind_sessions[kind].append(sessions[sid])
+            if d is not None:
+                e = estimates.setdefault((kind, unit, conf), [Decimal(0), 0])
+                e[0] = exact_sum(e[0], d)
+                e[1] += 1
+    return kind_sessions, estimates, tagged
+
+
 def render_payoff(rows, by_session, oinfo, prices, days=None, today=None):
     _, _, sessions, total, info = vl_report.build(rows, prices, days, today)
     out = []
     if total.rows == 0:
         out.append("no rows" if not info["undated"] else "no dated rows")
     else:
-        kind_sessions = {k: [] for k in KINDS}
-        estimates = {}                      # (kind, unit, confidence) -> [exact sum, count]
-        tagged = set()
-        for sid, outs in by_session.items():
-            if sid not in sessions:
-                continue
-            tagged.add(sid)
-            seen = set()
-            for kind, d, unit, conf in outs:
-                if kind not in seen:
-                    seen.add(kind)
-                    kind_sessions[kind].append(sessions[sid])
-                if d is not None:
-                    e = estimates.setdefault((kind, unit, conf), [Decimal(0), 0])
-                    e[0] = exact_sum(e[0], d)
-                    e[1] += 1
+        kind_sessions, estimates, tagged = kind_groups(sessions, by_session)
         if not tagged and oinfo["total"] == 0:
             out.append("no outcomes recorded%s: all spend is untagged (tag a session with /value-ledger:log)"
                        % (" in this window" if days is not None else ""))
