@@ -43,7 +43,8 @@ class Base(unittest.TestCase):
 class IngestLock(Base):
     def test_free_lock_ingests_and_leaves_no_lock(self):
         r = subprocess.run([sys.executable, "-I", os.path.join(LIB, "vl_ingest.py"), "--data", self.data, self.t],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("added=1", r.stdout)
         self.assertTrue(os.path.exists(os.path.join(self.data, "rows.jsonl")))
@@ -55,7 +56,8 @@ class IngestLock(Base):
         with open(lock, "w") as f:
             f.write(content)
         code = SHORT_WAIT % {"lib": LIB, "hooks": HOOKS, "data": self.data, "t": self.t}
-        r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
         self.assertIn("busy", r.stderr)
@@ -71,7 +73,8 @@ class IngestLock(Base):
         self.addCleanup(os.chmod, self.data, 0o700)
         t = time.monotonic()
         r = subprocess.run([sys.executable, "-I", os.path.join(LIB, "vl_ingest.py"), "--data", self.data, self.t],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
         self.assertLess(time.monotonic() - t, 10)       # no 30 s wait for a lock that can never be made
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
@@ -83,7 +86,8 @@ class IngestLock(Base):
         with open(os.path.join(self.data, LOCK), "w") as f:
             f.write("1 %d\n" % (int(time.time()) - 600))     # a crashed holder, older than the hooks' 120 s
         r = subprocess.run([sys.executable, "-I", os.path.join(LIB, "vl_ingest.py"), "--data", self.data, self.t],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("added=1", r.stdout)
         self.assertEqual(sorted(os.listdir(self.data)), ["cursors.json", "rows.jsonl"])
@@ -91,7 +95,8 @@ class IngestLock(Base):
     def test_refused_ledger_exits_2_and_leaves_no_lock(self):
         os.symlink(self.t, os.path.join(self.data, "rows.jsonl"))
         r = subprocess.run([sys.executable, "-I", os.path.join(LIB, "vl_ingest.py"), "--data", self.data, self.t],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
         self.assertFalse(os.path.lexists(os.path.join(self.data, LOCK)))
@@ -130,9 +135,13 @@ class FakeClock:
     def __init__(self):
         self.now = 1000.0
         self.sleeps = []
+        self.calls = 0
         self.time = time.time
 
     def monotonic(self):
+        self.calls += 1
+        if self.calls > 10000:                  # a loop that does not sleep would never end on this clock
+            raise AssertionError("busy loop: the clock was read %d times" % self.calls)
         return self.now
 
     def sleep(self, s):
@@ -154,7 +163,8 @@ class RealWait(Base):
 
     def main(self):
         err = io.StringIO()
-        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(sys, "stdin", io.StringIO()):
             code = self.vl.main(["--data", self.data, self.t])
         return code, err.getvalue()
 
