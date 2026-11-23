@@ -55,4 +55,5 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/coding:tdd`: Walks red, green, refactor and records the red run
 
 ## value-ledger
+- `/value-ledger:log`: User-invoked: tag this session with an outcome and your own estimate
 - `/value-ledger:report`: User-invoked: show tokens, share and cost by model and subagent type
