@@ -308,7 +308,8 @@ def build_brief(plan, s, rec, ladder, role, rnd, note, isolated=False):
                 # fast-forward is refused. A plain merge brings both; a conflict is the user's to resolve, never the builder's.
                 context.append("The slice builds on the unmerged branch %s. Your second command is %s: a plain merge, which is "
                                "the only merge you run. If it stops on a conflict, run %s, then stop with `BLOCKED` naming the "
-                               "conflicting files; resolve nothing yourself."
+                               "conflicting files; resolve nothing yourself. If it fails any other way, stop with `BLOCKED` "
+                               "quoting git's message; never build without the blocker's branch."
                                % (_tick(base), _tick("git merge --no-edit " + base), _tick("git merge --abort")))
         else:
             context.append("The worktree %s exists on branch %s (from %s). %sRun every command there. Commit there; never merge, "

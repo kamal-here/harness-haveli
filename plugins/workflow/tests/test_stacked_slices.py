@@ -99,6 +99,13 @@ class StackedBriefTests(unittest.TestCase):
             self.assertIn("resolve nothing yourself", text)
             self.assertLess(text.index("git merge --no-edit"), text.index("git merge --abort"))
 
+    def test_a_merge_that_fails_without_a_conflict_also_stops_blocked(self):
+        tmp, plan, _ = started_stacked()
+        with tmp:
+            text = brief(plan, "--isolated")
+            self.assertIn("If it fails any other way, stop with `BLOCKED`", text)
+            self.assertIn("never build without the blocker's branch", text)
+
     def test_a_run_record_with_a_hostile_branch_name_gives_no_brief(self):
         # the record sits in WORKDIR, which agents can write; its names go into commands the builder runs
         for key, bad in (("base", "x` ; touch pwned ; `y"), ("base", "--upload-pack=x"), ("base", "a b"),
