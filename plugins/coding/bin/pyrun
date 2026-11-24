@@ -186,7 +186,11 @@ case "$name" in
   *[!0-9a-f]*) ;;
   ????????????*) name=${plugin_root%/*}; name=${name##*/} ;;
 esac
-[ -n "$name" ] || name="this"
+# The name goes into a JSON string and a message line: anything but a plain plugin name ([a-zA-Z0-9._-], written out
+# so the locale cannot widen it) could close the string (a quote), escape (a backslash) or add a line.
+case "$name" in
+  ""|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) name="this" ;;
+esac
 msg="Python 3.9+ not found; the $name plugin cannot run (macOS: xcode-select --install or brew install python; Windows: winget install Python.Python.3.12)"
 if [ "$mode" = "strict" ]; then
   echo "pyrun: $msg" >&2
