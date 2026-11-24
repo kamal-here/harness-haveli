@@ -143,13 +143,15 @@ class IsolatedBriefTests(unittest.TestCase):
             self.assertNotIn("--ff-only", text)
             self.assertNotIn(".claude/worktrees/a", text)
 
-    def test_isolated_stacked_brief_fast_forwards_to_the_blocker_branch(self):
+    def test_isolated_stacked_brief_merges_the_blocker_branch_with_a_plain_merge(self):
+        # H7: main has moved since the blocker's branch was cut, so a fast-forward is refused (more in test_stacked_slices.py)
         tmp, plan = started(merge_ready_blocker=True)
         with tmp:
             text = self.brief(plan, "--role", "build", "--isolated")
             self.assertEqual(lint(text), [], text)
-            self.assertIn("`git merge --ff-only feat/me/tool/z`", text)
-            self.assertLess(text.index("git branch -m"), text.index("git merge --ff-only"))
+            self.assertIn("`git merge --no-edit feat/me/tool/z`", text)
+            self.assertNotIn("--ff-only", text)
+            self.assertLess(text.index("git branch -m"), text.index("git merge --no-edit"))
 
     def test_only_the_build_brief_is_isolated(self):
         tmp, plan = started()

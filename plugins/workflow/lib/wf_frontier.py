@@ -13,8 +13,12 @@ Contract:
                      plan.md frontmatter, else `wf`. A slice may name its own branch with a `branch:` key.
     --worktrees DIR  where worktrees live, relative to the repo (default .claude/worktrees)
   A slice is READY TO START when it has status `ready`, type AFK, and
-    - every blocker is done or closed, or merge-ready (then the slice STACKS: its base is that blocker's branch; two
-      merge-ready blockers where neither is an ancestor of the other wait for a merge),
+    - every blocker is done or closed, or merge-ready (then the slice STACKS: its base is that blocker's branch, which
+      must exist in the repository, else the slice waits and the reason says so; two merge-ready blockers where neither
+      is an ancestor of the other wait for a merge). A blocker that is ready, in-progress, in review or blocked never
+      lets its dependent start. The builder of a stacked slice starts from main and merges the blocker's branch with a
+      plain merge (`wf-run brief --isolated`); the frontier only offers it. With no git repository above the plan
+      folder the branch cannot be looked up and the slice is offered as before.
     - its `model:` names a build tier of data/ladder.json (none means builder),
     - its `paths` overlap no slice that is in-progress or in review, and none picked earlier in this run,
     - a slot is free (cap 2 minus running slices).
@@ -32,6 +36,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 
 LIB = os.path.dirname(os.path.abspath(__file__))
@@ -43,15 +48,15 @@ from wf_plan import glob_overlap  # noqa: E402
 from _vendor import frontmatter, safefs  # noqa: E402
 
 __all__ = ["FrontierError", "load_ladder", "compute", "tier_of", "branch_of", "slice_meta", "plan_prefix",
-           "valid_branch", "main"]
+           "valid_branch", "find_repo", "branch_exists", "main"]
 
 LADDER = os.path.join(os.path.dirname(LIB), "data", "ladder.json")
 ACTIVE = ("in-progress", "review")
 CAP = 2
 DEFAULT_PREFIX = "wf"
 DEFAULT_WORKTREES = ".claude/worktrees"
-_BRANCH_PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-_REL_PATH = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
+_BRANCH_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")         # fullmatch: `$` would let a trailing newline in
+_REL_PATH = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
 _TYPE_OF_KIND = {"bug": "fix", "infra": "chore", "refactor": "refactor", "polish": "feat", "tracer": "feat"}
 
 
@@ -88,9 +93,12 @@ def load_ladder(path=None):
 # ---------------------------------------------------------------- names
 
 def valid_branch(name):
-    """True for a plain branch name: parts of letters, digits, '.', '_', '-' joined by '/', nothing git treats as special."""
+    """True for a plain branch name: parts of letters, digits, '.', '_', '-' joined by '/', nothing git treats as special.
+    The name goes into commands an agent runs (the stacked brief's merge): whitespace and control characters never pass."""
+    if not isinstance(name, str) or not name or any(c.isspace() or not c.isprintable() for c in name):
+        return False
     parts = name.split("/")
-    return (all(_BRANCH_PART.match(p) and not p.endswith(".lock") and ".." not in p and not p.endswith(".")
+    return (all(_BRANCH_PART.fullmatch(p) and not p.endswith(".lock") and ".." not in p and not p.endswith(".")
                 for p in parts) and len(name) <= 200)
 
 
@@ -154,6 +162,45 @@ def branch_of(s, prefix, main="main"):
     return "%s/%s/%s" % (_TYPE_OF_KIND.get(s.kind, "feat"), prefix, slug_of(s))
 
 
+# ---------------------------------------------------------------- the repository
+
+def find_repo(plan_dir):
+    """The folder above `plan_dir` that holds .git (a folder in a checkout, a file in a linked worktree), else None.
+    The search starts above any WORKDIR folder (as wf-afk does): WORKDIR is writable by the agent, and a `.git` planted
+    there would make git run in, and answer from, a repository of the agent's choice."""
+    d = os.path.abspath(plan_dir)
+    parts = d.split(os.sep)
+    if "WORKDIR" in parts:
+        d = os.sep.join(parts[:len(parts) - parts[::-1].index("WORKDIR") - 1]) or os.sep
+    while True:
+        if os.path.exists(os.path.join(d, ".git")):
+            return d
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+
+
+def branch_exists(root, branch):
+    """True or False for `refs/heads/<branch>` in the repository at `root`; None when git could not say."""
+    if not branch or branch.startswith("-") or "\0" in branch:
+        return False
+    git = safefs.safe_which("git", project_root=root)
+    if not git:
+        return None
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "LANG", "TMPDIR") if k in os.environ}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_PAGER="cat", LC_ALL="C")
+    try:
+        p = subprocess.run([git, "-C", root, "-c", "core.fsmonitor=false", "rev-parse", "--verify", "--quiet",
+                            "refs/heads/%s^{commit}" % branch], capture_output=True, text=True, env=env,
+                           stdin=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if p.returncode == 0:
+        return True
+    return False if p.returncode == 1 else None
+
+
 # ---------------------------------------------------------------- the frontier
 
 def _ancestors(by_id, sid):
@@ -185,11 +232,15 @@ def _overlap(a, b):
     return next(((pa, pb) for pa in a.paths for pb in b.paths if glob_overlap(pa, pb)), None)
 
 
-def compute(plan_dir, max_parallel=CAP, main="main", prefix=None, worktrees=DEFAULT_WORKTREES, ladder=None, exclude=()):
+def compute(plan_dir, max_parallel=CAP, main="main", prefix=None, worktrees=DEFAULT_WORKTREES, ladder=None, exclude=(),
+            root=None):
     """The frontier of a plan. `exclude` is a set of slice ids that are not candidates (wf-afk uses it to see past slices it
-    refuses and to rank the rest itself); they still count as blockers and as running work."""
+    refuses and to rank the rest itself); they still count as blockers and as running work. `root` is the repository
+    that holds the blockers' branches (default: the folder above the plan that holds .git; none found means a stacked
+    slice's blocker branch is not looked up)."""
     ladder = ladder or load_ladder()
     exclude = set(exclude or ())
+    root = root or find_repo(plan_dir)
     slices, problems = wf_slices.check(plan_dir)
     errors = [p for p in problems if p.level == "error"]
     if errors:
@@ -240,6 +291,14 @@ def compute(plan_dir, max_parallel=CAP, main="main", prefix=None, worktrees=DEFA
             wait(s, "needs a merge first: %s are merge-ready and neither builds on the other" %
                  " and ".join(b.id for b in stacked))
             continue
+        if stacked and root:
+            bbranch = branch_of(stacked[0], prefix, main)
+            have = branch_exists(root, bbranch)
+            if have is not True:
+                wait(s, "blocker %s is merge-ready but its branch %s %s; the slice cannot be stacked on it (merged and "
+                        "deleted, or never created)" %
+                     (stacked[0].id, bbranch, "does not exist in the repository" if have is False else "could not be looked up"))
+                continue
         clash = None
         for other, how in [(a, a.status) for a in active] + [(p, "starts in this run") for p in picked]:
             if _overlap(s, other):
@@ -325,7 +384,7 @@ def _branch(v):
 
 
 def _relpath(v):
-    if not _REL_PATH.match(v) or ".." in v.split("/"):
+    if not _REL_PATH.fullmatch(v) or ".." in v.split("/"):
         raise argparse.ArgumentTypeError("%r must be a relative path of plain names" % v)
     return v
 
