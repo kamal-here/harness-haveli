@@ -432,6 +432,30 @@ class ReviewHardeningTests(Base):
                 shutil.rmtree(trusted)
                 shutil.rmtree(os.path.join(self.t, "elsewhere"))
 
+    def test_a_project_at_the_file_system_root_trusts_only_the_system_dirs(self):
+        user = os.path.join(self.t, "user")
+        user_rec = self.fake(user, "python3")
+        cases = (("/", "/"), ("/", None), (self.proj, "/"), (self.proj, "//"), (self.proj, "/usr"), ("/", self.proj))
+        for cwd, project in cases:
+            with self.subTest(cwd=cwd, project=project):
+                env = self.env(PATH=user)
+                if project is None:
+                    del env["CLAUDE_PROJECT_DIR"]
+                else:
+                    env["CLAUDE_PROJECT_DIR"] = project
+                r = self.run_pyrun("--strict", "s.py", env=env, cwd=cwd)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertFalse(os.path.exists(user_rec))
+                sysdir = os.path.join(self.t, "sys")
+                sys_rec = self.fake(sysdir, "python3")
+                r = self.run_pyrun("--strict", "s.py", env=dict(env, PYRUN_SYSTEM_DIRS=sysdir), cwd=cwd)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertTrue(os.path.exists(sys_rec))
+                shutil.rmtree(sysdir)
+        r = self.run_pyrun("--strict", "s.py", env=self.env(PATH=user))  # an ordinary project still uses the PATH
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.exists(user_rec))
+
 
 def sys_ok(path):
     if not path:

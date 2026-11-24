@@ -18,7 +18,8 @@
 # marketplace's plugins/<p>/bin, ...) would run on every hook event and switch every guard off. So the system dirs are
 # tried first, then the PATH, and these entries are skipped: empty and relative ones, and any entry, or any binary
 # reached through a symlink chain of which any hop is inside a project root ($CLAUDE_PROJECT_DIR; the nearest ancestor of
-# $PWD that has .git or WORKDIR/), $PWD or the plugin root.
+# $PWD that has .git or WORKDIR/), $PWD or the plugin root. When $CLAUDE_PROJECT_DIR or $PWD is the file-system root (or
+# /usr, /bin, /usr/bin), every PATH entry is inside the project, so only the system dirs are tried (fail closed).
 # A candidate is used only when it answers the version probe (Python >= 3.9, by printing a value the probe computes), in
 # every mode, --strict included: a stub (exit 0 or 1, no output) or a too-old Python must never be exec'd, because its
 # exit would not block a guard. Cost: one extra interpreter start per hook (about 18 ms).
@@ -82,14 +83,30 @@ under() {
   return 1
 }
 
+# sys_root DIR: is DIR the file-system root (any run of slashes) or a folder that holds the system dirs?
+sys_root() {
+  case "$1" in ""|*[!/]*) ;; *) return 0 ;; esac
+  case "$1" in /usr|/usr/|/bin|/bin/|/usr/bin|/usr/bin/) return 0 ;; esac
+  return 1
+}
+
+# add_project DIR: DIR may be the project, which a sandboxed command can write. A project that is the file-system root
+# or holds the system dirs covers every PATH entry, so then only the system dirs are trusted (sys_only, fail closed).
+sys_only=""
+add_project() {
+  if sys_root "$1"; then sys_only=1; return 0; fi
+  if phys "$1" && sys_root "$_P"; then sys_only=1; return 0; fi
+  add_root "$1"
+}
+
 # The project: $CLAUDE_PROJECT_DIR, and the nearest ancestor of $PWD that has .git or WORKDIR/ (as workdir.find_root does).
-[ -n "${CLAUDE_PROJECT_DIR:-}" ] && add_root "$CLAUDE_PROJECT_DIR"
+[ -n "${CLAUDE_PROJECT_DIR:-}" ] && add_project "$CLAUDE_PROJECT_DIR"
 d=$here
 while [ -n "$d" ] && [ "$d" != "/" ]; do
-  if [ -e "$d/.git" ] || [ -d "$d/WORKDIR" ]; then add_root "$d"; break; fi
+  if [ -e "$d/.git" ] || [ -d "$d/WORKDIR" ]; then add_project "$d"; break; fi
   d=${d%/*}
 done
-add_root "$here"
+add_project "$here"
 case "$0" in
   */*) bin=${0%/*} ;;
   *) bin=. ;;
@@ -146,13 +163,15 @@ nopyc=/dev/null/pycache
 nopyc_py=$nopyc
 [ "${OS:-}" = "Windows_NT" ] && nopyc_py='\\.\NUL\pycache'
 system_dirs=${PYRUN_SYSTEM_DIRS:-/usr/bin:/bin}
-if find_bin "$system_dirs" python3 || find_bin "$PATH" python3; then
+user_dirs=$PATH
+[ -n "$sys_only" ] && user_dirs=""
+if find_bin "$system_dirs" python3 || find_bin "$user_dirs" python3; then
   exec "$_F" -I -S -B -X "pycache_prefix=$nopyc" "$@"
 fi
-if find_bin "$system_dirs" py -3 || find_bin "$PATH" py -3; then
+if find_bin "$system_dirs" py -3 || find_bin "$user_dirs" py -3; then
   exec "$_F" -3 -I -S -B -X "pycache_prefix=$nopyc_py" "$@"
 fi
-if find_bin "$system_dirs" python || find_bin "$PATH" python; then
+if find_bin "$system_dirs" python || find_bin "$user_dirs" python; then
   exec "$_F" -I -S -B -X "pycache_prefix=$nopyc" "$@"
 fi
 
