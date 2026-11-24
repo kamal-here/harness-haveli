@@ -67,7 +67,7 @@ class Base(unittest.TestCase):
         record = os.path.join(self.markers, "%s-%d" % (name, self.fakes))
         p = os.path.join(directory, name)
         with open(p, "w") as fh:
-            fh.write('#!/bin/sh\ncase "$*" in *"-c import sys"*) printf pyrun-42; exit 0 ;; esac\necho "$@" > "%s"\nexit 0\n' % record)
+            fh.write('#!/bin/sh\ncase "$*" in *"-c import sys"*) printf pyrun-42; exit 0 ;; esac\nprintf "%%s " "$@" > "%s"\nexit 0\n' % record)
         os.chmod(p, 0o755)
         return record
 
@@ -236,7 +236,7 @@ class LookupTests(Base):
         py_rec = self.fake(self.empty, "py")
         r = self.run_pyrun("s.py")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertTrue(open(py_rec).read().startswith("-3 -I -S -B -X pycache_prefix=NUL/pycache s.py"))
+        self.assertTrue(open(py_rec).read().startswith("-3 -I -S -B -X pycache_prefix=/dev/null/pycache s.py"))
         os.remove(os.path.join(self.empty, "py"))
         py_rec = self.fake(self.empty, "python")
         self.run_pyrun("s.py")
@@ -313,8 +313,8 @@ class BytecodeTests(Base):
         lines = [l for l in open(SHARED_PYRUN).read().splitlines() if re.match(r"\s*exec ", l)]
         self.assertEqual(len(lines), 3)
         for line in lines:
-            self.assertIn("-I -S -B", line)
-            self.assertRegex(line, r"-X pycache_prefix=\S+/pycache ")
+            self.assertIn("-I -S -B -X ", line)
+            self.assertRegex(line, r'-X "pycache_prefix=\$nopyc(_py)?" ')
 
     def test_every_candidate_is_started_with_the_bytecode_flags(self):
         for name, head in (("python3", ""), ("python", ""), ("py", "-3 ")):
@@ -371,6 +371,29 @@ class ReviewHardeningTests(Base):
                     self.assertEqual((r.returncode, r.stdout), (2, ""), r.stderr)
                     self.assertIn("Python 3.9+ not found", r.stderr)
                     self.assertFalse(os.path.exists(ran))
+
+    def prefixes(self, **env):
+        got = {}
+        for name in ("python3", "py", "python"):
+            d = os.path.join(self.t, "pfx-%s-%d" % (name, len(env)))
+            record = self.fake(d, name)
+            self.run_pyrun("s.py", env=self.env(PYRUN_SYSTEM_DIRS=d, **env))
+            got[name] = re.search(r"pycache_prefix=(\S+)", open(record).read()).group(1)
+        return got
+
+    def test_every_pycache_prefix_is_absolute(self):
+        # Python joins a relative prefix to the working directory (the project), where a .pyc can be planted.
+        for name, prefix in self.prefixes().items():
+            with self.subTest(name=name):
+                self.assertTrue(prefix.startswith("/"), prefix)
+                self.assertEqual(prefix, "/dev/null/pycache")
+        win = self.prefixes(OS="Windows_NT")
+        self.assertEqual(win["py"], "\\\\.\\NUL\\pycache")  # the NUL device, absolute on Windows
+        self.assertEqual((win["python3"], win["python"]), ("/dev/null/pycache", "/dev/null/pycache"))
+        for value in re.findall(r"pycache_prefix=([^\s\"]+)", open(SHARED_PYRUN).read()):
+            self.assertTrue(value.startswith(("$nopyc", "/")), value)
+        for value in re.findall(r"^\s*(?:\[.*&& )?nopyc\w*=(\S+)", open(SHARED_PYRUN).read(), re.M):
+            self.assertTrue(value.strip("'").startswith(("/", "\\\\", "$nopyc")), value)
 
 
 def sys_ok(path):

@@ -22,8 +22,9 @@
 # A candidate is used only when it answers the version probe (Python >= 3.9, by printing a value the probe computes), in
 # every mode, --strict included: a stub (exit 0 or 1, no output) or a too-old Python must never be exec'd, because its
 # exit would not block a guard. Cost: one extra interpreter start per hook (about 18 ms).
-# Bytecode (audit C1): never read or written (-B, and a pycache prefix that cannot exist), so a planted `__pycache__` is
-# ignored. Cost: each import compiles its source (about 50 ms for a hook).
+# Bytecode (audit C1): never read or written (-B, and an absolute pycache prefix that cannot exist; a relative one would be
+# looked up under the working directory, which is the project), so a planted `__pycache__` or .pyc is ignored. Cost: each
+# import compiles its source (about 50 ms for a hook).
 # The result is exec'd by absolute path, with the PATH the hook was started with (this script never changes PATH).
 # No fixed fallback list: with no trusted Python the caller decides (--strict blocks, --ask asks).
 # No process is started for the lookup (only builtins), except the version probe of a trusted candidate and
@@ -133,16 +134,22 @@ find_bin() {
 }
 
 # No bytecode is read or written (audit C1): `-B` stops writes, and a pycache prefix that cannot exist makes Python look for
-# every .pyc there instead of in a `__pycache__` beside the sources, which a sandboxed process could have planted.
+# every .pyc there instead of in a `__pycache__` beside the sources, which a sandboxed process could have planted. The
+# prefix must be absolute: Python joins a relative one to the working directory, the project. /dev/null is a device, so
+# /dev/null/pycache/... cannot exist. The Windows py launcher gets \\.\NUL\pycache (the NUL device; absolute, and not
+# rewritten by the MSYS shell, which leaves an argument without a leading / alone).
+nopyc=/dev/null/pycache
+nopyc_py=$nopyc
+[ "${OS:-}" = "Windows_NT" ] && nopyc_py='\\.\NUL\pycache'
 system_dirs=${PYRUN_SYSTEM_DIRS:-/usr/bin:/bin}
 if find_bin "$system_dirs" python3 || find_bin "$PATH" python3; then
-  exec "$_F" -I -S -B -X pycache_prefix=/dev/null/pycache "$@"
+  exec "$_F" -I -S -B -X "pycache_prefix=$nopyc" "$@"
 fi
 if find_bin "$system_dirs" py -3 || find_bin "$PATH" py -3; then
-  exec "$_F" -3 -I -S -B -X pycache_prefix=NUL/pycache "$@"
+  exec "$_F" -3 -I -S -B -X "pycache_prefix=$nopyc_py" "$@"
 fi
 if find_bin "$system_dirs" python || find_bin "$PATH" python; then
-  exec "$_F" -I -S -B -X pycache_prefix=/dev/null/pycache "$@"
+  exec "$_F" -I -S -B -X "pycache_prefix=$nopyc" "$@"
 fi
 
 # tty_in: is stdin a terminal? PYRUN_FORCE_TTY=1 says yes (a seam for tests that have no pseudo-terminal; harmless in a hook).
