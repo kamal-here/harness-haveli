@@ -277,6 +277,10 @@ def _tick(text):
 def build_brief(plan, s, rec, ladder, role, rnd, note, isolated=False):
     slice_file = os.path.join(plan, s.file)
     branch, base, wt = rec["branch"], rec["base"], rec["worktree"]
+    # The brief puts both names into commands the agent runs; the record sits in WORKDIR, which agents can write.
+    for what, name in (("branch", branch), ("base", base)):
+        if not isinstance(name, str) or not frontier.valid_branch(name):
+            raise RunError("the run record's %s %r is not a plain branch name; run `wf-run start` again" % (what, name))
     gate = "wf-gate %s --cwd %s" % (shlex.quote(slice_file), "." if isolated else shlex.quote(wt))
     if s.paths:
         bounds = "Edit only these paths: " + ", ".join(_tick(p) for p in s.paths) + "."

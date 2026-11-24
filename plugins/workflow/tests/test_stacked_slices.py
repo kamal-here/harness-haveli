@@ -99,6 +99,16 @@ class StackedBriefTests(unittest.TestCase):
             self.assertIn("resolve nothing yourself", text)
             self.assertLess(text.index("git merge --no-edit"), text.index("git merge --abort"))
 
+    def test_a_run_record_with_a_hostile_branch_name_gives_no_brief(self):
+        # the record sits in WORKDIR, which agents can write; its names go into commands the builder runs
+        for key, bad in (("base", "x` ; touch pwned ; `y"), ("base", "--upload-pack=x"), ("base", "a b"),
+                         ("base", "a\nb"), ("branch", "x`y"), ("base", None)):
+            rec = dict(_REC, stacked_on="Z", base="feat/me/tool/z")
+            rec[key] = bad
+            for role, iso in (("build", True), ("build", False), ("review", False)):
+                with self.assertRaises(run.RunError, msg=(key, bad, role, iso)):
+                    run.build_brief("/p/WORK-PLAN", _SLICE, rec, frontier.load_ladder(), role, 1, None, iso)
+
     def test_the_done_when_log_item_names_the_blocker_branch_and_the_commits_that_came_with_main(self):
         tmp, plan, _ = started_stacked()
         with tmp:
