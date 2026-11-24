@@ -1,7 +1,9 @@
 """wf-frontier: which ready slices may start now (blocked, overlap, cap 2, stacked base, HITL)."""
 import json
 import os
+import shutil
 import subprocess
+import tempfile
 import unittest
 
 from _run_helpers import FIXTURES, FRONTIER_PLAN, WF_FRONTIER, frontier_json, make_work, read, sl, wf_frontier
@@ -278,7 +280,12 @@ class NamesTests(unittest.TestCase):
 
 class OutputTests(unittest.TestCase):
     def test_fixture_json_equals_the_committed_file(self):
-        p = subprocess.run(["sh", WF_FRONTIER, FRONTIER_PLAN, "--json"], capture_output=True, text=True)
+        # The committed file is the frontier with no repository to look branches up in (a plan folder inside this repository
+        # would make F3 wait: the blocker's branch feat/demo/tool/api is not here), so run a copy outside any repository.
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = os.path.join(os.path.realpath(tmp), "frontier-plan")
+            shutil.copytree(FRONTIER_PLAN, plan)
+            p = subprocess.run(["sh", WF_FRONTIER, plan, "--json"], capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(p.stdout, read(EXPECTED))
 
