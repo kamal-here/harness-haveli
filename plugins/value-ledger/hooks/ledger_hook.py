@@ -30,8 +30,8 @@ Safety, each point has a test in tests/test_hooks.py:
      stale by its own timestamp, so of two takers only one wins, even where a file system gives a freed inode number to the
      next file (a guard left by a crash expires after 120 s the same way). A lock that is a link, a folder or a device is
      refused. The lock is removed in `finally`, and only
-     when it is still the file this run made; a crash leaves a lock that expires. Not covered: a manual `vl-ingest` run does
-     not take this lock yet; run_locked() is the helper for it (one line in vl_ingest.main, which is outside this slice).
+     when it is still the file this run made; a crash leaves a lock that expires. A manual `vl-ingest` run takes this lock
+     too, through run_locked(), and waits up to 30 s for it.
   6. No subprocess, no network, no eval.
   7. Time budget: no ingest reads or opens anything after 8 seconds (VL_HOOK_BUDGET can only lower it); the cursor keeps the
      position and the next event reads on. It is done by wrapping vl_ingest's private _lines and _open_transcript, not by
