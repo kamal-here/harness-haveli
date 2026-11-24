@@ -436,7 +436,7 @@ class P2_2_Binaries(Scratch):
     def test_P2_2_with_only_planted_pythons_on_the_path_strict_mode_blocks(self):
         self.plant_python()
         p = subprocess.run(["/bin/sh", os.path.join(BIN, "pyrun"), "--strict", "x.py"],
-                           env={"PATH": self.evil, "HOME": "/tmp", "CLAUDE_PROJECT_DIR": self.outer},
+                           env={"PATH": self.evil, "PYRUN_SYSTEM_DIRS": "/nonexistent", "HOME": "/tmp", "CLAUDE_PROJECT_DIR": self.outer},
                            capture_output=True, text=True, cwd=self.outer)
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertIn("Python 3.9", p.stderr)

@@ -87,6 +87,129 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "deny", r.stderr)
 
 
+class SyncPyrunTests(unittest.TestCase):
+    """sync_shared.py copies shared/pyrun to plugins/<p>/bin/pyrun (mode 0755) and --check reports a bad copy."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        os.makedirs(os.path.join(self.root, "shared"))
+        shutil.copyfile(os.path.join(REPO, "shared", "pyrun"), os.path.join(self.root, "shared", "pyrun"))
+        for name in ("a", "b"):
+            os.makedirs(os.path.join(self.root, "plugins", name, "bin"))
+        os.makedirs(os.path.join(self.root, "plugins", "nobin", "skills"))  # no bin/: gets no pyrun
+        self.copy = lambda n: os.path.join(self.root, "plugins", n, "bin", "pyrun")
+
+    def run_sync(self, *args):
+        return subprocess.run([sys.executable, "-I", SYNC, "--root", self.root] + list(args),
+                              capture_output=True, text=True)
+
+    def test_sync_writes_an_executable_copy_for_every_plugin_with_a_bin_folder(self):
+        r = self.run_sync()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        shared = open(os.path.join(self.root, "shared", "pyrun"), "rb").read()
+        for n in ("a", "b"):
+            self.assertEqual(open(self.copy(n), "rb").read(), shared)
+            self.assertEqual(os.stat(self.copy(n)).st_mode & 0o777, 0o755)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "plugins", "nobin", "bin")))
+        self.assertEqual(self.run_sync("--check").returncode, 0)
+
+    def test_check_reports_a_missing_copy_and_changes_nothing(self):
+        r = self.run_sync("--check")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("missing: plugins/a/bin/pyrun", r.stdout)
+        self.assertIn("missing: plugins/b/bin/pyrun", r.stdout)
+        self.assertFalse(os.path.exists(self.copy("a")))
+
+    def test_check_reports_a_drifted_copy_and_sync_repairs_it(self):
+        self.run_sync()
+        with open(self.copy("a"), "ab") as fh:
+            fh.write(b"# edited by hand\n")
+        r = self.run_sync("--check")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("drifted: plugins/a/bin/pyrun", r.stdout)
+        self.assertNotIn("plugins/b/", r.stdout)
+        self.assertTrue(open(self.copy("a"), "rb").read().endswith(b"# edited by hand\n"))  # check changes nothing
+        self.assertEqual(self.run_sync().returncode, 0)
+        self.assertEqual(self.run_sync("--check").returncode, 0)
+
+    def test_check_reports_a_non_executable_copy_and_sync_repairs_it(self):
+        self.run_sync()
+        os.chmod(self.copy("b"), 0o644)
+        r = self.run_sync("--check")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not executable: plugins/b/bin/pyrun", r.stdout)
+        self.assertEqual(os.stat(self.copy("b")).st_mode & 0o777, 0o644)  # check changes nothing
+        self.run_sync()
+        self.assertEqual(os.stat(self.copy("b")).st_mode & 0o777, 0o755)
+        self.assertEqual(self.run_sync("--check").returncode, 0)
+
+    def test_a_symlinked_copy_is_reported_and_replaced_by_a_file(self):
+        self.run_sync()
+        os.remove(self.copy("a"))
+        os.symlink(os.path.join(self.root, "shared", "pyrun"), self.copy("a"))
+        r = self.run_sync("--check")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("a/bin/pyrun", r.stdout)
+        self.run_sync()
+        self.assertFalse(os.path.islink(self.copy("a")))
+        self.assertEqual(self.run_sync("--check").returncode, 0)
+
+    def test_a_symlinked_plugin_or_bin_folder_is_never_written_through(self):
+        outside = os.path.join(self.root, "outside")
+        for label in ("bin", "plugin"):
+            with self.subTest(link=label):
+                target = os.path.join(outside, label)
+                os.makedirs(os.path.join(target, "bin") if label == "plugin" else target)
+                if label == "bin":
+                    os.makedirs(os.path.join(self.root, "plugins", "evil"))
+                    os.symlink(target, os.path.join(self.root, "plugins", "evil", "bin"))
+                else:
+                    os.symlink(target, os.path.join(self.root, "plugins", "evil"))
+                r = self.run_sync("--check")
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("unsafe: plugins/evil/bin", r.stdout)
+                r = self.run_sync()
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("unsafe: plugins/evil/bin", r.stderr)
+                written = [os.path.join(d, f) for d, _, fs in os.walk(outside) for f in fs]
+                self.assertEqual(written, [])
+                self.assertTrue(os.path.exists(self.copy("a")))  # the safe plugins are still synced
+                p = os.path.join(self.root, "plugins", "evil")
+                os.remove(p) if label == "plugin" else shutil.rmtree(p)
+                shutil.rmtree(outside)
+
+    def test_plugin_option_limits_the_pyrun_copy(self):
+        self.assertEqual(self.run_sync("--plugin", "a").returncode, 0)
+        self.assertTrue(os.path.exists(self.copy("a")))
+        self.assertFalse(os.path.exists(self.copy("b")))
+
+    def test_a_missing_shared_pyrun_is_an_error_when_a_plugin_has_a_bin_folder(self):
+        os.remove(os.path.join(self.root, "shared", "pyrun"))
+        r = self.run_sync()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("shared/pyrun", r.stderr)
+
+    def test_roots_without_any_bin_folder_need_no_shared_pyrun(self):
+        shutil.rmtree(os.path.join(self.root, "plugins", "a", "bin"))
+        shutil.rmtree(os.path.join(self.root, "plugins", "b", "bin"))
+        os.remove(os.path.join(self.root, "shared", "pyrun"))
+        self.assertEqual(self.run_sync("--check").returncode, 0)
+
+    def test_the_committed_plugin_copies_equal_shared_pyrun(self):
+        shared = open(os.path.join(REPO, "shared", "pyrun"), "rb").read()
+        pdir = os.path.join(REPO, "plugins")
+        found = 0
+        for name in sorted(os.listdir(pdir)):
+            p = os.path.join(pdir, name, "bin", "pyrun")
+            if os.path.isdir(os.path.join(pdir, name, "bin")):
+                found += 1
+                self.assertEqual(open(p, "rb").read(), shared, name)
+                self.assertTrue(os.access(p, os.X_OK), name)
+        self.assertGreaterEqual(found, 5)
+
+
 class PyrunTests(unittest.TestCase):
     def test_runs_python(self):
         r = subprocess.run(["sh", PYRUN, "-c", "import sys; print(sys.version_info[:2] >= (3, 9))"], capture_output=True, text=True)
@@ -94,9 +217,10 @@ class PyrunTests(unittest.TestCase):
 
     def test_no_python_exits_zero_or_127(self):
         env = {"PATH": "/nonexistent", "PYRUN_SYSTEM_DIRS": "/nonexistent"}  # pyrun tries /usr/bin and /bin first
-        r = subprocess.run(["/bin/sh", PYRUN, "-c", "1"], capture_output=True, text=True, env=env)
+        r = subprocess.run(["/bin/sh", PYRUN, "-c", "1"], capture_output=True, text=True, env=env,
+                           stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 0)
-        self.assertEqual(len(r.stderr.strip().splitlines()), 1)
+        self.assertEqual((r.stdout, r.stderr), ("", ""))  # a hook (stdin not a terminal) hears nothing; see test_pyrun_silent.py
         env["PYRUN_STRICT"] = "1"
         r = subprocess.run(["/bin/sh", PYRUN, "-c", "1"], capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 127)

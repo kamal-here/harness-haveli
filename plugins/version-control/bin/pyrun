@@ -1,22 +1,36 @@
 #!/bin/sh
-# pyrun: run a script with the first Python >= 3.9 found (python3, py -3, python), isolated (-I -S).
+# pyrun: run a script with the first usable Python >= 3.9 (python3, py -3, python), isolated (-I -S) and without bytecode.
+# One source for every plugin: shared/pyrun is copied to plugins/<p>/bin/pyrun by scripts/sync_shared.py. The copies are
+# byte-identical; the plugin name in a message is taken at run time from the plugin folder (the parent of this bin/).
 # Leading flags (before the script path):
 #   --strict  no Python found: print the reason on stderr and exit 2 (a PreToolUse hook exit 2 blocks the
 #             tool call; exit 127 would let it run on Claude Code before 2.1.295). Guards use this.
 #   --ask     no Python found: print a PreToolUse "ask" JSON object on stdout and exit 0.
-# Environment (for manual runs): PYRUN_ON_MISSING=ask is the same as --ask; PYRUN_STRICT=1 exits 127.
-# With neither, a missing Python exits 0 silently so non-guard hooks never break a session.
-# Speed: python3 is exec'd without a version probe (the guard scripts check the version themselves),
-# which keeps the cost near one interpreter start.
+# Environment (for manual runs): PYRUN_ON_MISSING=ask is the same as --ask; PYRUN_STRICT=1 exits 127;
+# PYRUN_SYSTEM_DIRS (colon list, default /usr/bin:/bin) is the system lookup, which the tests point at an empty folder
+# to simulate "no Python".
+# With neither flag, a missing Python exits 0 and is silent when stdin is not a terminal (a hook never breaks or
+# clutters a session); when stdin is a terminal the install hint is printed once on stderr. --strict and PYRUN_STRICT=1
+# always print the reason on stderr, because their exit code is a failure the caller must be able to explain.
 #
-# Which interpreter (audit P2-2): the guard runs outside the sandbox, and a sandboxed command can write the
-# project. A `python3` planted in a PATH entry inside the project (.venv/bin, node_modules/.bin, ...) would run
-# on every hook event and switch every guard off. So the PATH is walked here and these entries are skipped:
-# empty and relative ones, and any entry, or any binary (through symlinks), inside the project root
-# ($CLAUDE_PROJECT_DIR, else the git top level found by walking up from $PWD), $PWD or the plugin root.
-# The result is exec'd by absolute path. No fixed fallback list: with no trusted Python the guard blocks (--strict).
-# No process is started for this (only builtins), except /usr/bin/readlink (never a PATH lookup) for a symlinked
-# binary; with no readlink a symlinked binary is skipped.
+# Which interpreter (audit P2-2): the hook runs outside the sandbox, and a sandboxed command can write the
+# project. A `python3` planted in a PATH entry inside the project (.venv/bin, node_modules/.bin, the in-place
+# marketplace's plugins/<p>/bin, ...) would run on every hook event and switch every guard off. So the system dirs are
+# tried first, then the PATH, and these entries are skipped: empty and relative ones, and any entry, or any binary
+# reached through a symlink chain of which any hop is inside a project root ($CLAUDE_PROJECT_DIR; the nearest ancestor of
+# $PWD that has .git or WORKDIR/), $PWD or the plugin root. When $CLAUDE_PROJECT_DIR or $PWD is the file-system root (or
+# /usr, /bin, /usr/bin), every PATH entry is inside the project, so only the system dirs are tried (fail closed).
+# A candidate is used only when it answers the version probe (Python >= 3.9, by printing a value the probe computes), in
+# every mode, --strict included: a stub (exit 0 or 1, no output) or a too-old Python must never be exec'd, because its
+# exit would not block a guard. Cost: one extra interpreter start per hook (about 18 ms).
+# Bytecode (audit C1): never read or written (-B, and an absolute pycache prefix that cannot exist; a relative one would be
+# looked up under the working directory, which is the project), so a planted `__pycache__` or .pyc is ignored. Cost: each
+# import compiles its source (about 50 ms for a hook).
+# The result is exec'd by its resolved physical path (the end of the symlink chain that was checked, so a hop cannot be
+# swapped between the check and the exec), with the PATH the hook was started with (this script never changes PATH).
+# No fixed fallback list: with no trusted Python the caller decides (--strict blocks, --ask asks).
+# No process is started for the lookup (only builtins), except the version probe of a trusted candidate and
+# /usr/bin/readlink (never a PATH lookup) for a symlinked binary; with no readlink a symlinked binary is skipped.
 set -f
 unset CDPATH
 mode=""
@@ -28,8 +42,6 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 [ -z "$mode" ] && [ "${PYRUN_ON_MISSING:-}" = "ask" ] && mode="ask"
-
-ok() { "$@" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; }
 
 nl='
 '
@@ -71,74 +83,127 @@ under() {
   return 1
 }
 
-top=""
-if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
-  top=$CLAUDE_PROJECT_DIR
-else
-  d=$here
-  while [ -n "$d" ] && [ "$d" != "/" ]; do
-    if [ -e "$d/.git" ]; then top=$d; break; fi
-    d=${d%/*}
-  done
-fi
-add_root "$top"
-add_root "$here"
+# sys_root DIR: is DIR the file-system root (any run of slashes) or a folder that holds the system dirs?
+sys_root() {
+  case "$1" in ""|*[!/]*) ;; *) return 0 ;; esac
+  case "$1" in /usr|/usr/|/bin|/bin/|/usr/bin|/usr/bin/) return 0 ;; esac
+  return 1
+}
+
+# add_project DIR: DIR may be the project, which a sandboxed command can write. A project that is the file-system root
+# or holds the system dirs covers every PATH entry, so then only the system dirs are trusted (sys_only, fail closed).
+sys_only=""
+add_project() {
+  if sys_root "$1"; then sys_only=1; return 0; fi
+  if phys "$1" && sys_root "$_P"; then sys_only=1; return 0; fi
+  add_root "$1"
+}
+
+# The project: $CLAUDE_PROJECT_DIR, and the nearest ancestor of $PWD that has .git or WORKDIR/ (as workdir.find_root does).
+[ -n "${CLAUDE_PROJECT_DIR:-}" ] && add_project "$CLAUDE_PROJECT_DIR"
+d=$here
+while [ -n "$d" ] && [ "$d" != "/" ]; do
+  if [ -e "$d/.git" ] || [ -d "$d/WORKDIR" ]; then add_project "$d"; break; fi
+  d=${d%/*}
+done
+add_project "$here"
 case "$0" in
   */*) bin=${0%/*} ;;
   *) bin=. ;;
 esac
 case "$bin" in /*) ;; *) bin=$here/$bin ;; esac
-if phys "$bin"; then add_root "${_P%/*}"; fi
+plugin_root=""
+if phys "$bin"; then plugin_root=${_P%/*}; add_root "$plugin_root"; fi
 add_root "${bin%/*}"
 
-# find_bin NAME: _F = the first executable NAME in a trusted PATH entry (absolute path); fails when there is none.
+# find_bin LIST NAME [FLAG]: _F = the resolved physical path of the first NAME in a trusted entry of the colon list LIST
+# (absolute path) that answers the version probe (run with FLAG first, e.g. `py -3`); fails when there is none.
+# Every hop of a symlink chain is checked, the entry itself included: a hop inside a root is a link a sandboxed command
+# can point anywhere, even when the chain ends outside every root.
 find_bin() {
-  _rest=$PATH:
+  _rest=$1:
   while [ -n "$_rest" ]; do
     _e=${_rest%%:*}
     _rest=${_rest#*:}
     case "$_e" in /*) ;; *) continue ;; esac            # empty and relative entries
     under "$_e" && continue
-    _c=$_e/$1
-    [ -f "$_c" ] && [ -x "$_c" ] || continue
-    phys "$_e" || continue
-    under "$_P" && continue                                # an entry that is a symlink into the project
-    _f=$_c
+    _f=$_e/$2
+    [ -f "$_f" ] && [ -x "$_f" ] || continue
     _n=0
-    while [ -L "$_f" ]; do                                 # a binary that is a symlink into the project
+    while :; do
+      _d=${_f%/*}
+      [ -n "$_d" ] || _d=/
+      phys "$_d" || continue 2
+      under "$_P" && continue 2                            # this hop is in a place a sandboxed command can write
+      _f=$_P/${_f##*/}                                     # physical from here on
+      [ -L "$_f" ] || break
       _n=$((_n + 1))
       [ "$_n" -gt 8 ] && continue 2
       [ -n "$readlink_bin" ] || continue 2
       _t=$("$readlink_bin" "$_f" 2>/dev/null) || continue 2
       case "$_t" in /*) _f=$_t ;; *) _f=${_f%/*}/$_t ;; esac
     done
-    phys "${_f%/*}" || continue
-    under "$_P" && continue
-    _F=$_c
+    [ -f "$_f" ] && [ -x "$_f" ] || continue
+    # The probe must print a value it computes (42, never written in the code): a stub that exits 0 with no output, or
+    # that echoes its arguments, is not a Python. The value is written without a newline (Windows would add \r).
+    _o=$("$_f" ${3:+"$3"} -I -S -B -c 'import sys; v = sys.version_info >= (3, 9); v and sys.stdout.write("pyrun-%d" % (6 * 7)); sys.exit(0 if v else 1)' 2>/dev/null) || continue
+    [ "$_o" = "pyrun-42" ] || continue
+    _F=$_f
     return 0
   done
   return 1
 }
 
-if find_bin python3; then
-  exec "$_F" -I -S "$@"
+# No bytecode is read or written (audit C1): `-B` stops writes, and a pycache prefix that cannot exist makes Python look for
+# every .pyc there instead of in a `__pycache__` beside the sources, which a sandboxed process could have planted. The
+# prefix must be absolute: Python joins a relative one to the working directory, the project. /dev/null is a device, so
+# /dev/null/pycache/... cannot exist. The Windows py launcher gets \\.\NUL\pycache (the NUL device; absolute, and not
+# rewritten by the MSYS shell, which leaves an argument without a leading / alone).
+nopyc=/dev/null/pycache
+nopyc_py=$nopyc
+[ "${OS:-}" = "Windows_NT" ] && nopyc_py='\\.\NUL\pycache'
+system_dirs=${PYRUN_SYSTEM_DIRS:-/usr/bin:/bin}
+user_dirs=$PATH
+[ -n "$sys_only" ] && user_dirs=""
+if find_bin "$system_dirs" python3 || find_bin "$user_dirs" python3; then
+  exec "$_F" -I -S -B -X "pycache_prefix=$nopyc" "$@"
 fi
-if find_bin py && ok "$_F" -3; then
-  exec "$_F" -3 -I -S "$@"
+if find_bin "$system_dirs" py -3 || find_bin "$user_dirs" py -3; then
+  exec "$_F" -3 -I -S -B -X "pycache_prefix=$nopyc_py" "$@"
 fi
-if find_bin python && ok "$_F"; then
-  exec "$_F" -I -S "$@"
+if find_bin "$system_dirs" python || find_bin "$user_dirs" python; then
+  exec "$_F" -I -S -B -X "pycache_prefix=$nopyc" "$@"
 fi
-msg="Python 3.9+ not found; the version-control guard cannot run (macOS: xcode-select --install or brew install python; Windows: winget install Python.Python.3.12)"
-echo "pyrun: $msg" >&2
+
+# tty_in: is stdin a terminal? PYRUN_FORCE_TTY=1 says yes (a seam for tests that have no pseudo-terminal; harmless in a hook).
+tty_in() { [ "${PYRUN_FORCE_TTY:-}" = "1" ] || [ -t 0 ]; }
+
+# No usable Python. The plugin name is the plugin folder; an install under a version or commit folder
+# (.../<plugin>/<version>) uses the folder above it.
+name=${plugin_root##*/}
+case "$name" in
+  ""|unknown|[0-9]*.*) name=${plugin_root%/*}; name=${name##*/} ;;
+  *[!0-9a-f]*) ;;
+  ????????????*) name=${plugin_root%/*}; name=${name##*/} ;;
+esac
+# The name goes into a JSON string and a message line: anything but a plain plugin name ([a-zA-Z0-9._-], written out
+# so the locale cannot widen it) could close the string (a quote), escape (a backslash) or add a line.
+case "$name" in
+  ""|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) name="this" ;;
+esac
+msg="Python 3.9+ not found; the $name plugin cannot run (macOS: xcode-select --install or brew install python; Windows: winget install Python.Python.3.12)"
 if [ "$mode" = "strict" ]; then
+  echo "pyrun: $msg" >&2
   exit 2
 fi
 if [ "$mode" = "ask" ]; then
-  echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Python 3.9+ not found; the version-control guard cannot run, so confirm this call yourself."}}'
+  if tty_in; then echo "pyrun: $msg" >&2; fi
+  echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Python 3.9+ not found; the '"$name"' plugin cannot run, so confirm this call yourself."}}'
   exit 0
 fi
 if [ "${PYRUN_STRICT:-}" = "1" ]; then
+  echo "pyrun: $msg" >&2
   exit 127
 fi
+if tty_in; then echo "pyrun: $msg" >&2; fi
 exit 0

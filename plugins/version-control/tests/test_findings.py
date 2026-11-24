@@ -119,7 +119,7 @@ class Findings(Base):
         self.assertTrue(any(h["matcher"] == "Bash|Monitor|PowerShell" for h in hooks))
 
     def test_F14_fails_open_without_python(self):
-        env = {"PATH": "/nonexistent", "HOME": "/tmp"}
+        env = {"PATH": "/nonexistent", "PYRUN_SYSTEM_DIRS": "/nonexistent", "HOME": "/tmp"}
         p = subprocess.run(["/bin/sh", os.path.join(PLUGIN, "bin", "pyrun"), "--strict", "x.py"], env=env,
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 2)

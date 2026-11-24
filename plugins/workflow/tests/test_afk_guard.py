@@ -304,7 +304,7 @@ class MalformedTests(GuardCase):
 
     def test_a_missing_python_blocks_the_call_instead_of_letting_it_through(self):
         # --strict: no trusted Python means exit 2, which blocks the tool call.
-        env = {"PATH": "/nonexistent"}
+        env = {"PATH": "/nonexistent", "PYRUN_SYSTEM_DIRS": "/nonexistent"}
         rc, out, err = run_hook(GUARD_HOOK, edit_event("/x", cwd=self.root), cwd=self.root, env=env, strict=True)
         self.assertEqual(rc, 2)
 

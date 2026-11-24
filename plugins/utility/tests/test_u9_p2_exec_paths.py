@@ -59,7 +59,7 @@ class PyrunTests(Base):
     def run_pyrun(self, path, cwd=None, pyrun=PYRUN, **env):
         e = clean_env(PATH=path, **env)
         p = subprocess.run(["/bin/sh", pyrun, self.script, "a b", "c"], cwd=cwd or self.proj, env=e,
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
         return p
 
     def test_fake_python3_in_an_in_project_path_entry_is_never_run(self):
@@ -138,8 +138,10 @@ class PyrunTests(Base):
         sysless = {"PYRUN_SYSTEM_DIRS": "/nonexistent", "CLAUDE_PROJECT_DIR": self.proj}
         p = self.run_pyrun(self.venv, **sysless)
         self.assertEqual((p.returncode, p.stdout), (0, ""))
-        self.assertIn("Python 3.9+ not found", p.stderr)
-        self.assertEqual(self.run_pyrun(self.venv, PYRUN_STRICT="1", **sysless).returncode, 127)
+        self.assertEqual(p.stderr, "")  # silent for a hook: stdin is not a terminal (the hint is for a terminal)
+        strict = self.run_pyrun(self.venv, PYRUN_STRICT="1", **sysless)
+        self.assertEqual(strict.returncode, 127)
+        self.assertIn("Python 3.9+ not found", strict.stderr)
         self.assertIn('"permissionDecision":"ask"', self.run_pyrun(self.venv, PYRUN_ON_MISSING="ask", **sysless).stdout)
         self.assertEqual(self.ran(), [])
 
