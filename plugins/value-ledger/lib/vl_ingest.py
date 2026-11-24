@@ -26,8 +26,9 @@ Contract:
     type, are skipped and counted. rows.jsonl and cursors.json are written atomically with safefs. No cost is
     computed here.
     Prints: files=N added=N updated=N bad_json=N unknown=N too_long=N missing=N refused=N
-    unknown= counts transcript records (JSON lines) that are not a JSON object or whose "type" is missing or not one
-    of KNOWN_TYPES; such a record is skipped. It does not count records that merely lack usage numbers.
+    unknown= counts lines that parse as JSON but are not a JSON object, or are an object whose "type" is missing or not
+    one of KNOWN_TYPES; such a line is skipped. Lines that are not JSON are bad_json, and a known record that merely
+    lacks usage numbers is not counted at all.
     Then, for each --project, one line: project=DIR files=N (the .jsonl files found under it).
     The run takes the ledger hooks' lock (DATA/hooks.lock) and waits up to 30 s for it; a lock still held then exits 2.
     A data folder this user cannot write is not waited on: the ingest reports why at once, as before.
@@ -353,8 +354,8 @@ def ingest(paths, data_dir):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="vl-ingest", description="Read session transcripts into the ledger.",
-                                 epilog="unknown= counts transcript records that are not a JSON object or whose type "
-                                        "is missing or not a known one (they are skipped). After the summary line, "
+                                 epilog="unknown= counts JSON lines that are not an object or whose type is missing or "
+                                        "not a known one (they are skipped). After the summary line, "
                                         "each --project folder is named with the number of .jsonl files found.")
     ap.add_argument("--data", required=True, help="data folder (rows.jsonl, cursors.json)")
     ap.add_argument("--project", action="append", default=[], metavar="DIR",
@@ -392,7 +393,7 @@ def main(argv=None):
     print("files=%(files)d added=%(added)d updated=%(updated)d bad_json=%(bad_json)d unknown=%(unknown)d "
           "too_long=%(too_long)d missing=%(missing)d refused=%(refused)d" % s)
     for d, n in folders:
-        print("project=%s files=%d" % (d, n))
+        print("project=%s files=%d" % (d if d.isprintable() else repr(d), n))   # a path cannot forge a line
     return 0
 
 
