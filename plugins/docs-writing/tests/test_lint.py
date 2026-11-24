@@ -1,4 +1,5 @@
 """DW1: docs-lint reports each doclint rule and exits like doc-lint."""
+import json
 import os
 import subprocess
 import tempfile
@@ -51,6 +52,23 @@ class DocsLint(unittest.TestCase):
     def test_help(self):
         p = subprocess.run(["sh", BIN, "--help"], capture_output=True, text=True)
         self.assertEqual(p.returncode, 0)
+
+    def test_passive_hidden_without_verbose(self):
+        code, out = self.run_lint("# T\n\nThe file was deleted.\n")
+        self.assertNotIn("D003", out)
+        self.assertEqual(code, 0)
+        self.assertIn("0 errors, 0 warnings", out)
+
+    def test_json_output(self):
+        code, out = self.run_lint("# T\n\nSee [x](missing.md).\n", "--json")
+        data = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertEqual(data["errors"], 1)
+        self.assertEqual([i["code"] for i in data["issues"]], ["D004"])
+
+    def test_no_files_is_usage_error(self):
+        p = subprocess.run(["sh", BIN], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
 
     def test_unreadable_file_exits_1(self):
         p = subprocess.run(["sh", BIN, os.path.join(self._tmp.name, "nope.md")], capture_output=True, text=True)
