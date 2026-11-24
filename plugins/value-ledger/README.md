@@ -31,7 +31,7 @@ Cost comes from `data/prices.json`, USD per million tokens, dated from 2026-11-1
 - No savings or counterfactual figure is ever printed. Every figure comes from a transcript, the dated price table or your own estimate, and nothing else is counted.
 
 ## Commands
-- `vl-ingest --data DIR [--project DIR] [files...]` reads transcripts into the ledger. `--project` takes a projects folder (for example `~/.claude/projects`) and reads every session and subagent transcript under it. A second run on an unchanged file adds nothing. Bad lines are skipped and counted.
+- `vl-ingest --data DIR [--project DIR] [files...]` reads transcripts into the ledger. `--project` takes a projects folder (for example `~/.claude/projects`) and reads every session and subagent transcript under it. A second run on an unchanged file adds nothing. Bad lines are skipped and counted. One `project=DIR files=N` line per `--project` follows the summary line. `unknown=` counts valid JSON lines that are not an object. It also counts objects whose type is missing or not a known one. Lines that are not JSON count as `bad_json`.
 - `vl-report --data DIR [--session ID] [--days N] [--prices FILE]` has three modes:
   - plain: input, output, cache-read and cache-creation tokens per model;
   - `--days N` or `--prices FILE`, the full report: tokens, share and cost by model (main session and subagents), by subagent type and for the top 10 sessions. Rows with no usable timestamp are counted as `undated`;

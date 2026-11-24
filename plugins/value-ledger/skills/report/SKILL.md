@@ -16,6 +16,7 @@ Rules:
 - Print the tables exactly as `vl-report` gives them. Do not reword, round or add to them.
 - Never state or estimate a savings, a counterfactual or a price of your own. A cost the tables show as `unknown` stays `unknown`.
 - Read nothing from the transcripts yourself: `vl-ingest` does that and stores only numbers and ids.
+- If a step that writes the data folder (`vl-ingest`) exits 2 with `Operation not permitted`, show that one error line, then the same command as `sh ${CLAUDE_PLUGIN_ROOT}/bin/vl-ingest ...` with the data folder and plugin path filled in as full paths, with the `! ` prefix so the user runs it in their own terminal, and stop.
 
 ## Steps
 1. Run `vl-ingest --data "${CLAUDE_PLUGIN_DATA}" --project "$HOME/.claude/projects"`. `--project` takes a projects folder and reads every session and subagent transcript under it; it can be given again for another folder.
