@@ -156,6 +156,30 @@ class SyncPyrunTests(unittest.TestCase):
         self.assertFalse(os.path.islink(self.copy("a")))
         self.assertEqual(self.run_sync("--check").returncode, 0)
 
+    def test_a_symlinked_plugin_or_bin_folder_is_never_written_through(self):
+        outside = os.path.join(self.root, "outside")
+        for label in ("bin", "plugin"):
+            with self.subTest(link=label):
+                target = os.path.join(outside, label)
+                os.makedirs(os.path.join(target, "bin") if label == "plugin" else target)
+                if label == "bin":
+                    os.makedirs(os.path.join(self.root, "plugins", "evil"))
+                    os.symlink(target, os.path.join(self.root, "plugins", "evil", "bin"))
+                else:
+                    os.symlink(target, os.path.join(self.root, "plugins", "evil"))
+                r = self.run_sync("--check")
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("unsafe: plugins/evil/bin", r.stdout)
+                r = self.run_sync()
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("unsafe: plugins/evil/bin", r.stderr)
+                written = [os.path.join(d, f) for d, _, fs in os.walk(outside) for f in fs]
+                self.assertEqual(written, [])
+                self.assertTrue(os.path.exists(self.copy("a")))  # the safe plugins are still synced
+                p = os.path.join(self.root, "plugins", "evil")
+                os.remove(p) if label == "plugin" else shutil.rmtree(p)
+                shutil.rmtree(outside)
+
     def test_plugin_option_limits_the_pyrun_copy(self):
         self.assertEqual(self.run_sync("--plugin", "a").returncode, 0)
         self.assertTrue(os.path.exists(self.copy("a")))

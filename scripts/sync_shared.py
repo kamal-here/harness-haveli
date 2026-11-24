@@ -17,7 +17,8 @@ Contract:
   --check changes nothing; exits 1 listing drifted, missing or extra files.
   shared/pyrun is the one source of every plugin's launcher: sync copies it to plugins/<p>/bin/pyrun (mode 0755) for
   every plugin that has a bin/ folder, and --check lists a missing, drifted, non-executable or symlinked copy.
-  With such a plugin and no shared/pyrun the script exits 2.
+  With such a plugin and no shared/pyrun the script exits 2. A plugin folder or bin/ reached through a symlink is
+  never written (it would put pyrun outside plugins/<p>/bin/): it is listed as `unsafe` and both modes exit 1.
   Usage: python3 -I scripts/sync_shared.py [--check] [--root DIR] [--plugin NAME]
 
 adapted-from: none (original implementation)
@@ -149,7 +150,7 @@ def main(argv=None):
     ap.add_argument("--plugin")
     a = ap.parse_args(argv)
     shared_dir = os.path.join(a.root, "shared")
-    problems, changed, found = [], [], [0]
+    problems, changed, found, unsafe = [], [], [0], []
     for name, vdir, mods in plugins(a.root, a.plugin, found):
         want = expected_files(shared_dir, mods)
         have = {}
@@ -189,8 +190,14 @@ def main(argv=None):
             return 2
         with open(shared_pyrun, "rb") as fh:
             pyrun_data = fh.read()
+        real_plugins = os.path.realpath(os.path.join(a.root, "plugins"))
         for name in with_bin:
-            path = os.path.join(a.root, "plugins", name, "bin", "pyrun")
+            bindir = os.path.join(a.root, "plugins", name, "bin")
+            path = os.path.join(bindir, "pyrun")
+            if os.path.realpath(bindir) != os.path.join(real_plugins, name, "bin"):
+                # plugins/<p> or its bin/ is a symlink: writing there would put pyrun outside plugins/<p>/bin/.
+                unsafe.append("unsafe: plugins/%s/bin is reached through a symlink; pyrun not written" % name)
+                continue
             why = pyrun_problem(pyrun_data, path)
             if why:
                 problems.append("%s: plugins/%s/bin/pyrun%s" % (why[0], name, why[1]))
@@ -201,6 +208,11 @@ def main(argv=None):
     if a.plugin and not found[0] and not with_bin:
         print("error: no plugin %r with lib/vendor.json or a bin/ folder under %s" % (a.plugin, os.path.join(a.root, "plugins")), file=sys.stderr)
         return 2
+    problems.extend(unsafe)
+    if unsafe and not a.check:
+        for p in unsafe:
+            print("error: %s" % p, file=sys.stderr)
+        return 1
     if a.check:
         for p in problems:
             print(p)
