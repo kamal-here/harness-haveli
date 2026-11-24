@@ -1,6 +1,6 @@
 {
   "name": "coding",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Coding discipline for Claude Code: run a project's checks (tests first) from one config.",
   "author": {
     "name": "value-harness"
