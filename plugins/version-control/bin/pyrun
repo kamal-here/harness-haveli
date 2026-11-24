@@ -18,9 +18,10 @@
 # marketplace's plugins/<p>/bin, ...) would run on every hook event and switch every guard off. So the system dirs are
 # tried first, then the PATH, and these entries are skipped: empty and relative ones, and any entry, or any binary
 # (through symlinks), inside a project root ($CLAUDE_PROJECT_DIR; the nearest ancestor of $PWD that has .git or WORKDIR/),
-# $PWD or the plugin root. A candidate is used only when it answers the version probe (Python >= 3.9), in every mode,
-# --strict included: a stub or too-old Python must never be exec'd, because its failure (exit 1) would not block a guard.
-# Cost: one extra interpreter start per hook (about 10 ms).
+# $PWD or the plugin root.
+# A candidate is used only when it answers the version probe (Python >= 3.9, by printing a value the probe computes), in
+# every mode, --strict included: a stub (exit 0 or 1, no output) or a too-old Python must never be exec'd, because its
+# exit would not block a guard. Cost: one extra interpreter start per hook (about 18 ms).
 # Bytecode (audit C1): never read or written (-B, and a pycache prefix that cannot exist), so a planted `__pycache__` is
 # ignored. Cost: each import compiles its source (about 50 ms for a hook).
 # The result is exec'd by absolute path, with the PATH the hook was started with (this script never changes PATH).
@@ -120,7 +121,11 @@ find_bin() {
     done
     phys "${_f%/*}" || continue
     under "$_P" && continue
-    "$_c" ${3:+"$3"} -I -S -B -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1 || continue
+    # The probe must print a value it computes (42, never written in the code): a stub that exits 0 with no output, or
+    # that echoes its arguments, is not a Python. The value is written without a newline (Windows would add \r).
+    _o=$("$_c" ${3:+"$3"} -I -S -B -c 'import sys; v = sys.version_info >= (3, 9); v and sys.stdout.write("pyrun-%d" % (6 * 7)); sys.exit(0 if v else 1)' 2>/dev/null) || continue
+    [ "$_o" = "pyrun-42" ] || continue
+    _F=$_f
     _F=$_c
     return 0
   done

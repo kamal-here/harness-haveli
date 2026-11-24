@@ -67,7 +67,7 @@ class Base(unittest.TestCase):
         record = os.path.join(self.markers, "%s-%d" % (name, self.fakes))
         p = os.path.join(directory, name)
         with open(p, "w") as fh:
-            fh.write('#!/bin/sh\ncase "$*" in *"-c import sys"*) exit 0 ;; esac\necho "$@" > "%s"\nexit 0\n' % record)
+            fh.write('#!/bin/sh\ncase "$*" in *"-c import sys"*) printf pyrun-42; exit 0 ;; esac\necho "$@" > "%s"\nexit 0\n' % record)
         os.chmod(p, 0o755)
         return record
 
@@ -209,7 +209,7 @@ class LookupTests(Base):
         log = os.path.join(self.markers, "calls")
         p = os.path.join(self.empty, "python3")
         with open(p, "w") as fh:
-            fh.write('#!/bin/sh\necho "$*" >> "%s"\nexit 0\n' % log)
+            fh.write('#!/bin/sh\necho "$*" >> "%s"\ncase "$*" in *"-c import sys"*) printf pyrun-42 ;; esac\nexit 0\n' % log)
         os.chmod(p, 0o755)
         for flags in (["--strict"], []):
             with self.subTest(flags=flags):
@@ -301,7 +301,7 @@ class LookupTests(Base):
         path = "%s:/usr/bin:/bin" % os.path.join(self.t, "somewhere")
         env_dump = os.path.join(self.t, "env-dump")
         with open(os.path.join(self.empty, "python3"), "w") as fh:
-            fh.write('#!/bin/sh\ncase "$*" in *"-c import sys"*) exit 0 ;; esac\necho "$PATH" > "%s"\n' % env_dump)
+            fh.write('#!/bin/sh\ncase "$*" in *"-c import sys"*) printf pyrun-42; exit 0 ;; esac\necho "$PATH" > "%s"\n' % env_dump)
         os.chmod(os.path.join(self.empty, "python3"), 0o755)
         self.run_pyrun("s.py", env=self.env(PATH=path))
         self.assertEqual(open(env_dump).read().strip(), path)
@@ -342,6 +342,35 @@ class BytecodeTests(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.split()[:3], ["1", "1", "True"])
         self.assertIn("pycache", r.stdout)
+
+
+class ReviewHardeningTests(Base):
+    """H5 review: the attacks a guard author would try on the shared pyrun."""
+
+    def stub(self, directory, name, body):
+        os.makedirs(directory, exist_ok=True)
+        p = os.path.join(directory, name)
+        with open(p, "w") as fh:
+            fh.write("#!/bin/sh\n" + body)
+        os.chmod(p, 0o755)
+        return p
+
+    def test_strict_never_execs_a_stub_that_exits_0_with_no_output_or_echoes_its_arguments(self):
+        ran = os.path.join(self.markers, "stub-ran")
+        bodies = {
+            "silent exit 0": 'case "$*" in *s.py*) touch "%s" ;; esac\nexit 0\n' % ran,
+            "echoes its arguments": 'echo "$@"\ncase "$*" in *s.py*) touch "%s" ;; esac\nexit 0\n' % ran,
+            "exit 1": 'case "$*" in *s.py*) touch "%s" ;; esac\nexit 1\n' % ran,
+        }
+        for label, body in bodies.items():
+            for name in ("python3", "python", "py"):
+                with self.subTest(stub=label, name=name):
+                    self.stub(self.empty, name, body)
+                    r = self.run_pyrun("--strict", "s.py")
+                    os.remove(os.path.join(self.empty, name))
+                    self.assertEqual((r.returncode, r.stdout), (2, ""), r.stderr)
+                    self.assertIn("Python 3.9+ not found", r.stderr)
+                    self.assertFalse(os.path.exists(ran))
 
 
 def sys_ok(path):
