@@ -1,0 +1,3 @@
+#!/bin/sh
+# docs-lint: lint markdown prose (long sentences, hedges, passive voice, broken links).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/docs_lint.py" "$@"

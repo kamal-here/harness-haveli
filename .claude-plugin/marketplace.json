@@ -34,6 +34,12 @@
       "source": "./plugins/value-ledger",
       "description": "Read Claude Code transcripts into a local ledger and report tokens per model.",
       "version": "0.1.1"
+    },
+    {
+      "name": "docs-writing",
+      "source": "./plugins/docs-writing",
+      "description": "Write plain docs: lint markdown prose for long sentences, hedges, passive voice and broken links.",
+      "version": "0.1.0"
     }
   ]
 }
