@@ -162,8 +162,13 @@ def branch_of(s, prefix, main="main"):
 # ---------------------------------------------------------------- the repository
 
 def find_repo(plan_dir):
-    """The folder above `plan_dir` that holds .git (a folder in a checkout, a file in a linked worktree), else None."""
+    """The folder above `plan_dir` that holds .git (a folder in a checkout, a file in a linked worktree), else None.
+    The search starts above any WORKDIR folder (as wf-afk does): WORKDIR is writable by the agent, and a `.git` planted
+    there would make git run in, and answer from, a repository of the agent's choice."""
     d = os.path.abspath(plan_dir)
+    parts = d.split(os.sep)
+    if "WORKDIR" in parts:
+        d = os.sep.join(parts[:len(parts) - parts[::-1].index("WORKDIR") - 1]) or os.sep
     while True:
         if os.path.exists(os.path.join(d, ".git")):
             return d

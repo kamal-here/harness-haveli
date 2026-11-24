@@ -257,6 +257,29 @@ class FrontierBranchTests(unittest.TestCase):
         self.assertEqual([d["id"] for d in plain["dispatch"]], ["A", "C"])
         self.assertTrue(all(d["stacked_on"] is None and d["base"] == "main" for d in plain["dispatch"]))
 
+    def test_a_repository_planted_inside_workdir_is_not_the_one_asked(self):
+        # WORKDIR is writable by agents: a decoy repository there that holds the blocker's branch must not make the slice
+        # stack on a branch the real repository does not have.
+        rows = [("Z", sl("Z", status="merge-ready", paths=["z/**"])), ("A", sl("A", blocked=["Z"], paths=["a/**"]))]
+        tmp, repo, _ = repo_work([])
+        with tmp:
+            work = os.path.join(repo, "WORKDIR", "w")
+            plan = os.path.join(work, "WORK-PLAN")
+            os.makedirs(os.path.join(plan, "slices"))
+            put(plan, "plan.md", PLAN_MD)
+            for n, (sid, text) in enumerate(rows, 1):
+                put(os.path.join(plan, "slices"), "%02d-%s.md" % (n, sid.lower()), text)
+            subprocess.run(["git", "init", "-q", work], check=True, capture_output=True)
+            git(work, "config", "commit.gpgsign", "false")
+            git(work, "commit", "-q", "--allow-empty", "-m", "decoy")
+            git(work, "branch", BLOCKER)
+            self.assertEqual(frontier.find_repo(plan), repo)
+            f = frontier_json(plan)
+            self.assertEqual(f["dispatch"], [])
+            self.assertIn("%s does not exist" % BLOCKER, waiting(f)["A"])
+            git(repo, "branch", BLOCKER, "main")
+            self.assertEqual(frontier_json(plan)["dispatch"][0]["base"], BLOCKER)
+
     def test_without_a_repository_the_branch_cannot_be_looked_up_and_the_slice_is_offered_as_before(self):
         tmp, plan = make_work([("Z", sl("Z", status="merge-ready", paths=["z/**"])), ("A", sl("A", blocked=["Z"], paths=["a/**"]))],
                               plan_md=PLAN_MD)
