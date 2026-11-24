@@ -55,8 +55,8 @@ ACTIVE = ("in-progress", "review")
 CAP = 2
 DEFAULT_PREFIX = "wf"
 DEFAULT_WORKTREES = ".claude/worktrees"
-_BRANCH_PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-_REL_PATH = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
+_BRANCH_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")         # fullmatch: `$` would let a trailing newline in
+_REL_PATH = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
 _TYPE_OF_KIND = {"bug": "fix", "infra": "chore", "refactor": "refactor", "polish": "feat", "tracer": "feat"}
 
 
@@ -93,9 +93,12 @@ def load_ladder(path=None):
 # ---------------------------------------------------------------- names
 
 def valid_branch(name):
-    """True for a plain branch name: parts of letters, digits, '.', '_', '-' joined by '/', nothing git treats as special."""
+    """True for a plain branch name: parts of letters, digits, '.', '_', '-' joined by '/', nothing git treats as special.
+    The name goes into commands an agent runs (the stacked brief's merge): whitespace and control characters never pass."""
+    if not isinstance(name, str) or not name or any(c.isspace() or not c.isprintable() for c in name):
+        return False
     parts = name.split("/")
-    return (all(_BRANCH_PART.match(p) and not p.endswith(".lock") and ".." not in p and not p.endswith(".")
+    return (all(_BRANCH_PART.fullmatch(p) and not p.endswith(".lock") and ".." not in p and not p.endswith(".")
                 for p in parts) and len(name) <= 200)
 
 
@@ -381,7 +384,7 @@ def _branch(v):
 
 
 def _relpath(v):
-    if not _REL_PATH.match(v) or ".." in v.split("/"):
+    if not _REL_PATH.fullmatch(v) or ".." in v.split("/"):
         raise argparse.ArgumentTypeError("%r must be a relative path of plain names" % v)
     return v
 

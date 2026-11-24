@@ -109,12 +109,35 @@ class StackedBriefTests(unittest.TestCase):
     def test_a_run_record_with_a_hostile_branch_name_gives_no_brief(self):
         # the record sits in WORKDIR, which agents can write; its names go into commands the builder runs
         for key, bad in (("base", "x` ; touch pwned ; `y"), ("base", "--upload-pack=x"), ("base", "a b"),
-                         ("base", "a\nb"), ("branch", "x`y"), ("base", None)):
+                         ("base", "a\nb"), ("branch", "x`y"), ("base", None), ("base", "feat/me/tool/z\n"),
+                         ("base", "x\n/tmp/y"), ("branch", "feat/me/tool/a\n"), ("base", "a\tb"), ("base", "a\rb"),
+                         ("base", "a\x00b"), ("base", "-x")):
             rec = dict(_REC, stacked_on="Z", base="feat/me/tool/z")
             rec[key] = bad
             for role, iso in (("build", True), ("build", False), ("review", False)):
                 with self.assertRaises(run.RunError, msg=(key, bad, role, iso)):
                     run.build_brief("/p/WORK-PLAN", _SLICE, rec, frontier.load_ladder(), role, 1, None, iso)
+
+    def test_valid_branch_refuses_whitespace_control_characters_and_a_leading_dash(self):
+        # `$` with .match also matched before a trailing newline, so `x\n` and `x\n/tmp/y` used to pass
+        for bad in ("x\n", "x\n/tmp/y", "feat/me/tool/z\n", "a b", "a\tb", "a\rb", "x\r", "a\x00b", "a\x0bb", "-x",
+                    "x/-y", "", " x", "x "):
+            self.assertFalse(frontier.valid_branch(bad), repr(bad))
+            self.assertFalse(frontier.valid_prefix(bad), repr(bad))
+        for good in ("main", "feat/me/tool/z", "fix/wf/stacked-slices", "release/1.0"):
+            self.assertTrue(frontier.valid_branch(good), good)
+        for bad in (".claude/worktrees\n", "a b", "x\n/y"):
+            self.assertFalse(frontier._REL_PATH.fullmatch(bad), repr(bad))
+
+    def test_a_plan_option_with_a_trailing_newline_is_refused(self):
+        tmp, plan = make_work([("A", sl("A", paths=["a/**"]))], plan_md=PLAN_MD)
+        with tmp:
+            for opt in (["--main", "main\n"], ["--branch-prefix", "me/tool\n"], ["--worktrees", ".claude/worktrees\n"]):
+                rc, out, err = wf_frontier(plan, *opt)
+                self.assertNotEqual(rc, 0, opt)
+                rc, out, err = wf_run("start", plan, "A", *opt)
+                self.assertNotEqual(rc, 0, opt)
+                self.assertEqual(status_of(plan, "A"), "ready", opt)
 
     def test_the_done_when_log_item_names_the_blocker_branch_and_the_commits_that_came_with_main(self):
         tmp, plan, _ = started_stacked()
