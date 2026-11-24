@@ -17,7 +17,7 @@ Rules:
 - Never print a savings, a counterfactual or a price figure of your own. Show only the confirmation line `vl-outcome` printed.
 - Keep a note short and plain. Never put a key, a token, a password or private text in it. If `vl-outcome` refuses a note as a secret, ask for a different note and do not repeat the refused text. Never repeat the note or the estimate in any message; only the confirmation line goes back.
 - Quote every value you pass to `vl-outcome` in single quotes. A note, unit or session id that holds a single quote, backtick, `$`, backslash or newline is not passed: ask for plain text instead.
-- If a `vl-*` step that writes the data folder exits 2 with `Operation not permitted`, show that one error line, then the same command with the data folder and this plugin's `bin/` path filled in, with the `! ` prefix so the user runs it in their own terminal, and stop. Keep the single-quoted values in the log command.
+- If a step that writes the data folder (`vl-outcome add`) exits 2 with `Operation not permitted`, show that one error line, then the same command as `sh ${CLAUDE_PLUGIN_ROOT}/bin/vl-outcome ...` with the data folder and plugin path filled in as full paths, with the `! ` prefix so the user runs it in their own terminal, and stop. Keep the single-quoted values in the log command; it is the one case where the note and estimate go back in a message.
 
 ## Steps
 1. Session id: use `${CLAUDE_SESSION_ID}`. If it reads as empty, still shows the literal text `${CLAUDE_SESSION_ID}` or is not a real id, ask the user to paste the session id they want to tag.

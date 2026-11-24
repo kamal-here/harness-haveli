@@ -18,7 +18,7 @@ Rules:
 - Tell the user the file path. Never open the file, upload it, host it or send it anywhere.
 - Put the file path in double quotes in the command, so a space or a shell character in it is not run.
 - Read nothing from the transcripts yourself: `vl-ingest` does that and stores only numbers and ids.
-- If a `vl-*` step that writes the data folder exits 2 with `Operation not permitted`, show that one error line, then the same command with the data folder and this plugin's `bin/` path filled in, with the `! ` prefix so the user runs it in their own terminal, and stop.
+- If a step that writes the data folder (`vl-ingest` or `vl-html`) exits 2 with `Operation not permitted`, show that one error line, then the same command as `sh ${CLAUDE_PLUGIN_ROOT}/bin/<tool> ...` with the data folder and plugin path filled in as full paths, with the `! ` prefix so the user runs it in their own terminal, and stop.
 
 ## Steps
 1. Run `vl-ingest --data "${CLAUDE_PLUGIN_DATA}" --project "$HOME/.claude/projects"`.
