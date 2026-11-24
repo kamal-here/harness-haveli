@@ -9,31 +9,31 @@
       "name": "utility",
       "source": "./plugins/utility",
       "description": "Author skills, agents, hooks and rules with skill-manager; route subagents by model and effort; keep sessions grounded with a sourced STATE; restart with /fresh and /refresh.",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "name": "version-control",
       "source": "./plugins/version-control",
       "description": "Guard git and gh for Claude Code: no pushes to main, no history rewrites or work loss, no .git edits, a commit-time secret gate, and clear asks for risky config and remote changes.",
-      "version": "0.1.1"
+      "version": "0.1.2"
     },
     {
       "name": "workflow",
       "source": "./plugins/workflow",
       "description": "Plan and ship work in vertical slices: grill an idea, write a slice plan with a dependency graph, run slices through a gate and a fresh reviewer, then QA and retro.",
-      "version": "0.1.1"
+      "version": "0.1.2"
     },
     {
       "name": "coding",
       "source": "./plugins/coding",
       "description": "Coding discipline for Claude Code: run a project's checks (tests first) from one config.",
-      "version": "0.1.0"
+      "version": "0.1.1"
     },
     {
       "name": "value-ledger",
       "source": "./plugins/value-ledger",
       "description": "Read Claude Code transcripts into a local ledger and report tokens per model.",
-      "version": "0.1.0"
+      "version": "0.1.1"
     }
   ]
 }

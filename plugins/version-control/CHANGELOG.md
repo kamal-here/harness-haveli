@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 - 2026-11-24
+
+### Fixed
+- bin/pyrun is now one script shared by all plugins (shared/pyrun, copied by scripts/sync_shared.py), so the copies can no longer drift. With no usable Python 3.9+ a hook now exits 0 and prints nothing when stdin is not a terminal; the install hint is printed once when stdin is a terminal, and --strict (exit 2) and PYRUN_STRICT=1 (exit 127) still print the reason on stderr. Every candidate must answer a version probe by printing a value it computes, in every mode, so a stub (no output, exit 0 or 1) or a Python older than 3.9 is never run. A Python reached through a symlink chain with any hop inside the project or the plugin is skipped, and the resolved file is the one run. When the working directory or CLAUDE_PROJECT_DIR is / only the system dirs (/usr/bin, /bin) are tried. The system dirs (/usr/bin, /bin) are now tried before the PATH, and python3 is now version-probed like the others: before, the first python3 on the PATH was run unchecked. New for this plugin: the bytecode protection (-B and an absolute pycache prefix that cannot exist) now applies to its guards, so a __pycache__ planted in the project is no longer read by them. The guard timing budget is now 60 ms (median), for the version probe.
+
 ## 0.1.1 - 2026-11-23
 
 ### Fixed
