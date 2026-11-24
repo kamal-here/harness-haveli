@@ -9,7 +9,7 @@ Contract:
       D003 passive (info), D004 broken relative link, D005 SKILL.md over 500 lines.
       Exit 0 ok, 1 on any error or unreadable file, 2 usage error.
 
-adapted-from: plugins/utility/lib/lint_cli.py
+adapted-from: none (original implementation)
 """
 from __future__ import annotations
 
