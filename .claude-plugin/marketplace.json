@@ -33,7 +33,7 @@
       "name": "value-ledger",
       "source": "./plugins/value-ledger",
       "description": "Read Claude Code transcripts into a local ledger and report tokens per model.",
-      "version": "0.1.0"
+      "version": "0.1.1"
     }
   ]
 }
