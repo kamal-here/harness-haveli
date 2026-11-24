@@ -9,7 +9,7 @@
       "name": "utility",
       "source": "./plugins/utility",
       "description": "Author skills, agents, hooks and rules with skill-manager; route subagents by model and effort; keep sessions grounded with a sourced STATE; restart with /fresh and /refresh.",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "name": "version-control",
