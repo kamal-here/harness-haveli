@@ -17,15 +17,16 @@
 # project. A `python3` planted in a PATH entry inside the project (.venv/bin, node_modules/.bin, the in-place
 # marketplace's plugins/<p>/bin, ...) would run on every hook event and switch every guard off. So the system dirs are
 # tried first, then the PATH, and these entries are skipped: empty and relative ones, and any entry, or any binary
-# (through symlinks), inside a project root ($CLAUDE_PROJECT_DIR; the nearest ancestor of $PWD that has .git or WORKDIR/),
-# $PWD or the plugin root.
+# reached through a symlink chain of which any hop is inside a project root ($CLAUDE_PROJECT_DIR; the nearest ancestor of
+# $PWD that has .git or WORKDIR/), $PWD or the plugin root.
 # A candidate is used only when it answers the version probe (Python >= 3.9, by printing a value the probe computes), in
 # every mode, --strict included: a stub (exit 0 or 1, no output) or a too-old Python must never be exec'd, because its
 # exit would not block a guard. Cost: one extra interpreter start per hook (about 18 ms).
 # Bytecode (audit C1): never read or written (-B, and an absolute pycache prefix that cannot exist; a relative one would be
 # looked up under the working directory, which is the project), so a planted `__pycache__` or .pyc is ignored. Cost: each
 # import compiles its source (about 50 ms for a hook).
-# The result is exec'd by absolute path, with the PATH the hook was started with (this script never changes PATH).
+# The result is exec'd by its resolved physical path (the end of the symlink chain that was checked, so a hop cannot be
+# swapped between the check and the exec), with the PATH the hook was started with (this script never changes PATH).
 # No fixed fallback list: with no trusted Python the caller decides (--strict blocks, --ask asks).
 # No process is started for the lookup (only builtins), except the version probe of a trusted candidate and
 # /usr/bin/readlink (never a PATH lookup) for a symlinked binary; with no readlink a symlinked binary is skipped.
@@ -98,8 +99,10 @@ plugin_root=""
 if phys "$bin"; then plugin_root=${_P%/*}; add_root "$plugin_root"; fi
 add_root "${bin%/*}"
 
-# find_bin LIST NAME [FLAG]: _F = the first NAME in a trusted entry of the colon list LIST (absolute path) that answers
-# the version probe (run with FLAG first, e.g. `py -3`); fails when there is none.
+# find_bin LIST NAME [FLAG]: _F = the resolved physical path of the first NAME in a trusted entry of the colon list LIST
+# (absolute path) that answers the version probe (run with FLAG first, e.g. `py -3`); fails when there is none.
+# Every hop of a symlink chain is checked, the entry itself included: a hop inside a root is a link a sandboxed command
+# can point anywhere, even when the chain ends outside every root.
 find_bin() {
   _rest=$1:
   while [ -n "$_rest" ]; do
@@ -107,27 +110,28 @@ find_bin() {
     _rest=${_rest#*:}
     case "$_e" in /*) ;; *) continue ;; esac            # empty and relative entries
     under "$_e" && continue
-    _c=$_e/$2
-    [ -f "$_c" ] && [ -x "$_c" ] || continue
-    phys "$_e" || continue
-    under "$_P" && continue                                # an entry that is a symlink into the project
-    _f=$_c
+    _f=$_e/$2
+    [ -f "$_f" ] && [ -x "$_f" ] || continue
     _n=0
-    while [ -L "$_f" ]; do                                 # a binary that is a symlink into the project
+    while :; do
+      _d=${_f%/*}
+      [ -n "$_d" ] || _d=/
+      phys "$_d" || continue 2
+      under "$_P" && continue 2                            # this hop is in a place a sandboxed command can write
+      _f=$_P/${_f##*/}                                     # physical from here on
+      [ -L "$_f" ] || break
       _n=$((_n + 1))
       [ "$_n" -gt 8 ] && continue 2
       [ -n "$readlink_bin" ] || continue 2
       _t=$("$readlink_bin" "$_f" 2>/dev/null) || continue 2
       case "$_t" in /*) _f=$_t ;; *) _f=${_f%/*}/$_t ;; esac
     done
-    phys "${_f%/*}" || continue
-    under "$_P" && continue
+    [ -f "$_f" ] && [ -x "$_f" ] || continue
     # The probe must print a value it computes (42, never written in the code): a stub that exits 0 with no output, or
     # that echoes its arguments, is not a Python. The value is written without a newline (Windows would add \r).
-    _o=$("$_c" ${3:+"$3"} -I -S -B -c 'import sys; v = sys.version_info >= (3, 9); v and sys.stdout.write("pyrun-%d" % (6 * 7)); sys.exit(0 if v else 1)' 2>/dev/null) || continue
+    _o=$("$_f" ${3:+"$3"} -I -S -B -c 'import sys; v = sys.version_info >= (3, 9); v and sys.stdout.write("pyrun-%d" % (6 * 7)); sys.exit(0 if v else 1)' 2>/dev/null) || continue
     [ "$_o" = "pyrun-42" ] || continue
     _F=$_f
-    _F=$_c
     return 0
   done
   return 1

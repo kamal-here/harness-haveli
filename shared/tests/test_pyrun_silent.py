@@ -395,6 +395,43 @@ class ReviewHardeningTests(Base):
         for value in re.findall(r"^\s*(?:\[.*&& )?nopyc\w*=(\S+)", open(SHARED_PYRUN).read(), re.M):
             self.assertTrue(value.strip("'").startswith(("/", "\\\\", "$nopyc")), value)
 
+    def chain(self, hop_dir, relative=False):
+        """trusted/python3 -> <hop_dir>/python3 -> real/python3 (a fake that records the path it was run as)."""
+        real = os.path.join(self.t, "real")
+        record = os.path.join(self.markers, "real-ran")
+        self.stub(real, "python3", 'case "$*" in *"-c import sys"*) printf pyrun-42; exit 0 ;; esac\n'
+                                   'echo "$0" > "%s"\n' % record)
+        trusted = os.path.join(self.t, "trusted")
+        os.makedirs(hop_dir, exist_ok=True)
+        os.makedirs(trusted, exist_ok=True)
+        target = os.path.join(real, "python3")
+        hop = os.path.join(hop_dir, "python3")
+        os.symlink(os.path.relpath(target, hop_dir) if relative else target, hop)
+        os.symlink(os.path.relpath(hop, trusted) if relative else hop, os.path.join(trusted, "python3"))
+        return trusted, record
+
+    def test_a_symlink_chain_with_only_an_intermediate_hop_inside_the_project_is_skipped(self):
+        for relative in (False, True):
+            for where in (os.path.join(self.proj, "hop"), os.path.join(os.path.dirname(os.path.dirname(self.pyrun)), "hop")):
+                with self.subTest(relative=relative, hop=where):
+                    trusted, record = self.chain(where, relative)
+                    r = self.run_pyrun("--strict", "s.py", env=self.env(PATH=trusted))
+                    self.assertEqual(r.returncode, 2, r.stderr)
+                    self.assertFalse(os.path.exists(record))
+                    shutil.rmtree(trusted)
+                    shutil.rmtree(where)
+
+    def test_a_chain_outside_every_root_runs_the_resolved_physical_file(self):
+        for relative in (False, True):
+            with self.subTest(relative=relative):
+                trusted, record = self.chain(os.path.join(self.t, "elsewhere"), relative)
+                r = self.run_pyrun("--strict", "s.py", env=self.env(PATH=trusted))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(open(record).read().strip(), os.path.join(self.t, "real", "python3"))
+                os.remove(record)
+                shutil.rmtree(trusted)
+                shutil.rmtree(os.path.join(self.t, "elsewhere"))
+
 
 def sys_ok(path):
     if not path:
