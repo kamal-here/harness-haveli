@@ -1,0 +1,3 @@
+#!/bin/sh
+# docs-claude-md: audit a CLAUDE.md for token estimate, pointers and stale paths (read-only).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/claude_md.py" "$@"
