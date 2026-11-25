@@ -1,6 +1,6 @@
 # docs-writing
 
-Write plain docs. Status: building, version 0.1.0.
+Write plain docs. This plugin lints prose, writes release notes, audits a CLAUDE.md, and has skills that rewrite or explain text. Status: built, version 0.1.0.
 
 ## Install
 ```sh
@@ -9,11 +9,52 @@ claude plugin install docs-writing@value-harness
 ```
 After install, run `/reload-plugins` or start a new session.
 
-## docs-lint
+Every skill is user-invoked. It costs nothing until you run it.
+
+## Commands
+
+### docs-lint
 ```sh
 docs-lint [--json] [-v] FILE...
 ```
-It flags sentences over 30 words, hedge words, passive voice (with `-v`) and broken relative links. It works without the utility plugin. Exit codes:
+It prints one line per finding as `file:line: level code message`, then a count. It flags these:
+- D001: a sentence over 30 words.
+- D002: a hedge word.
+- D003: a possible passive voice (text output shows it only with `-v`; `--json` always lists it).
+- D004: a broken relative link.
+- D005: a SKILL.md over 500 lines.
+
+`--json` prints the findings as JSON. It works without the utility plugin. Exit codes:
 - 0: no errors.
 - 1: a broken link, an oversized SKILL.md, or a file that cannot be read.
 - 2: usage error.
+
+### docs-release-notes
+```sh
+docs-release-notes [--root ROOT] <plugin>
+```
+It reads the change fragments in `.changes/<plugin>/` and prints them grouped under Added, Changed, Fixed and Removed. It prints `no changes for <plugin>` when none exist. It shows each unreadable fragment as a `skipped: <file> (<reason>)` line. It writes nothing. `ROOT` defaults to the nearest folder with `.changes` or `.git`.
+
+### docs-claude-md
+```sh
+docs-claude-md [--root DIR] [FILE]
+```
+It audits a CLAUDE.md and writes nothing. It prints a `tokens:` estimate (words times 1.4, not a tokenizer count), then one line for each path (`path exists`, `missing` or `outside root`) and one line for each flagged line (`not a pointer: LINE N [R1]`). The rubric is in `references/claude-md-rubric.md`:
+- R1: a sentence over 25 words, or a line whose sentences with no pointer total over 25 words.
+- R2: a rule word (must, never, always, should, do not, don't) on a line with no pointer.
+- R3: a path that is missing or outside the root.
+- R4: a size over about 800 tokens.
+
+Exit 0 when it finds issues. Exit 2 on a usage error, such as a file that does not exist.
+
+## Skills
+
+- `/docs-writing:ste`: rewrites one procedure in about 80 percent Simplified Technical English, with a ten-rule list. STE here is flavoured, not certified. It writes no file.
+- `/docs-writing:release-notes <plugin>`: runs `docs-release-notes` and rewrites each bullet as one plain sentence for a user. It writes no file.
+- `/docs-writing:claude-md`: runs `docs-claude-md`, lists one edit per finding, and edits the file only after you answer yes.
+- `/docs-writing:explain <topic>`: explains a topic at the lowest rung of the output ladder: text, diagram or HTML page. Video is not built yet. For video it asks first, states the cost, makes nothing and offers the HTML page.
+- `/docs-writing:article <notes file> [shape]`: shapes your notes into one article (short post, how-to, explainer or changelog story). It adds no fact the notes lack and marks each gap as `[gap: ...]`. It writes no file.
+
+## Agent
+
+`docs-reviewer` reviews one document against the docs-writing rules and reports `path:line` findings. It is read-only: its tools are Read, Grep and Glob.
