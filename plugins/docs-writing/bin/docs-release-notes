@@ -1,0 +1,3 @@
+#!/bin/sh
+# docs-release-notes: print a plugin's .changes fragments grouped by type (read-only).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/release_notes.py" "$@"
