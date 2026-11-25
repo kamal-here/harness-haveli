@@ -20,7 +20,7 @@ docs-lint [--json] [-v] FILE...
 It prints one line per finding as `file:line: level code message`, then a count. It flags these:
 - D001: a sentence over 30 words.
 - D002: a hedge word.
-- D003: a possible passive voice (shown only with `-v`).
+- D003: a possible passive voice (text output shows it only with `-v`; `--json` always lists it).
 - D004: a broken relative link.
 - D005: a SKILL.md over 500 lines.
 
@@ -39,9 +39,9 @@ It reads the change fragments in `.changes/<plugin>/` and prints them grouped un
 ```sh
 docs-claude-md [--root DIR] [FILE]
 ```
-It audits a CLAUDE.md and writes nothing. It prints a `tokens:` estimate (words times 1.4, not a tokenizer count), then one line per finding. The rubric is in `references/claude-md-rubric.md`:
-- R1: a line over 25 words of prose.
-- R2: a rule word (must, never, always, should) with no pointer.
+It audits a CLAUDE.md and writes nothing. It prints a `tokens:` estimate (words times 1.4, not a tokenizer count), then one line for each path (`path exists`, `missing` or `outside root`) and one line for each flagged line (`not a pointer: LINE N [R1]`). The rubric is in `references/claude-md-rubric.md`:
+- R1: a sentence over 25 words, or a line whose sentences with no pointer total over 25 words.
+- R2: a rule word (must, never, always, should, do not, don't) on a line with no pointer.
 - R3: a path that is missing or outside the root.
 - R4: a size over about 800 tokens.
 
