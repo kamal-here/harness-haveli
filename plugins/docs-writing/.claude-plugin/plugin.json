@@ -1,0 +1,13 @@
+{
+  "name": "docs-writing",
+  "version": "0.1.0",
+  "description": "Write plain docs: lint markdown prose for long sentences, hedges, passive voice and broken links.",
+  "author": {
+    "name": "value-harness"
+  },
+  "license": "MIT",
+  "keywords": [
+    "docs",
+    "lint"
+  ]
+}
