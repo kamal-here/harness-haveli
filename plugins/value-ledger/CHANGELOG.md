@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 - 2026-11-25
+
+### Fixed
+- The four skills now show the exact `! ` terminal command when a write fails with `Operation not permitted`, `vl-ingest` names each projects folder and its file count, and `--help` and the README say what `unknown=` counts. Fixes the live report, where a sandboxed session printed "no rows".
+
 ## 0.1.1 - 2026-11-24
 
 ### Fixed
