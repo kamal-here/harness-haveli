@@ -11,7 +11,7 @@ A personal Claude Code plugin marketplace. Each plugin is judged by what it save
 | `coding` | built | `code-check` and `code-redfirst`, a format-on-edit hook for Python and TS/JS, and skills tdd, diagnose, implement, standards-review. |
 | `value-ledger` | built | Per-session and per-subagent tokens, model mix and cost from transcripts, outcomes you log, payoff report, HTML page, hooks keep it current. |
 | `design` | planned | UI build with taste, three-variant prototypes, diagrams, design critic. |
-| `docs-writing` | building | Output ladder (text → diagram → HTML → video), STE-style rewrite, doc lint. |
+| `docs-writing` | built | Output ladder (text → diagram → HTML → video), STE-style rewrite, doc lint. |
 | `research` | planned | Tiered research agents with verified citations. |
 | `self-learning` | planned | Agents with their own persona, goal and draft-first learning loop. |
 

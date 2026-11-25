@@ -60,3 +60,11 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/value-ledger:payoff`: User-invoked: show cost per outcome kind and untagged spend
 - `/value-ledger:report`: User-invoked: show tokens, share and cost by model and subagent type
 - `value-ledger:value-analyst`: explaining a value-ledger payoff or report table in plain words
+
+## docs-writing
+- `/docs-writing:article`: User-invoked: shape your notes into one article
+- `/docs-writing:claude-md`: User-invoked: audit a CLAUDE.md for token count
+- `/docs-writing:explain`: User-invoked: explain a topic at the lowest output rung that works (text...
+- `/docs-writing:release-notes`: Turn a plugin's .changes fragments into plain release notes
+- `/docs-writing:ste`: User-invoked: rewrite a procedure in about 80 percent Simplified Technical English
+- `docs-writing:docs-reviewer`: reviewing one document against the docs-writing rules
