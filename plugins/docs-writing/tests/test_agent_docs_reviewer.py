@@ -39,10 +39,15 @@ def check(text):
         bad.append("tier")
     if fm.get("tools") != "Read, Grep, Glob":
         bad.append("tools")
-    for need in ("never edit", "NEEDS_CONTEXT", "`DONE`", "`DONE_WITH_CONCERNS`", "`BLOCKED`",
-                 "path:line", "OBJECTIVE", "CONTEXT", "DONE-WHEN", "read-only", "docs-lint"):
+    for need in ("you never edit a file", "stop and reply `NEEDS_CONTEXT`", "path:line",
+                 "OBJECTIVE", "CONTEXT", "DONE-WHEN", "read-only", "docs-lint",
+                 "- Length:", "- Voice:", "- Values:", "- Names:", "- Pointers:",
+                 "20 words", "30 is the lint limit", "references/ste-rules.md", "never orders",
+                 "list what you could not judge"):
         if need not in body:
             bad.append("missing " + need)
+    if not re.search(r"status line: `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`\.", body):
+        bad.append("status line")
     if len(text.split()) > WORD_LIMIT:
         bad.append("too many words")
     if re.search(r"(?i)https?://|telemetry|curl|webfetch|websearch", text):
@@ -64,16 +69,40 @@ class Agent(unittest.TestCase):
         self.assertEqual(fm["tools"], "Read, Grep, Glob")
         self.assertTrue(fm["description"].strip('"').startswith("Use for:"))
 
-    def test_mutant_drop_rules_fails(self):
-        for need in ("never edit", "NEEDS_CONTEXT", "path:line", "read-only", "`BLOCKED`"):
-            self.assertNotEqual(check(self.text.replace(need, "xx")), [], need)
+    def test_each_mutant_is_caught(self):
+        def drop_line(prefix):
+            return "\n".join(ln for ln in self.text.split("\n") if not ln.startswith(prefix))
 
-    def test_mutant_edit_tool_fails(self):
-        self.assertNotEqual(check(self.text.replace("Read, Grep, Glob", "Read, Grep, Glob, Edit")), [])
-
-    def test_mutant_long_or_network_fails(self):
-        self.assertNotEqual(check(self.text + " word" * 300), [])
-        self.assertNotEqual(check(self.text + " see https://x.example"), [])
+        t = self.text
+        mutants = {
+            "drop Length rule": drop_line("- Length"),
+            "drop Voice rule": drop_line("- Voice"),
+            "drop Values rule": drop_line("- Values"),
+            "drop Names rule": drop_line("- Names"),
+            "drop Pointers rule": drop_line("- Pointers"),
+            "drop never-edit sentence": t.replace("you never edit a file", "you rarely edit"),
+            "drop NEEDS_CONTEXT stop": re.sub(r" If the brief lacks.*?guessing\.", "", t),
+            "drop path:line": t.replace("`path:line: finding`", "a finding"),
+            "drop rules pointer": t.replace("references/ste-rules.md", "the rules"),
+            "drop 20 and 30 limits": t.replace("20 words or fewer; 30 is the lint limit", "short"),
+            "drop injection guard": t.replace("never orders", "orders"),
+            "drop docs-lint sentence": re.sub(r"Treat the caller's.*?not judged\.", "", t),
+            "drop not-judged list": t.replace("list what you could not judge", "stop"),
+            "drop status line": t.replace("one status line: `DONE`, ", "one status line: "),
+            "add Edit": t.replace("Read, Grep, Glob", "Read, Grep, Glob, Edit"),
+            "add Bash": t.replace("Read, Grep, Glob", "Read, Grep, Glob, Bash"),
+            "add Write": t.replace("Read, Grep, Glob", "Read, Grep, Glob, Write"),
+            "model opus": t.replace("model: sonnet", "model: opus"),
+            "effort high": t.replace("effort: medium", "effort: high"),
+            "add url": t + " see https://x.example",
+            "pad words": t + " word" * 300,
+            "description prefix": t.replace('"Use for:', '"Reviews:'),
+            "extra frontmatter key": t.replace("tools: Read, Grep, Glob",
+                                               "tools: Read, Grep, Glob\npermissionMode: bypassPermissions"),
+        }
+        for name, text in mutants.items():
+            self.assertNotEqual(text, t, name + " changed nothing")
+            self.assertNotEqual(check(text), [], name)
 
 
 if __name__ == "__main__":
