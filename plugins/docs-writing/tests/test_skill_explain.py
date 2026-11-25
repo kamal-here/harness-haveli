@@ -35,20 +35,57 @@ def steps(text):
     return re.split(r"(?m)^(?=\d+\. )", body)[1:]
 
 
+def body_of(text):
+    return text.split("---\n", 2)[2]
+
+
 def check_tools(text):
     tools = re.findall(r"\w+(?:\([^)]*\))?", frontmatter(text)["allowed-tools"])
     assert tools == ["Read"], tools
 
 
 def check_rungs(text):
-    pos = [text.lower().find(r) for r in RUNGS]
+    body = body_of(text).lower()
+    pos = [body.find(r) for r in RUNGS]
     assert all(p >= 0 for p in pos), pos
     assert pos == sorted(pos), pos
 
 
 def check_ask_first(text):
+    words = ("ask first", "state the cost", "make nothing", "not available yet")
+    ok = [b for b in steps(text) if "video" in b.lower() and all(w in b.lower() for w in words)]
+    assert ok, "no single video step holds the ask-first rule"
+
+
+def check_video_before_make(text):
+    blocks = [b.lower() for b in steps(text)]
+    ask = [i for i, b in enumerate(blocks) if "ask first" in b]
+    make = [i for i, b in enumerate(blocks) if b.lstrip("0123456789. ").startswith("make it")]
+    assert ask and make and ask[0] < make[0], (ask, make)
+
+
+def check_ste_note(text):
+    assert "flavoured, not certified" in text
+    assert "${CLAUDE_PLUGIN_ROOT}/references/ste-rules.md" in text
+
+
+def check_done_when(text):
+    blocks = steps(text)
+    assert len(blocks) >= 4, len(blocks)
+    for block in blocks:
+        assert block.count("Done when:") == 1, block
+
+
+def check_no_net(text):
     low = text.lower()
-    assert "ask first" in low and "cost" in low, "ask-first rule"
+    for word in ("http://", "https://", "curl", "wget", "telemetry", "analytics"):
+        assert word not in low, word
+
+
+def check_no_save_promise(text):
+    # allowed-tools is Read only: the skill cannot save, so it must not offer to.
+    assert not re.search(r"(?i)ask for a path|write (a|the) file|save (it|the page) (to|at)", text)
+    assert "the user saves it" in text
 
 
 class ExplainSkill(unittest.TestCase):
@@ -67,19 +104,16 @@ class ExplainSkill(unittest.TestCase):
         check_tools(read(SKILL))
 
     def test_every_step_has_its_own_done_when(self):
-        blocks = steps(read(SKILL))
-        self.assertGreaterEqual(len(blocks), 3)
-        for block in blocks:
-            self.assertEqual(block.count("Done when:"), 1, block)
+        check_done_when(read(SKILL))
 
     def test_four_rungs_in_order(self):
         check_rungs(read(SKILL))
 
     def test_video_asks_first_with_cost(self):
-        text = read(SKILL)
-        check_ask_first(text)
-        self.assertIn("not available yet", text)
-        self.assertIn("Make nothing", text)
+        check_ask_first(read(SKILL))
+
+    def test_video_rule_comes_before_making(self):
+        check_video_before_make(read(SKILL))
 
     def test_one_line_reason_and_lowest_rung(self):
         low = read(SKILL).lower()
@@ -87,21 +121,19 @@ class ExplainSkill(unittest.TestCase):
         self.assertIn("one line", low)
 
     def test_ste_note_and_reference(self):
-        text = read(SKILL)
-        self.assertIn("${CLAUDE_PLUGIN_ROOT}/references/ste-rules.md", text)
-        self.assertIn("flavoured, not certified", text)
+        check_ste_note(read(SKILL))
 
     def test_design_plugin_when_installed(self):
         self.assertIn("when installed", read(SKILL))
 
     def test_no_network_or_telemetry(self):
-        text = (read(SKILL) + read(LADDER)).lower()
-        for word in ("http://", "https://", "curl", "wget", "telemetry", "analytics"):
-            self.assertNotIn(word, text, word)
+        check_no_net(read(SKILL) + read(LADDER))
+
+    def test_no_save_promise(self):
+        check_no_save_promise(read(SKILL))
 
     def test_word_limit(self):
-        body = read(SKILL).split("---\n", 2)[2]
-        self.assertLessEqual(len(body.split()), MAX_WORDS)
+        self.assertLessEqual(len(body_of(read(SKILL)).split()), MAX_WORDS)
 
     def test_prose_lints_clean(self):
         for path in (SKILL, LADDER):
@@ -113,22 +145,70 @@ class ExplainSkill(unittest.TestCase):
         low = read(LADDER).lower()
         for r in ("rung 1", "rung 2", "rung 3", "rung 4"):
             self.assertIn(r, low)
-        self.assertIn("cost", low)
-        self.assertIn("not certified", low)
+        for word in ("cost", "ask the user first", "not certified", "not built yet", "ste-rules.md"):
+            self.assertIn(word, low, word)
+        self.assertNotIn("/docs-writing:", low)
+        self.assertNotIn("design:", low)
 
 
 class Mutants(unittest.TestCase):
-    def test_drop_a_rung(self):
+    """Each mutant is a scratch string; the matching check must reject it."""
+
+    def rejects(self, check, text):
         with self.assertRaises(AssertionError):
-            check_rungs(read(SKILL).replace("diagram", "chart").replace("Diagram", "Chart"))
+            check(text)
+
+    def test_drop_each_rung(self):
+        text = read(SKILL)
+        head, body = text.split("## Steps", 1)
+        for old, new in (("text", "prose"), ("diagram", "chart"), ("HTML", "page"), ("video", "film")):
+            self.rejects(check_rungs, head + "## Steps" + body.replace(old, new).replace(old.title(), new))
+
+    def test_swap_rung_order(self):
+        text = read(SKILL)
+        self.rejects(check_rungs, text.replace("diagram, HTML page or video", "video, HTML page or diagram"))
 
     def test_drop_ask_first(self):
-        with self.assertRaises(AssertionError):
-            check_ask_first(re.sub(r"(?i)ask first", "go", read(SKILL)))
+        self.rejects(check_ask_first, re.sub(r"(?i)ask first", "go", read(SKILL)))
 
-    def test_add_write_tool(self):
-        with self.assertRaises(AssertionError):
-            check_tools(read(SKILL).replace("allowed-tools: Read", "allowed-tools: Read Write"))
+    def test_drop_cost_word(self):
+        self.rejects(check_ask_first, re.sub(r"(?i)cost", "price", read(SKILL)))
+
+    def test_drop_make_nothing(self):
+        self.rejects(check_ask_first, read(SKILL).replace("Make nothing.", ""))
+
+    def test_drop_not_available(self):
+        self.rejects(check_ask_first, read(SKILL).replace("not available yet", "coming"))
+
+    def test_video_after_make(self):
+        text = read(SKILL)
+        three = text.index("3. If the rung is video")
+        four = text.index("4. Make it")
+        swapped = text[:three] + text[four:] + "\n" + text[three:four]
+        self.rejects(check_video_before_make, swapped)
+
+    def test_drop_ste_note(self):
+        self.rejects(check_ste_note, read(SKILL).replace("flavoured, not certified", "plain"))
+
+    def test_drop_ste_reference(self):
+        self.rejects(check_ste_note, read(SKILL).replace("ste-rules.md", "rules.md"))
+
+    def test_add_write_or_bash_tool(self):
+        text = read(SKILL)
+        for extra in ("Write", "Bash", "Bash(curl *)", "Edit"):
+            self.rejects(check_tools, text.replace("allowed-tools: Read", "allowed-tools: Read " + extra))
+
+    def test_drop_done_when(self):
+        text = read(SKILL)
+        self.rejects(check_done_when, text.replace("Done when:", "Check:", 1))
+        self.rejects(check_done_when, text.replace("Done when: you hold the four rungs.", ""))
+
+    def test_add_url(self):
+        text = read(SKILL) + "See https://example.com\n"
+        self.rejects(check_no_net, text)
+
+    def test_ask_for_a_path_again(self):
+        self.rejects(check_no_save_promise, read(SKILL).replace("Show a page in the reply; the user saves it.", "To save a page, ask for a path."))
 
 
 if __name__ == "__main__":
