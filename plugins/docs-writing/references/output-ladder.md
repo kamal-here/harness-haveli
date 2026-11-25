@@ -11,7 +11,7 @@ Pick the lowest rung that carries the explanation. Each rung costs more than the
 
 ## Cost
 
-Video is the most expensive rung. It needs render time and many model tokens. Ask the user first and state the cost. Video is not built yet.
+Video is the most expensive rung. It needs render time and uses up the usage limit faster than any other rung. Use it only for a topic worth watching again. Ask the user first and state the cost. Video is not built yet.
 
 ## Moving up
 
