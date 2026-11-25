@@ -53,7 +53,7 @@ class ClaudeMdSkill(unittest.TestCase):
 
     def test_every_step_has_one_done_when(self):
         blocks = steps(read(SKILL))
-        self.assertGreaterEqual(len(blocks), 5)
+        self.assertEqual(len(blocks), 6)
         for b in blocks:
             self.assertEqual(b.count("Done when:"), 1, b)
 
@@ -64,6 +64,23 @@ class ClaudeMdSkill(unittest.TestCase):
         self.assertIn("yes", text)
         self.assertIn("Apply none without", text)
         self.assertLess(text.index("Apply none without"), text.index("edit the file as listed"))
+
+    def test_edits_only_the_audited_file(self):
+        text = read(SKILL)
+        self.assertIn("Edit only that file.", text)
+        self.assertLess(text.index("Edit only that file."), text.index("## Steps"))
+
+    def test_six_steps_in_order(self):
+        blocks = steps(read(SKILL))
+        self.assertEqual(len(blocks), 6)
+        self.assertIn("docs-claude-md", blocks[0])
+        self.assertIn("claude-md-rubric.md", blocks[1])
+        self.assertIn("Apply none without a yes", blocks[3])
+        self.assertIn("edit the file", blocks[4])
+        self.assertIn("docs-claude-md", blocks[5])
+
+    def test_word_budget(self):
+        self.assertLessEqual(len(read(SKILL).split()), 165)
 
     def test_no_network_words(self):
         text = (read(SKILL) + read(RUBRIC)).lower()
