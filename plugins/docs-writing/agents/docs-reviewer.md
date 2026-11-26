@@ -1,6 +1,6 @@
 ---
 name: docs-reviewer
-description: "Use for: reviewing one document against the docs-writing rules. Read-only."
+description: Review a doc against our writing rules.
 model: sonnet
 effort: medium
 tools: Read, Grep, Glob

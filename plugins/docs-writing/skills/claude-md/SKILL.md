@@ -1,7 +1,6 @@
 ---
 name: claude-md
-description: User-invoked: audit a CLAUDE.md for token count, pointers only, duplicated rules and stale paths. Run /docs-writing:claude-md.
-disable-model-invocation: true
+description: Audit a CLAUDE.md for size and stale rules.
 allowed-tools: Read Edit Bash(docs-claude-md *)
 metadata:
   created_by: skill-manager
@@ -12,7 +11,7 @@ metadata:
 Audit one CLAUDE.md. Fewer tokens is the goal. Edit only that file.
 
 ## Steps
-1. Run `docs-claude-md`, or `docs-claude-md --root DIR FILE`.
+1. If no CLAUDE.md is named, use the one in the working directory; if none, ask for the path. Run `docs-claude-md`, or `docs-claude-md --root DIR FILE`.
    Done when: you hold the `tokens:` line and every finding line.
 2. Read `${CLAUDE_PLUGIN_ROOT}/references/claude-md-rubric.md`.
    Done when: you can name R1 to R4.

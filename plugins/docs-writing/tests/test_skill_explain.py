@@ -93,12 +93,16 @@ class ExplainSkill(unittest.TestCase):
         text = read(SKILL)
         fm = frontmatter(text)
         self.assertEqual(fm["name"], "explain")
-        self.assertEqual(fm["disable-model-invocation"], "true")
+        self.assertNotIn("disable-model-invocation", fm)
         self.assertEqual(fm["argument-hint"], "<topic>")
-        self.assertTrue(fm["description"].startswith("User-invoked:"))
+        self.assertFalse(fm["description"].startswith("User-invoked"))
+        self.assertTrue(fm["description"].startswith("Explain"))
         self.assertLessEqual(len(fm["description"]), 250)
         self.assertIn("created_by: skill-manager", text)
         self.assertIn("created: 2026-11-25", text)
+
+    def test_asks_for_missing_topic(self):
+        self.assertIn("If the topic is missing, ask for it", steps(read(SKILL))[0])
 
     def test_allowed_tools_exact(self):
         check_tools(read(SKILL))

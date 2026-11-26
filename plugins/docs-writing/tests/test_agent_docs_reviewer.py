@@ -6,7 +6,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 AGENT = os.path.join(os.path.dirname(HERE), "agents", "docs-reviewer.md")
 WORD_LIMIT = 250
-DESC_TOKENS = 25
+DESC_TOKENS = 12
 
 
 def split(text):
@@ -31,7 +31,7 @@ def check(text):
     if fm.get("name") != "docs-reviewer":
         bad.append("name")
     desc = fm.get("description", "").strip('"')
-    if not desc.startswith("Use for:"):
+    if not desc.startswith("Review"):
         bad.append("description start")
     if len(desc.split()) * 4 // 3 > DESC_TOKENS:
         bad.append("description too long")
@@ -67,7 +67,7 @@ class Agent(unittest.TestCase):
         fm, _ = split(self.text)
         self.assertEqual(list(fm), ["name", "description", "model", "effort", "tools"])
         self.assertEqual(fm["tools"], "Read, Grep, Glob")
-        self.assertTrue(fm["description"].strip('"').startswith("Use for:"))
+        self.assertTrue(fm["description"].strip('"').startswith("Review"))
 
     def test_each_mutant_is_caught(self):
         def drop_line(prefix):
@@ -96,7 +96,7 @@ class Agent(unittest.TestCase):
             "effort high": t.replace("effort: medium", "effort: high"),
             "add url": t + " see https://x.example",
             "pad words": t + " word" * 300,
-            "description prefix": t.replace('"Use for:', '"Reviews:'),
+            "description prefix": t.replace("description: Review", "description: Check"),
             "extra frontmatter key": t.replace("tools: Read, Grep, Glob",
                                                "tools: Read, Grep, Glob\npermissionMode: bypassPermissions"),
         }
