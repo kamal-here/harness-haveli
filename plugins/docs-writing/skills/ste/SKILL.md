@@ -1,7 +1,6 @@
 ---
 name: ste
-description: User-invoked: rewrite a procedure in about 80 percent Simplified Technical English. Run /docs-writing:ste.
-disable-model-invocation: true
+description: Rewrite a procedure or steps in plain, simple steps.
 allowed-tools: Read Bash(docs-lint *)
 metadata:
   created_by: skill-manager

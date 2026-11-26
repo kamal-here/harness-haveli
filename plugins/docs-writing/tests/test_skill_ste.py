@@ -49,9 +49,14 @@ class SteSkill(unittest.TestCase):
     def test_frontmatter(self):
         fm = frontmatter(read(SKILL))
         self.assertEqual(fm["name"], "ste")
-        self.assertEqual(fm["disable-model-invocation"], "true")
-        self.assertTrue(fm["description"].startswith("User-invoked"))
+        self.assertNotIn("disable-model-invocation", fm)
+        self.assertFalse(fm["description"].startswith("User-invoked"))
+        self.assertTrue(fm["description"].startswith("Rewrite"))
         self.assertLessEqual(len(fm["description"]), 250)
+
+    def test_asks_for_missing_input(self):
+        first = steps(read(SKILL))[0]
+        self.assertIn("If there is none, ask for it", first)
 
     def test_allowed_tools_are_minimal(self):
         # No Edit or Write: the skill shows the rewrite and writes no file.

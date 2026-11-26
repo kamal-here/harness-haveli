@@ -38,11 +38,15 @@ class ClaudeMdSkill(unittest.TestCase):
         text = read(SKILL)
         fm = frontmatter(text)
         self.assertEqual(fm["name"], "claude-md")
-        self.assertEqual(fm["disable-model-invocation"], "true")
-        self.assertTrue(fm["description"].startswith("User-invoked"))
+        self.assertNotIn("disable-model-invocation", fm)
+        self.assertFalse(fm["description"].startswith("User-invoked"))
+        self.assertTrue(fm["description"].startswith("Audit"))
         self.assertLessEqual(len(fm["description"]), 250)
         self.assertIn("created_by: skill-manager", text)
         self.assertIn("created: 2026-11-25", text)
+
+    def test_asks_for_missing_file(self):
+        self.assertIn("if none, ask for the path", steps(read(SKILL))[0])
 
     def test_allowed_tools_exact(self):
         tools = re.findall(r"\w+(?:\([^)]*\))?", frontmatter(read(SKILL))["allowed-tools"])
@@ -80,7 +84,7 @@ class ClaudeMdSkill(unittest.TestCase):
         self.assertIn("docs-claude-md", blocks[5])
 
     def test_word_budget(self):
-        self.assertLessEqual(len(read(SKILL).split()), 165)
+        self.assertLessEqual(len(read(SKILL).split()), 175)
 
     def test_no_network_words(self):
         text = (read(SKILL) + read(RUBRIC)).lower()

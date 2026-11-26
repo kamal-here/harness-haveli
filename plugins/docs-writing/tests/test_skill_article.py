@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
 SKILL = os.path.join(PLUGIN, "skills", "article", "SKILL.md")
 LINT = os.path.join(PLUGIN, "lib", "docs_lint.py")
-MAX_WORDS = 180
+MAX_WORDS = 185
 SHAPES = ("short post", "how-to", "explainer", "changelog story")
 
 
@@ -67,12 +67,16 @@ class ArticleSkill(unittest.TestCase):
     def test_frontmatter(self):
         fm = frontmatter(self.text)
         self.assertEqual(fm["name"], "article")
-        self.assertEqual(fm["disable-model-invocation"], "true")
+        self.assertNotIn("disable-model-invocation", fm)
         self.assertEqual(fm["argument-hint"], "<notes file> [shape]")
-        self.assertTrue(fm["description"].startswith("User-invoked:"))
+        self.assertFalse(fm["description"].startswith("User-invoked"))
+        self.assertTrue(fm["description"].startswith("Turn"))
         self.assertLessEqual(len(fm["description"]), 250)
         self.assertIn("created_by: skill-manager", self.text)
         self.assertIn("created: 2026-11-25", self.text)
+
+    def test_asks_for_missing_notes(self):
+        self.assertIn("If there is none, ask for it", steps(self.text)[0])
 
     def test_allowed_tools_are_read_only(self):
         tools = re.findall(r"\w+(?:\([^)]*\))?", frontmatter(self.text)["allowed-tools"])
