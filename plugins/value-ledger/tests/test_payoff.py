@@ -419,11 +419,14 @@ class Skill(unittest.TestCase):
     def test_front_matter(self):
         t = self.t
         self.assertTrue(t.startswith("---\nname: payoff\n"))
-        self.assertIn("\ndisable-model-invocation: true\n", t)
+        self.assertNotIn("disable-model-invocation", t)
         self.assertIn("\nmodel: sonnet\n", t)
         desc = re.search(r"^description: (.+)$", t, re.M).group(1)
-        self.assertLessEqual(len(desc), 100)
-        self.assertIn("User-invoked", desc)
+        self.assertLessEqual(len(desc), 250)
+        self.assertNotIn("User-invoked", desc)
+        self.assertIn("writes the ledger under the plugin data folder", t)
+        self.assertIn("ask the user to confirm", t)
+        self.assertIn("ask for it instead of failing", t)
 
     def test_allowed_tools_are_scoped(self):
         raw = re.search(r"^allowed-tools: (.+)$", self.t, re.M).group(1)

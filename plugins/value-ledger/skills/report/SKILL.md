@@ -1,7 +1,6 @@
 ---
 name: report
-description: User-invoked: show tokens, share and cost by model and subagent type. Run /value-ledger:report.
-disable-model-invocation: true
+description: How many tokens, what cost, by model or subagent.
 model: haiku
 allowed-tools: Bash(vl-ingest *) Bash(vl-report *)
 metadata:
@@ -17,6 +16,7 @@ Rules:
 - Never state or estimate a savings, a counterfactual or a price of your own. A cost the tables show as `unknown` stays `unknown`.
 - Read nothing from the transcripts yourself: `vl-ingest` does that and stores only numbers and ids.
 - If a step that writes the data folder (`vl-ingest`) exits 2 with `Operation not permitted`, show that one error line, then the same command as `sh ${CLAUDE_PLUGIN_ROOT}/bin/vl-ingest ...` with the data folder and plugin path filled in as full paths, with the `! ` prefix so the user runs it in their own terminal, and stop.
+- `vl-ingest` writes the ledger under the plugin data folder. Before step 1, say so and ask the user to confirm; stop if they decline. If the number of days is unclear or not a whole number, ask for it instead of failing.
 
 ## Steps
 1. Run `vl-ingest --data "${CLAUDE_PLUGIN_DATA}" --project "$HOME/.claude/projects"`. `--project` takes a projects folder and reads every session and subagent transcript under it; it can be given again for another folder.

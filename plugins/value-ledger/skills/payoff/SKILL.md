@@ -1,7 +1,6 @@
 ---
 name: payoff
-description: User-invoked: show cost per outcome kind and untagged spend. Run /value-ledger:payoff.
-disable-model-invocation: true
+description: Cost per kind of work, outcomes, untagged spend.
 model: sonnet
 allowed-tools: Bash(vl-ingest *) Bash(vl-report *)
 metadata:
@@ -19,6 +18,7 @@ Rules:
 - A session tagged `none` counts as tagged (the user judged it had no outcome); only a session with no outcome at all is untagged. A session with two outcome kinds appears under both, so the kind rows do not add up to the total.
 - Read nothing from the transcripts yourself: `vl-ingest` does that and stores only numbers and ids.
 - If a step that writes the data folder (`vl-ingest`) exits 2 with `Operation not permitted`, show that one error line, then the same command as `sh ${CLAUDE_PLUGIN_ROOT}/bin/vl-ingest ...` with the data folder and plugin path filled in as full paths, with the `! ` prefix so the user runs it in their own terminal, and stop.
+- `vl-ingest` writes the ledger under the plugin data folder. Before step 1, say so and ask the user to confirm; stop if they decline. If the number of days is unclear or not a whole number, ask for it instead of failing.
 
 ## Steps
 1. Run `vl-ingest --data "${CLAUDE_PLUGIN_DATA}" --project "$HOME/.claude/projects"`.
