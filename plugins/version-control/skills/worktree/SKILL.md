@@ -1,7 +1,6 @@
 ---
 name: worktree
-description: Add, list or remove a git worktree under .claude/worktrees/ for parallel work on a branch.
-disable-model-invocation: true
+description: Create, list or remove a git worktree.
 argument-hint: "add <type> <area> <slug> | list | remove <name>"
 model: haiku
 effort: low
@@ -15,12 +14,13 @@ metadata:
 Worktrees live under `.claude/worktrees/<name>/`. The branch name follows the `branch` skill: `<type>/<user>/<area>/<slug>`.
 
 ## Steps
-1. Read the mode from `$ARGUMENTS`: `add`, `list` or `remove`. If it is missing, ask.
+1. Read the mode from `$ARGUMENTS` or the user's request: `add`, `list` or `remove`. If it is missing, ask which one. For `add`, ask for any of type, area and slug that are missing. Never fail on empty arguments.
 2. Mode `list`: run `git worktree list` and report it.
 3. Mode `add`:
    1. Run `git check-ignore .claude/worktrees`. If it exits 1, tell the user to add `.claude/worktrees/` to `.gitignore`.
    2. Build `<branch>` as the `branch` skill does. Use the slug as `<name>`.
-   3. Run `git remote`. With a remote: `git fetch origin`, then `git worktree add .claude/worktrees/<name> -b <branch> origin/main`. Without one: `git worktree add .claude/worktrees/<name> -b <branch> main`.
+   3. Confirm the branch and path with the user before creating anything.
+   4. Run `git remote`. With a remote: `git fetch origin`, then `git worktree add .claude/worktrees/<name> -b <branch> origin/main`. Without one: `git worktree add .claude/worktrees/<name> -b <branch> main`.
    Done when: `git worktree list` shows the new path.
 4. Mode `remove`:
    1. Run `git -C .claude/worktrees/<name> status --short`.

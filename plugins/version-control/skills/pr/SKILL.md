@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Use when the user asks for a pull request, PR description or merge prep. Writes What changed, Evidence, Merge Danger.
+description: Write the PR description and prep the merge.
 model: sonnet
 effort: high
 allowed-tools: Read Write Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git branch *) Bash(git remote *) Bash(vc-prbody *) Bash(util-work *) Bash(gh pr create *) Bash(gh pr view *)

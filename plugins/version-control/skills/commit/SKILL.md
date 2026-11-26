@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Use when the user asks to commit or write a commit message. Writes a Conventional Commit with a why-body, no trailers.
+description: Commit changes with a Conventional Commit message.
 model: haiku
 effort: low
 allowed-tools: Read Write Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git branch *) Bash(git config *) Bash(git add *) Bash(git commit *) Bash(vc-msglint *)
