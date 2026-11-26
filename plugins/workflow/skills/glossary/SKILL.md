@@ -1,7 +1,6 @@
 ---
 name: glossary
-description: Build and keep a project glossary (GLOSSARY.md at the repo root) from the words your code already uses, with your confirmation for every term.
-disable-model-invocation: true
+description: Add or look up a project term in GLOSSARY.md.
 argument-hint: "[scan|update|check]"
 model: sonnet
 effort: medium

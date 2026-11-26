@@ -1,7 +1,6 @@
 ---
 name: qa
-description: Walk through a merged slice with you, check by check, and file each bug or polish finding as a new slice.
-disable-model-invocation: true
+description: File a bug or polish finding from a slice check.
 argument-hint: "<slice-id>"
 model: sonnet
 effort: medium

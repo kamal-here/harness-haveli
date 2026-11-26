@@ -1,7 +1,6 @@
 ---
 name: to-work-plan
-description: Turn a grill file or an idea into a plan.md and a board of vertical slice files, linted and shown for your approval.
-disable-model-invocation: true
+description: Turn a plan or grill file into slices.
 argument-hint: "[--small] [<grill file|idea>]"
 model: opus
 effort: high
