@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill, Agent]
 ---
 
-What is the plan for lunch today?
+What is the difference between a plan and a spec?

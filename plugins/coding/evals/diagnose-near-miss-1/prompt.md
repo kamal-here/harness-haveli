@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-What does the diagnose step mean in medicine?
+How do I read a Python stack trace?

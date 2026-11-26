@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill, Agent]
 ---
 
-Explain this payoff table in plain words.
+I ran the payoff command and I do not get this table. What is it telling me, in simple terms?

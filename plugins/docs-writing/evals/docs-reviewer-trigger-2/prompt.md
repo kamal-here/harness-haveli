@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill, Agent]
 ---
 
-Check this README against our docs-writing rules.
+Before I merge, can you check this README against our house docs style?

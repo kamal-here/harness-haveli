@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill, Agent]
 ---
 
-Review docs/setup.md against the docs rules.
+Does docs/setup.md follow our writing rules? Flag whatever is off.
