@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-Which branch am I on right now?
+Switch to main.

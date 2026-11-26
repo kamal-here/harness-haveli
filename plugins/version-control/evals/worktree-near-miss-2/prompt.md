@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-Run the tests in the current directory.
+Clone the repo from GitHub into a new folder with git clone.

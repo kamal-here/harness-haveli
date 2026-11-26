@@ -23,8 +23,9 @@ Worktrees live under `.claude/worktrees/<name>/`. The branch name follows the `b
    4. Run `git remote`. With a remote: `git fetch origin`, then `git worktree add .claude/worktrees/<name> -b <branch> origin/main`. Without one: `git worktree add .claude/worktrees/<name> -b <branch> main`.
    Done when: `git worktree list` shows the new path.
 4. Mode `remove`:
-   1. Run `git -C .claude/worktrees/<name> status --short`.
-   2. If it prints anything, stop and report the changes. Never use `--force` or `-f`.
-   3. Otherwise run `git worktree remove .claude/worktrees/<name>`.
+   1. If `<name>` is missing, run `git worktree list`, show it and ask which one to remove.
+   2. Run `git -C .claude/worktrees/<name> status --short`.
+   3. If it prints anything, stop and report the changes. Never use `--force` or `-f`.
+   4. Otherwise confirm the path with the user, then run `git worktree remove .claude/worktrees/<name>`.
    Done when: `git worktree list` no longer shows the path.
 5. Report the result. End with `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`.
