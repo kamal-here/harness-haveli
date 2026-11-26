@@ -1,6 +1,6 @@
 ---
 name: tdd
-description: Use when building or fixing behaviour test-first. Walks red, green, refactor and records the red run.
+description: "Build or fix test-first: red, green, refactor"
 allowed-tools: Read Grep Glob Edit Write Bash(code-redfirst *) Bash(code-check *)
 metadata:
   created_by: skill-manager

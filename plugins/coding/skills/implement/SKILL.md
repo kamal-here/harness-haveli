@@ -1,7 +1,6 @@
 ---
 name: implement
-description: User-invoked: build one slice test-first, check it, report. Run /coding:implement <slice file>.
-disable-model-invocation: true
+description: "Build one slice test-first from a slice file"
 allowed-tools: Read Grep Glob Edit Write Bash(code-check *) Bash(code-redfirst *) Bash(wf-gate *)
 metadata:
   created_by: skill-manager
@@ -9,7 +8,7 @@ metadata:
 ---
 # implement
 
-Build the one slice the user names, a behaviour at a time, and show that its DONE-WHEN items pass. The argument is the path of a slice file with OBJECTIVE, CONTEXT, DONE-WHEN and BOUNDARIES sections. If no path was given, ask for it.
+Build the one slice the user names, a behaviour at a time, and show that its DONE-WHEN items pass. The argument is the path of a slice file with OBJECTIVE, CONTEXT, DONE-WHEN and BOUNDARIES sections. If no path was given, or the request is a bug fix or a lone test (use `/coding:diagnose` or `/coding:tdd`), ask for the slice file and do nothing else.
 
 Rules:
 - Edit only the paths in BOUNDARIES. Anything outside them is out of scope: stop and ask.
@@ -21,7 +20,7 @@ Rules:
 1. Read the slice file. Read `CODING_STANDARDS.md` when it exists at the repo root, and apply it; do not copy it into the slice or into your notes.
    Done when: you can quote the OBJECTIVE, list the DONE-WHEN items and the BOUNDARIES paths, and have named the standards file or noted that none exists.
 2. Split the OBJECTIVE into behaviours, each small enough for one test. Put them in order, the simplest first.
-   Done when: the list is written, one sentence per behaviour.
+   Done when: the list is written, one sentence per behaviour, and the user confirmed it before you wrote any code.
 3. For each behaviour, follow `/coding:tdd` per behaviour, with the steps below as its detail. Pick an id such as `parse-empty-input` and a test command as an argv list. Write one test at the public interface and no code that makes it pass. Run `code-redfirst red <id> -- <test command>`.
    Done when: it exits 0, which means the test failed, and the failure message shows the behaviour that is missing, not a typo or an import error. Exit 1 means the test passed before any change: stop and ask the user. Exit 2 means the command did not run: fix the command and try again.
 4. Write the smallest change that makes the test pass. Leave every test as it is. Run `code-redfirst green <id> -- <test command>` with exactly the argv of the red step.

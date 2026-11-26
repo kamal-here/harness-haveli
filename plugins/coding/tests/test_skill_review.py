@@ -32,13 +32,25 @@ def step_with(needle):
 
 
 class ReviewSkill(unittest.TestCase):
-    def test_front_matter_is_user_invoked(self):
+    def test_front_matter_is_model_invoked(self):
         t = text()
         self.assertTrue(t.startswith("---\nname: standards-review\n"))
-        self.assertIn("\ndisable-model-invocation: true\n", t)
+        self.assertNotIn("disable-model-invocation", t)
         desc = re.search(r"^description: (.+)$", t, re.M).group(1)
-        self.assertLess(len(desc), 100)
-        self.assertIn("User-invoked", desc)
+        self.assertLessEqual(len(desc), 60)
+        self.assertNotIn("User-invoked", desc)
+
+    def test_asks_for_branch_and_base_when_none_is_named(self):
+        intro = text().split("Rules:", 1)[0]
+        self.assertIn("If the user named no branch or diff", intro)
+        self.assertIn("ask which branch and base before you read anything", intro)
+
+    def test_edits_and_commits_wait_for_the_user_to_confirm(self):
+        fix = step_with("fix each kept finding")[0]
+        self.assertIn("Before any edit, list the fixes you plan and get the user's confirmation", fix)
+        commit = step_with("git commit")[0]
+        self.assertIn("Before any commit, get the user's confirmation", commit)
+        self.assertLess(commit.index("get the user's confirmation"), commit.index("git status --short --branch"))
 
     def test_allowed_tools_are_scoped_and_never_bare_bash(self):
         raw = re.search(r"^allowed-tools: (.+)$", text(), re.M).group(1)
