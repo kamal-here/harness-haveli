@@ -27,8 +27,8 @@ class DiagnoseSkill(unittest.TestCase):
         t = text()
         self.assertTrue(t.startswith("---\nname: diagnose\n"))
         desc = re.search(r"^description: (.+)$", t, re.M).group(1)
-        self.assertTrue(desc.startswith("Use when"))
-        self.assertLessEqual(len(desc), 100)
+        self.assertIn("test-first", desc)
+        self.assertLessEqual(len(desc), 60)
         self.assertNotIn("disable-model-invocation", t)
 
     def test_calls_the_commands(self):

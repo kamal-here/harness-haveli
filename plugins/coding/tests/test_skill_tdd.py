@@ -23,8 +23,8 @@ class TddSkill(unittest.TestCase):
         t = text()
         self.assertTrue(t.startswith("---\nname: tdd\n"))
         desc = re.search(r"^description: (.+)$", t, re.M).group(1)
-        self.assertTrue(desc.startswith("Use when"))
-        self.assertLessEqual(len(desc), 140)  # the coding always-on cap is 200 tokens for every coding skill
+        self.assertIn("test-first", desc)
+        self.assertLessEqual(len(desc), 60)  # SR8 target: 30 tokens with the name
         self.assertNotIn("disable-model-invocation", t)
 
     def test_calls_the_three_commands(self):

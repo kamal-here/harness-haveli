@@ -22,13 +22,29 @@ def step_with(needle):
 
 
 class ImplementSkill(unittest.TestCase):
-    def test_front_matter_is_user_invoked(self):
+    def test_front_matter_is_model_invoked(self):
         t = text()
         self.assertTrue(t.startswith("---\nname: implement\n"))
-        self.assertIn("\ndisable-model-invocation: true\n", t)
+        self.assertNotIn("disable-model-invocation", t)
         desc = re.search(r"^description: (.+)$", t, re.M).group(1)
-        self.assertLessEqual(len(desc), 100)
-        self.assertIn("User-invoked", desc)
+        self.assertLessEqual(len(desc), 60)
+        self.assertNotIn("User-invoked", desc)
+
+    def test_asks_for_the_slice_file_when_none_is_given(self):
+        intro = text().split("Rules:", 1)[0]
+        self.assertIn("If no path was given", intro)
+        self.assertIn("ask for the slice file and do nothing else", intro)
+
+    def test_bug_fix_and_lone_test_requests_are_sent_elsewhere(self):
+        intro = text().split("Rules:", 1)[0]
+        self.assertIn("bug fix or a lone test", intro)
+        self.assertIn("/coding:diagnose", intro)
+        self.assertIn("/coding:tdd", intro)
+
+    def test_behaviour_list_is_confirmed_before_any_code(self):
+        s = step_with("Split the OBJECTIVE")
+        self.assertEqual(len(s), 1)
+        self.assertIn("the user confirmed it before you wrote any code", s[0])
 
     def test_allowed_tools_are_scoped_and_never_bare_bash(self):
         raw = re.search(r"^allowed-tools: (.+)$", text(), re.M).group(1)

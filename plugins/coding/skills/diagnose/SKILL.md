@@ -1,6 +1,6 @@
 ---
 name: diagnose
-description: Use when a bug is reported or behaviour is wrong. Finds the cause, then fixes it test-first.
+description: "Bug or wrong behaviour: find cause, fix test-first"
 allowed-tools: Read Grep Glob Edit Write Bash(code-redfirst *) Bash(code-check *) Bash(util-state *)
 metadata:
   created_by: skill-manager
