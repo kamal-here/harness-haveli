@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 - 2026-11-25
+
+### Fixed
+- The `report`, `log`, `payoff` and `html` skills now show the exact terminal command, with the `! ` prefix so you run it yourself, when a write fails with `Operation not permitted`. `vl-ingest` now prints one `project=DIR files=N` line for each projects folder it reads, after the summary line, which is unchanged. `vl-ingest --help` and the README now say that `unknown=` counts JSON lines that are not an object or whose type is missing or not a known one. This fixes a live run where a sandboxed session printed "no rows" and gave no reason.
+
 ## 0.1.1 - 2026-11-24
 
 ### Fixed
