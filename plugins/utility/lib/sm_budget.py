@@ -5,10 +5,13 @@ turn, so each plugin stays under a cap and the marketplace under a total.
 
 Contract:
   estimate_plugin(plugin_dir) -> {"total": int, "items": [{"kind","name","tokens"}]}
-      model-invoked skill: (name + description + when_to_use) chars / 4 + 16
+      model-invoked skill: max(20, int((name + description + when_to_use) chars / 2.5))
       user-invoked skill: 0
-      (16 and 26 fitted to the /context baseline in tests/data/context-baseline.json)
-      agent: (name + description) chars / 4 + 26
+      agent: int((name + description) chars / 2.0)
+      (constants fitted to real /context in tests/data/context-baseline.json and
+      context-after.json: every plugin within 10 percent on both; SR12 refit. A single
+      per-item overhead could not fit both fixtures, so the formula is chars per token
+      with a floor of 20 for skills, since /context shows no listing under about 20 tokens.)
       context rule: body chars / 4
   Each plugin's declared per-session injections (budget.json "dynamic": {plugin: tokens})
       are added to its estimate and shown in a separate "dynamic" column.
@@ -36,8 +39,18 @@ if LIB not in sys.path:
 from _vendor import frontmatter, safefs  # noqa: E402
 import sm_common  # noqa: E402
 
-SKILL_OVERHEAD = 16  # tokens per model-invoked skill listing beyond text/4, fitted to /context
-AGENT_OVERHEAD = 26  # tokens per agent listing beyond text/4, fitted to /context
+SKILL_CHARS_PER_TOKEN = 2.5  # fitted to /context
+SKILL_MIN_TOKENS = 20        # /context rounds a skill row up to 20 at least
+AGENT_CHARS_PER_TOKEN = 2.0  # fitted to /context
+
+
+def skill_tokens(chars):
+    return max(SKILL_MIN_TOKENS, int(chars / SKILL_CHARS_PER_TOKEN))
+
+
+def agent_tokens(chars):
+    return int(chars / AGENT_CHARS_PER_TOKEN)
+
 
 __all__ = ["estimate_plugin", "main"]
 
@@ -62,7 +75,7 @@ def estimate_plugin(plugin_dir):
                 items.append({"kind": "skill-U", "name": name, "tokens": 0})
                 continue
             text = "".join(str(meta.get(k) or "") for k in ("name", "description", "when_to_use"))
-            items.append({"kind": "skill-M", "name": name, "tokens": len(text) // 4 + SKILL_OVERHEAD})
+            items.append({"kind": "skill-M", "name": name, "tokens": skill_tokens(len(text))})
     adir = os.path.join(plugin_dir, "agents")
     if os.path.isdir(adir):
         for fname in sorted(os.listdir(adir)):
@@ -72,7 +85,7 @@ def estimate_plugin(plugin_dir):
             if not meta:
                 continue
             text = "".join(str(meta.get(k) or "") for k in ("name", "description"))
-            items.append({"kind": "agent", "name": fname[:-3], "tokens": len(text) // 4 + AGENT_OVERHEAD})
+            items.append({"kind": "agent", "name": fname[:-3], "tokens": agent_tokens(len(text))})
     rdir = os.path.join(plugin_dir, "rules")
     if os.path.isdir(rdir):
         for fname in sorted(os.listdir(rdir)):

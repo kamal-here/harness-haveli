@@ -1,0 +1,151 @@
+{
+ "source": "claude -p '/context all' --model haiku, six --plugin-dir, main ff2db59, 2026-11-26 (skill rows rounded to 10, '<20' read as 20). merge-conflict and state carry the pre-rewrite baseline tokens and explain is left out (user-invoked, 0 tokens), so the rows match the files after SR12. chars = name + description (+ when_to_use) measured after the reverts.",
+ "docs-writing": {
+  "agent:docs-reviewer": {
+   "tokens": 33,
+   "chars": 52
+  },
+  "skill:article": {
+   "tokens": 20,
+   "chars": 39
+  },
+  "skill:claude-md": {
+   "tokens": 20,
+   "chars": 52
+  },
+  "skill:ste": {
+   "tokens": 20,
+   "chars": 55
+  }
+ },
+ "utility": {
+  "agent:builder": {
+   "tokens": 24,
+   "chars": 45
+  },
+  "agent:debugger": {
+   "tokens": 32,
+   "chars": 48
+  },
+  "agent:mechanic": {
+   "tokens": 30,
+   "chars": 46
+  },
+  "agent:money-path-builder": {
+   "tokens": 31,
+   "chars": 54
+  },
+  "agent:planner": {
+   "tokens": 29,
+   "chars": 46
+  },
+  "agent:reviewer": {
+   "tokens": 28,
+   "chars": 55
+  },
+  "agent:scout": {
+   "tokens": 27,
+   "chars": 47
+  },
+  "agent:security-auditor": {
+   "tokens": 30,
+   "chars": 55
+  },
+  "agent:specialist": {
+   "tokens": 26,
+   "chars": 51
+  },
+  "agent:test-writer": {
+   "tokens": 27,
+   "chars": 43
+  },
+  "skill:delegate": {
+   "tokens": 20,
+   "chars": 53
+  },
+  "skill:skill-manager": {
+   "tokens": 20,
+   "chars": 57
+  },
+  "skill:state": {
+   "tokens": 70,
+   "chars": 182
+  },
+  "skill:which": {
+   "tokens": 20,
+   "chars": 47
+  },
+  "skill:work": {
+   "tokens": 20,
+   "chars": 56
+  }
+ },
+ "value-ledger": {
+  "agent:value-analyst": {
+   "tokens": 34,
+   "chars": 58
+  },
+  "skill:payoff": {
+   "tokens": 20,
+   "chars": 56
+  },
+  "skill:report": {
+   "tokens": 20,
+   "chars": 55
+  }
+ },
+ "version-control": {
+  "skill:branch": {
+   "tokens": 20,
+   "chars": 43
+  },
+  "skill:commit": {
+   "tokens": 30,
+   "chars": 56
+  },
+  "skill:merge-conflict": {
+   "tokens": 50,
+   "chars": 120
+  },
+  "skill:pr": {
+   "tokens": 20,
+   "chars": 46
+  },
+  "skill:worktree": {
+   "tokens": 20,
+   "chars": 46
+  }
+ },
+ "workflow": {
+  "skill:glossary": {
+   "tokens": 20,
+   "chars": 50
+  },
+  "skill:qa": {
+   "tokens": 20,
+   "chars": 50
+  },
+  "skill:to-work-plan": {
+   "tokens": 20,
+   "chars": 50
+  }
+ },
+ "coding": {
+  "skill:diagnose": {
+   "tokens": 20,
+   "chars": 58
+  },
+  "skill:implement": {
+   "tokens": 20,
+   "chars": 53
+  },
+  "skill:standards-review": {
+   "tokens": 20,
+   "chars": 58
+  },
+  "skill:tdd": {
+   "tokens": 20,
+   "chars": 48
+  }
+ }
+}
