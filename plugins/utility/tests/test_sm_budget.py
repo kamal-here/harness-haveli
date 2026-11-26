@@ -121,18 +121,23 @@ class Estimate(unittest.TestCase):
 
 
 class Calibration(unittest.TestCase):
-    """Per-plugin item estimates sit within 10 percent of the measured /context figures."""
+    """The overhead constants, applied to the stored untrimmed chars, land within 10 percent of /context.
+
+    The fixture holds the measured /context tokens and the name + description (+ when_to_use)
+    character count of each item as it was when measured, so later trims do not change this test.
+    """
 
     def test_estimates_within_ten_percent_of_context_baseline(self):
-        root = os.path.dirname(os.path.dirname(H.PLUGIN))
         with open(os.path.join(H.PLUGIN, "tests", "data", "context-baseline.json"), encoding="utf-8") as fh:
             base = json.load(fh)
         for name, items in base.items():
             if not isinstance(items, dict):
                 continue
-            est = sm_budget.estimate_plugin(os.path.join(root, "plugins", name))
-            got = sum(i["tokens"] for i in est["items"] if i["kind"] in ("skill-M", "agent"))
-            want = sum(items.values())
+            got = want = 0
+            for key, rec in items.items():
+                overhead = sm_budget.SKILL_OVERHEAD if key.startswith("skill:") else sm_budget.AGENT_OVERHEAD
+                got += rec["chars"] // 4 + overhead
+                want += rec["tokens"]
             self.assertLessEqual(abs(got - want), 0.1 * want, "%s: estimate %d vs /context %d" % (name, got, want))
 
 

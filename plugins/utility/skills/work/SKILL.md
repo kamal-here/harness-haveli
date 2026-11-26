@@ -1,7 +1,6 @@
 ---
 name: work
-description: Create, switch, list or close a work folder under WORKDIR.
-disable-model-invocation: true
+description: Use when asked to start, switch or list work folders
 argument-hint: new <slug> [title] | switch <id> | list | close <id>
 allowed-tools: Bash(util-work *)
 ---
@@ -14,5 +13,7 @@ Manage `WORKDIR/<date>-<slug>/` folders (STATE, WORK-PLAN, handoffs, research, r
 - `util-work list` shows WORKDIR/INDEX.md.
 - `util-work close <id>` marks it closed.
 - `util-work current` and `util-work path <kind>` print the current id or a path (kinds: state, state_log, work_plan, handoffs, research, reports, inputs).
+
+If `$ARGUMENTS` is empty, ask which subcommand to run and, for `new`, `switch` or `close`, which slug or id.
 
 Run the subcommand the user asked for: $ARGUMENTS
