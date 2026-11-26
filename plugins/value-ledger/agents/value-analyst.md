@@ -1,6 +1,6 @@
 ---
 name: value-analyst
-description: Explains value-ledger tables; read-only.
+description: Explains payoff and report tables; read-only.
 model: sonnet
 effort: medium
 tools: Read, Grep, Glob
