@@ -1,17 +1,17 @@
 {
-  "_doc": "Model-visible always-on token caps per plugin (plan section 9). sm-budget exits 1 over any cap.",
+  "_doc": "Model-visible always-on token caps per plugin (plan section 9). sm-budget exits 1 over any cap. Provisional: calibrated baseline plus 50 per planned conversion; SR12 sets the final caps.",
   "total": 2000,
   "dynamic": {
     "utility": 300
   },
   "plugins": {
-    "utility": 1050,
-    "version-control": 150,
-    "workflow": 50,
-    "coding": 200,
-    "value-ledger": 50,
+    "utility": 1300,
+    "version-control": 238,
+    "workflow": 150,
+    "coding": 183,
+    "value-ledger": 150,
     "design": 150,
-    "docs-writing": 50,
+    "docs-writing": 247,
     "research": 150,
     "self-learning": 200
   }

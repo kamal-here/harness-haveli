@@ -1,0 +1,38 @@
+{
+  "source": "claude -p '/context all' --model haiku with all six --plugin-dir, main 824421e, 2026-11-26",
+  "utility": {
+    "skill:delegate": 70,
+    "skill:skill-manager": 60,
+    "skill:state": 70,
+    "agent:builder": 51,
+    "agent:debugger": 56,
+    "agent:mechanic": 57,
+    "agent:money-path-builder": 57,
+    "agent:planner": 51,
+    "agent:reviewer": 55,
+    "agent:scout": 51,
+    "agent:security-auditor": 52,
+    "agent:specialist": 54,
+    "agent:test-writer": 51
+  },
+  "version-control": {
+    "skill:commit": 50,
+    "skill:merge-conflict": 50,
+    "skill:pr": 50
+  },
+  "workflow": {},
+  "coding": {
+    "skill:diagnose": 40,
+    "skill:tdd": 40
+  },
+  "value-ledger": {
+    "agent:value-analyst": 48
+  },
+  "docs-writing": {
+    "agent:docs-reviewer": 46
+  },
+  "not_measured": [
+    "context rules (utility rules/*.context.md)",
+    "SessionStart hook injection (headless run reports Messages 677 total, not split)"
+  ]
+}

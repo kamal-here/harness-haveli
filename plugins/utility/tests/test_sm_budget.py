@@ -37,9 +37,9 @@ class Estimate(unittest.TestCase):
     def test_formulas(self):
         est = sm_budget.estimate_plugin(self.p)
         by = {(i["kind"], i["name"]): i["tokens"] for i in est["items"]}
-        self.assertEqual(by[("skill-M", "m")], (1 + 100 + 40) // 4 + 10)   # name + description + when_to_use
+        self.assertEqual(by[("skill-M", "m")], (1 + 100 + 40) // 4 + 16)   # name + description + when_to_use
         self.assertEqual(by[("skill-U", "u")], 0)
-        self.assertEqual(by[("agent", "a")], (1 + 79) // 4 + 10)           # name + description
+        self.assertEqual(by[("agent", "a")], (1 + 79) // 4 + 26)           # name + description
         self.assertEqual(by[("context-rule", "c")], 120 // 4)              # body only
         self.assertNotIn(("context-rule", "g"), by)                        # guard rules cost nothing
         self.assertEqual(est["total"], sum(by.values()))
@@ -89,6 +89,16 @@ class Estimate(unittest.TestCase):
         self.assertIn("skill-M", out)
         self.assertIn("claude plugin details", out)
 
+    def test_details_labels_the_claude_number_as_a_reference(self):
+        fake = mock.Mock(stdout="Always-on: ~94 tok\n", returncode=0)
+        buf = io.StringIO()
+        budget = os.path.join(self.tmp, "b3.json")
+        write(budget, json.dumps({"total": 2000, "plugins": {"alpha": 200}}))
+        with mock.patch("sm_budget.safefs.safe_which", return_value="/x/claude"), \
+                mock.patch("sm_budget.subprocess.run", return_value=fake), redirect_stdout(buf):
+            sm_budget.main(["--root", self.tmp, "--budget", budget, "--details"])
+        self.assertIn("counts user-invoked skills, leaves out rules and hooks", buf.getvalue())
+
     def test_details_skips_with_a_note_when_claude_is_missing(self):
         budget = os.path.join(self.tmp, "b2.json")
         write(budget, json.dumps({"total": 2000, "plugins": {"alpha": 200}}))
@@ -110,11 +120,27 @@ class Estimate(unittest.TestCase):
         self.assertEqual(code, 2)
 
 
+class Calibration(unittest.TestCase):
+    """Per-plugin item estimates sit within 10 percent of the measured /context figures."""
+
+    def test_estimates_within_ten_percent_of_context_baseline(self):
+        root = os.path.dirname(os.path.dirname(H.PLUGIN))
+        with open(os.path.join(H.PLUGIN, "tests", "data", "context-baseline.json"), encoding="utf-8") as fh:
+            base = json.load(fh)
+        for name, items in base.items():
+            if not isinstance(items, dict):
+                continue
+            est = sm_budget.estimate_plugin(os.path.join(root, "plugins", name))
+            got = sum(i["tokens"] for i in est["items"] if i["kind"] in ("skill-M", "agent"))
+            want = sum(items.values())
+            self.assertLessEqual(abs(got - want), 0.1 * want, "%s: estimate %d vs /context %d" % (name, got, want))
+
+
 class OwnMarketplace(unittest.TestCase):
     def test_utility_row_is_printed_with_estimate_and_cap(self):
         root = os.path.dirname(os.path.dirname(H.PLUGIN))
         code, out, _ = H.run_bin("sm-budget", "--root", root)
-        self.assertRegex(out, r"utility\s+\d+\s+300\s+1050\s+(ok|OVER)")
+        self.assertRegex(out, r"utility\s+\d+\s+300\s+1300\s+(ok|OVER)")
 
 
 if __name__ == "__main__":
