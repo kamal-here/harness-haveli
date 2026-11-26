@@ -12,8 +12,8 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/utility:fresh`: Start a new session that picks up a handoff written from this...
 - `/utility:refresh`: Restart this session and resume the same conversation
 - `/utility:setup`: Check this machine for what the harness needs and recommend fixes
-- `/utility:skill-manager`: Use when making or editing a skill or agent
-- `/utility:state`: Use when you decide, verify a fact or hit a blocker
+- `/utility:skill-manager`: Use when making, editing or retiring a skill
+- `/utility:state`: Use when you decide, verify, finish or hit a blocker
 - `/utility:which`: List every skill and agent and how to call it
 - `/utility:work`: Use when asked to start, switch or list work folders
 - `utility:builder`: Build one planned slice with its tests
@@ -21,7 +21,7 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `utility:mechanic`: Exact renames, boilerplate, formatting
 - `utility:money-path-builder`: Auth, payments, trading, broker keys
 - `utility:planner`: Read-only plans, slicing, one-way doors
-- `utility:reviewer`: Fresh review of finished work, never own
+- `utility:reviewer`: Fresh review of finished work you did not write
 - `utility:scout`: Read-only search for files, symbols, facts
 - `utility:security-auditor`: Read-only audit of money paths, secrets
 - `utility:specialist`: UI and hard features needing deep thought

@@ -1,6 +1,6 @@
 ---
 name: state
-description: Use when you decide, verify a fact or hit a blocker
+description: Use when you decide, verify, finish or hit a blocker
 allowed-tools: Bash(util-state *)
 ---
 # state

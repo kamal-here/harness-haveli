@@ -140,7 +140,7 @@
         "effort": "high",
         "when": "A one-way door, a critical (gray-box-exempt) module, or a retro showing a Sonnet review miss."
       },
-      "use_for": "Fresh review of finished work, never own. Commits fixes on the slice branch only.",
+      "use_for": "Fresh review of finished work you did not write. Commits fixes on the slice branch only.",
       "never_for": "Reviewing work it authored."
     },
     "security-auditor": {

@@ -1,6 +1,6 @@
 ---
 name: skill-manager
-description: Use when making or editing a skill or agent
+description: Use when making, editing or retiring a skill
 model: sonnet
 effort: high
 argument-hint: "new|edit|check|eval|release|retire|index <name>"
