@@ -1,7 +1,6 @@
 ---
 name: qa
-description: Walk through a merged slice with you, check by check, and file each bug or polish finding as a new slice.
-disable-model-invocation: true
+description: File a bug or polish finding from a slice check.
 argument-hint: "<slice-id>"
 model: sonnet
 effort: medium
@@ -17,7 +16,7 @@ You help the user check a slice by hand, then turn what they found into new slic
 The tools are `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-qa`, `.../bin/wf-dag` and `.../bin/wf-plan`.
 
 ## Steps
-1. Find the plan folder `DIR` with `util-work path work_plan`. Take the slice id from `$ARGUMENTS`; with none, ask for it. Read `<DIR>/slices/*.md` for that id. Stop with a message when `wf-dag check DIR` fails or no slice has that id.
+1. Find the plan folder `DIR` with `util-work path work_plan`. If it prints no path, ask the user to run `/utility:work new <slug>` first, then stop. Take the slice id from `$ARGUMENTS`; with none, ask for it. Read `<DIR>/slices/*.md` for that id. Stop with a message when `wf-dag check DIR` fails or no slice has that id.
    Done when: you hold `DIR` and the slice file.
 2. Read the slice's runnable item: its OBJECTIVE and each DONE-WHEN item. Turn each into one plain check the user can run or look at (a command, or "open X and see Y"). Add a check for what the OBJECTIVE says a user can run or see when it is done.
    Done when: you hold a numbered list of checks, each with how to try it and what should happen.
