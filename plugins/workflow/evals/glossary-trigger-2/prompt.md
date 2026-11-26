@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-What does 'door' mean in this project? Look it up in the glossary.
+Update the glossary with the words this codebase uses for 'door' and 'kind'.

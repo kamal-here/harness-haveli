@@ -1,6 +1,6 @@
 ---
 name: glossary
-description: Add or look up a project term in GLOSSARY.md.
+description: Build or update the project's GLOSSARY.md.
 argument-hint: "[scan|update|check]"
 model: sonnet
 effort: medium
