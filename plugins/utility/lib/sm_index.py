@@ -45,7 +45,7 @@ class IndexError_(Exception):
 
 def _description(tier, spec):
     first = str(spec.get("use_for") or tier).split(". ")[0].strip().rstrip(".")
-    return "Use for: %s. Runs at %s/%s." % (first, spec["model"], spec["effort"])
+    return first
 
 
 def _agent(tier, spec, body):
@@ -141,8 +141,8 @@ def _which(plugin_dir, generated):
     root = os.path.dirname(os.path.dirname(mfile))
     own = os.path.normpath(os.path.abspath(plugin_dir))
     lines = ["---", MARK_WHICH, "name: which",
-             "description: List every skill and agent and how to call it.",
-             "disable-model-invocation: true", "---", "# which", "",
+             "description: Use when asked which skill or agent to use",
+             "---", "# which", "",
              "Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:delegate`.", ""]
     for name, pdir in sm_common.marketplace_plugins(root):
         gen = None

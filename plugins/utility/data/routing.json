@@ -11,7 +11,7 @@
       ],
       "read_only": true,
       "fix_mode": false,
-      "use_for": "Read-only search: find files, symbols and facts, then summarise briefly. Keep prompts under 100K tokens.",
+      "use_for": "Read-only search for files, symbols, facts. Keep prompts under 100K tokens.",
       "never_for": "Edits, judgement calls, security review."
     },
     "mechanic": {
@@ -27,7 +27,7 @@
       ],
       "read_only": false,
       "fix_mode": false,
-      "use_for": "Renames, boilerplate and formatting done exactly as instructed, with no design choices.",
+      "use_for": "Exact renames, boilerplate, formatting.",
       "never_for": "Anything that needs a design decision."
     },
     "test-writer": {
@@ -43,7 +43,7 @@
       ],
       "read_only": false,
       "fix_mode": false,
-      "use_for": "Writing tests at agreed seams, red first, without touching production code.",
+      "use_for": "Tests at agreed seams, red first.",
       "never_for": "Choosing the seams or changing production code."
     },
     "builder": {
@@ -59,7 +59,7 @@
       ],
       "read_only": false,
       "fix_mode": false,
-      "use_for": "Implementing one slice from a finished plan or brief, with its tests.",
+      "use_for": "Build one planned slice with its tests.",
       "never_for": "Planning, money paths, review of its own work."
     },
     "specialist": {
@@ -75,7 +75,7 @@
       ],
       "read_only": false,
       "fix_mode": false,
-      "use_for": "UI, front-end and tricky features that need deeper reasoning than the builder.",
+      "use_for": "UI and hard features needing deep thought.",
       "never_for": "Money paths."
     },
     "money-path-builder": {
@@ -91,7 +91,7 @@
       ],
       "read_only": false,
       "fix_mode": false,
-      "use_for": "Auth, payments, trading orders, broker keys and other money paths. Never the cheap tier.",
+      "use_for": "Auth, payments, trading, broker keys. Never the cheap tier.",
       "never_for": "Routine work."
     },
     "debugger": {
@@ -107,7 +107,7 @@
       ],
       "read_only": false,
       "fix_mode": false,
-      "use_for": "A bug nobody can find after normal debugging: reproduce, isolate, fix.",
+      "use_for": "Hard bug nobody can find: reproduce, fix.",
       "never_for": "A bug with a known cause."
     },
     "planner": {
@@ -120,7 +120,7 @@
       ],
       "read_only": true,
       "fix_mode": false,
-      "use_for": "Plans, architecture, slicing and one-way-door decisions, read-only.",
+      "use_for": "Read-only plans, slicing, one-way doors.",
       "never_for": "Implementation."
     },
     "reviewer": {
@@ -140,7 +140,7 @@
         "effort": "high",
         "when": "A one-way door, a critical (gray-box-exempt) module, or a retro showing a Sonnet review miss."
       },
-      "use_for": "Fresh-context review of finished work: tests first, validated findings, never its author. Commits fixes on the slice branch only.",
+      "use_for": "Fresh review of finished work, never own. Commits fixes on the slice branch only.",
       "never_for": "Reviewing work it authored."
     },
     "security-auditor": {
@@ -154,7 +154,7 @@
       ],
       "read_only": true,
       "fix_mode": false,
-      "use_for": "Security audits of money paths, secret handling and guard policies, read-only.",
+      "use_for": "Read-only audit of money paths, secrets.",
       "never_for": "Routine review or edits."
     }
   },

@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: Use when a task should run in a subagent: search, bulk edits, a slice to build, a review, a plan or an audit. Picks the tier, writes the brief, launches the agent and checks its report.
+description: Use when handing a task to a cheaper subagent
 allowed-tools: Read Grep Glob Write Bash(cat *) Bash(brief-lint *) Bash(true)
 metadata:
   created_by: skill-manager

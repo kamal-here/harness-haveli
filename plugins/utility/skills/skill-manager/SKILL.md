@@ -1,6 +1,6 @@
 ---
 name: skill-manager
-description: Use when creating, editing, checking, releasing or retiring a skill, agent, hook or rule in this marketplace. Picks the mechanism, scaffolds from templates, validates.
+description: Use when making or editing a skill or agent
 model: sonnet
 effort: high
 argument-hint: "new|edit|check|eval|release|retire|index <name>"
