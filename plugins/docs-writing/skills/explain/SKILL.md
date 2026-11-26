@@ -1,6 +1,6 @@
 ---
 name: explain
-description: Explain a topic or how something works.
+description: Explain a topic as text, a diagram or a page.
 argument-hint: <topic>
 allowed-tools: Read
 metadata:

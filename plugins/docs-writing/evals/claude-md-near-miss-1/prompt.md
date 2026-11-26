@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-Summarize this file.
+Write a CLAUDE.md for a new Python project.

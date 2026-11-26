@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-Fix the typo in the README title.
+Where is the release gate defined in this repo?

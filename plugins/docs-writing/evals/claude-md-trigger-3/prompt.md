@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-Review the CLAUDE.md in this repo for duplicated rules and stale paths.
+Is the CLAUDE.md in this repo bloated? Find stale paths and duplicated rules.
