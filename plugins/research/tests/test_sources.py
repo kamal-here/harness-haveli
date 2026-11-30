@@ -213,6 +213,17 @@ class Verify(Base):
             self.assertEqual(r.returncode, 1, q)
             self.assertIn("NOT FOUND", r.stdout)
 
+    def test_quote_that_starts_with_a_dash_is_checked(self):
+        with open(self.page, "w", encoding="utf-8") as f:
+            f.write("Use -O2 or --fast here.\n")
+        self.assertEqual(self.add().returncode, 0)
+        r = self.verify("s2", "-O2", "--fast")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("2 of 2", r.stdout)
+        r = self.verify("s2", "-O3")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("NOT FOUND", r.stdout)
+
     def test_empty_quote_is_a_usage_error(self):
         r = self.verify("s1", "  \n ")
         self.assertEqual(r.returncode, 2)

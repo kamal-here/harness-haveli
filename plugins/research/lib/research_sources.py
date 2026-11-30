@@ -342,8 +342,21 @@ def build_parser():
     return p
 
 
+def _glue_quotes(argv):
+    """Turn `--quote TEXT` into `--quote=TEXT` so a quote that starts with a dash is not read as an option."""
+    out, i = [], 0
+    while i < len(argv):
+        if argv[i] == "--quote" and i + 1 < len(argv):
+            out.append("--quote=" + argv[i + 1])
+            i += 2
+        else:
+            out.append(argv[i])
+            i += 1
+    return out
+
+
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    args = build_parser().parse_args(_glue_quotes(list(sys.argv[1:] if argv is None else argv)))
     try:
         return {"add": cmd_add, "verify": cmd_verify, "list": cmd_list}[args.cmd](args)
     except Fail as e:
