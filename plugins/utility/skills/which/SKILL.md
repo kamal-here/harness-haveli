@@ -13,7 +13,7 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/utility:refresh`: Restart this session and resume the same conversation
 - `/utility:setup`: Check this machine for what the harness needs and recommend fixes
 - `/utility:skill-manager`: Use when making, editing or retiring a skill
-- `/utility:state`: Use when you decide, verify, finish or hit a blocker
+- `/utility:state`: Records it in the work STATE log with a source
 - `/utility:which`: List every skill and agent and how to call it
 - `/utility:work`: Use when asked to start, switch or list work folders
 - `utility:builder`: Build one planned slice with its tests
@@ -28,42 +28,42 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `utility:test-writer`: Tests at agreed seams, red first
 
 ## version-control
-- `/version-control:branch`: Create a feature branch named <type>/<user>/<plugin-or-area>/<slug> from an up-to-date main
+- `/version-control:branch`: Start a new feature branch from main
 - `/version-control:clean-gone`: List local branches whose upstream is gone
-- `/version-control:commit`: Writes a Conventional Commit with a why-body, no trailers
+- `/version-control:commit`: Commit changes with a Conventional Commit message
 - `/version-control:merge-conflict`: Resolves each file on a feature branch and continues
-- `/version-control:pr`: Writes What changed, Evidence, Merge Danger
+- `/version-control:pr`: Write the PR description and prep the merge
 - `/version-control:release`: Prepare a release: pick the next version from Conventional Commits
 - `/version-control:repo-bootstrap`: Start a new local git repo
 - `/version-control:vc-setup`: Set up the sandbox that stops Claude writing to main
-- `/version-control:worktree`: Add, list or remove a git worktree under .claude/worktrees/ for parallel work...
+- `/version-control:worktree`: Create, list or remove a git worktree
 
 ## workflow
 - `/workflow:afk`: Build slices unattended and mark them merge-ready
-- `/workflow:glossary`: Build and keep a project glossary (GLOSSARY.md at the repo root) from...
+- `/workflow:glossary`: Build or update the project's GLOSSARY.md
 - `/workflow:grill`: Ask you one multiple-choice question at a time about an idea
-- `/workflow:qa`: Walk through a merged slice with you
+- `/workflow:qa`: File a bug or polish finding from a slice check
 - `/workflow:retro`: Look back at a session, PR or week and propose small fixes
 - `/workflow:run`: Dispatch ready slices, gate and review them, print merge commands
-- `/workflow:to-work-plan`: Turn a grill file or an idea into a plan.md and a...
+- `/workflow:to-work-plan`: Turn a plan or grill file into slices
 
 ## coding
-- `/coding:diagnose`: Finds the cause, then fixes it test-first
-- `/coding:implement`: User-invoked: build one slice test-first, check it, report
-- `/coding:standards-review`: User-invoked: review a branch diff
-- `/coding:tdd`: Walks red, green, refactor and records the red run
+- `/coding:diagnose`: Bug or wrong behaviour: find cause, fix test-first
+- `/coding:implement`: Build one slice test-first from a slice file
+- `/coding:standards-review`: Review a branch diff against the standards
+- `/coding:tdd`: Build or fix test-first: red, green, refactor
 
 ## value-ledger
 - `/value-ledger:html`: User-invoked: write the report and payoff as one local HTML file
 - `/value-ledger:log`: User-invoked: tag this session with an outcome and your own estimate
-- `/value-ledger:payoff`: User-invoked: show cost per outcome kind and untagged spend
-- `/value-ledger:report`: User-invoked: show tokens, share and cost by model and subagent type
-- `value-ledger:value-analyst`: explaining a value-ledger payoff or report table in plain words
+- `/value-ledger:payoff`: Claude Code cost per kind of work, untagged spend
+- `/value-ledger:report`: Claude Code tokens and cost by model or subagent
+- `value-ledger:value-analyst`: Explains payoff and report tables; read-only
 
 ## docs-writing
-- `/docs-writing:article`: User-invoked: shape your notes into one article
-- `/docs-writing:claude-md`: User-invoked: audit a CLAUDE.md for token count
+- `/docs-writing:article`: Turn your notes into an article
+- `/docs-writing:claude-md`: Audit a CLAUDE.md for size and stale rules
 - `/docs-writing:explain`: User-invoked: explain a topic at the lowest output rung that works (text...
 - `/docs-writing:release-notes`: Turn a plugin's .changes fragments into plain release notes
-- `/docs-writing:ste`: User-invoked: rewrite a procedure in about 80 percent Simplified Technical English
-- `docs-writing:docs-reviewer`: reviewing one document against the docs-writing rules
+- `/docs-writing:ste`: Rewrite a procedure or steps in plain, simple steps
+- `docs-writing:docs-reviewer`: Review a doc against our writing rules

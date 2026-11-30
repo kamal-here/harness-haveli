@@ -77,7 +77,6 @@ def _purpose(desc, is_agent=False):
     if desc.startswith("Use for: "):
         desc = desc[len("Use for: "):]
     parts = [p.strip().rstrip(".") for p in desc.split(". ") if p.strip()]
-    parts = [p for p in parts if not p.startswith("Runs at ")]
     if not parts:
         return ""
     pick = parts[0]

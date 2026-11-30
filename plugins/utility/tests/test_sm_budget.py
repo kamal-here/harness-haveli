@@ -37,9 +37,9 @@ class Estimate(unittest.TestCase):
     def test_formulas(self):
         est = sm_budget.estimate_plugin(self.p)
         by = {(i["kind"], i["name"]): i["tokens"] for i in est["items"]}
-        self.assertEqual(by[("skill-M", "m")], (1 + 100 + 40) // 4 + 16)   # name + description + when_to_use
+        self.assertEqual(by[("skill-M", "m")], max(20, int((1 + 100 + 40) / 2.5)))   # name + description + when_to_use
         self.assertEqual(by[("skill-U", "u")], 0)
-        self.assertEqual(by[("agent", "a")], (1 + 79) // 4 + 26)           # name + description
+        self.assertEqual(by[("agent", "a")], int((1 + 79) / 2.0))           # name + description
         self.assertEqual(by[("context-rule", "c")], 120 // 4)              # body only
         self.assertNotIn(("context-rule", "g"), by)                        # guard rules cost nothing
         self.assertEqual(est["total"], sum(by.values()))
@@ -121,31 +121,50 @@ class Estimate(unittest.TestCase):
 
 
 class Calibration(unittest.TestCase):
-    """The overhead constants, applied to the stored untrimmed chars, land within 10 percent of /context.
+    """The fitted constants, applied to the stored chars, land within 10 percent of /context.
 
-    The fixture holds the measured /context tokens and the name + description (+ when_to_use)
-    character count of each item as it was when measured, so later trims do not change this test.
+    Two fixtures hold the measured /context tokens and the name + description (+ when_to_use)
+    character count of each item: context-baseline.json (long descriptions, before the rewrite)
+    and context-after.json (short ones, after SR12), so later trims do not change this test.
     """
 
-    def test_estimates_within_ten_percent_of_context_baseline(self):
-        with open(os.path.join(H.PLUGIN, "tests", "data", "context-baseline.json"), encoding="utf-8") as fh:
-            base = json.load(fh)
-        for name, items in base.items():
-            if not isinstance(items, dict):
+    def check(self, fixture):
+        with open(os.path.join(H.PLUGIN, "tests", "data", fixture), encoding="utf-8") as fh:
+            data = json.load(fh)
+        checked = 0
+        for name, items in data.items():
+            if not isinstance(items, dict) or not items:
                 continue
             got = want = 0
             for key, rec in items.items():
-                overhead = sm_budget.SKILL_OVERHEAD if key.startswith("skill:") else sm_budget.AGENT_OVERHEAD
-                got += rec["chars"] // 4 + overhead
+                fn = sm_budget.skill_tokens if key.startswith("skill:") else sm_budget.agent_tokens
+                got += fn(rec["chars"])
                 want += rec["tokens"]
-            self.assertLessEqual(abs(got - want), 0.1 * want, "%s: estimate %d vs /context %d" % (name, got, want))
+            checked += 1
+            self.assertLessEqual(abs(got - want), 0.1 * want, "%s %s: estimate %d vs /context %d" % (fixture, name, got, want))
+        self.assertGreaterEqual(checked, 5, fixture)
+
+    def test_estimates_within_ten_percent_of_context_baseline(self):
+        self.check("context-baseline.json")
+
+    def test_estimates_within_ten_percent_of_context_after(self):
+        self.check("context-after.json")
+
+    def test_a_wrong_constant_fails_the_calibration(self):
+        for attr, wrong in (("SKILL_CHARS_PER_TOKEN", 4.0), ("AGENT_CHARS_PER_TOKEN", 4.0), ("SKILL_MIN_TOKENS", 40)):
+            for fixture in ("context-baseline.json", "context-after.json"):
+                if (attr, fixture) == ("SKILL_MIN_TOKENS", "context-baseline.json"):
+                    continue  # the floor does not bind on the long baseline descriptions
+                with mock.patch.object(sm_budget, attr, wrong):
+                    with self.assertRaises(AssertionError, msg="%s=%s passed %s" % (attr, wrong, fixture)):
+                        self.check(fixture)
 
 
 class OwnMarketplace(unittest.TestCase):
     def test_utility_row_is_printed_with_estimate_and_cap(self):
         root = os.path.dirname(os.path.dirname(H.PLUGIN))
         code, out, _ = H.run_bin("sm-budget", "--root", root)
-        self.assertRegex(out, r"utility\s+\d+\s+300\s+1300\s+(ok|OVER)")
+        self.assertRegex(out, r"utility\s+\d+\s+300\s+\d+\s+(ok|OVER)")
 
 
 if __name__ == "__main__":

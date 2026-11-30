@@ -1,6 +1,6 @@
 ---
 name: {{name}}
-description: Use for <the work this agent does, 20 words or fewer>. Runs at the {{tier}} tier.
+description: <what it does, at most about 55 characters>
 model: {{model}}
 effort: {{effort}}
 tools: {{tools}}

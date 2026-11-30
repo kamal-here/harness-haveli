@@ -1,6 +1,6 @@
 ---
 name: state
-description: Use when you decide, verify, finish or hit a blocker
+description: Use when you make a decision, verify a fact, hit a blocker, finish something or pick next steps, or must check a remembered fact. Records it in the work STATE log with a source.
 allowed-tools: Bash(util-state *)
 ---
 # state
