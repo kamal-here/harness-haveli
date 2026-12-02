@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill, Agent]
 ---
 
-What is the default port of a Redis server?
+Research one quick fact and cite the source: which Python release first shipped tomllib?
