@@ -12,7 +12,7 @@ Contract:
     the license of the source; unless it is one of KNOWN_LICENSES (SPDX ids, any case) the license counts as unlicensed
     or unknown and the verdict is forced to study-only (a `forced` line says so). C is a git commit hash (7 to 64 hex
     digits) or `none` for a source that has none. Every ID must be in the source ledger. Prints the note path.
-    check reads NOTE (inside the research folder), re-checks the header, license rule included, and verifies the
+    check reads NOTE (a file directly in the research folder), re-checks the header, license rule included, and verifies the
     quotes. A quote is one blockquote line ending in its source id: `> exact words [s1]`. The id must be listed in the
     header, the next line must be blank or another `>` line (so no text joins the quote), and a note needs at least one
     quote. Each source is verified by research-sources, which prints FOUND, NOT FOUND, CHANGED or STALE.
@@ -163,8 +163,12 @@ def find_quotes(body, listed):
 
 def cmd_check(args):
     root, folder = research_sources.research_folder(args.dir)
+    path = os.path.abspath(args.note)
+    # the safefs root can be the whole work folder, so the note's own folder is checked here
+    if os.path.realpath(os.path.dirname(path)) != os.path.realpath(folder):
+        raise Fail("note %s is not in the research folder" % ascii(args.note))
     try:
-        text = safefs.read_text(root, os.path.abspath(args.note), limit=MAX_NOTE, errors="strict")
+        text = safefs.read_text(root, path, limit=MAX_NOTE, errors="strict")
     except (OSError, ValueError) as e:
         raise Fail("cannot read note %s: %s" % (ascii(args.note), research_sources._why(e)))
     header, body = parse_note(text)

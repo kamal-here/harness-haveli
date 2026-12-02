@@ -256,6 +256,22 @@ class Check(Base):
             f.write(self.read(self.name))
         self.assertRefused(self.sh(NOTE, "check", outside, "--dir", self.dir))
 
+    def test_default_folder_refuses_a_note_outside_research(self):
+        work = os.path.join(self.tmp, "proj", "WORKDIR", "w1")
+        research = os.path.join(work, "research")
+        os.makedirs(research)
+        with open(os.path.join(self.tmp, "proj", "WORKDIR", "CURRENT"), "w") as f:
+            f.write("w1\n")
+        proj = os.path.join(self.tmp, "proj")
+        r = self.sh(SOURCES, "add", "--url", "https://example.com", "--title", "t", "--grade", "vendor",
+                    "--file", self.page, cwd=proj)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.fill("> The cache is warm. [s1]")
+        for path in (os.path.join(work, "o.md"), os.path.join(research, "sources", "o.md")):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(self.read(self.name))
+            self.assertRefused(self.sh(NOTE, "check", path, cwd=proj))
+
     def test_the_ledger_is_untouched(self):
         with open(os.path.join(self.dir, "sources.jsonl"), encoding="utf-8") as f:
             rows = [json.loads(line) for line in f]
