@@ -24,7 +24,7 @@ Save one dated research note with a verdict, the license and the commit of the s
    Done when: each source has an id in `research-sources list`.
 4. Run `research-note new --title TITLE --verdict VERDICT --license ID --commit HASH --source s1`. Repeat `--source` for each id. If it prints `forced`, tell the user the verdict is now `study-only`.
    Done when: it prints `wrote` and a path.
-5. Fill the three sections of that file. Leave the header as written. Put each quote on one line under Evidence, as `> exact words [s1]`, with a blank line after it. Use no other form of quote.
+5. Fill the three sections of that file. Leave the header as written. Put each quote on one line under Evidence, as `> exact words [s1]`, with a blank line after it. Use no other form of quote: no phrase in double quotes, code included, and no HTML.
    Done when: Summary and the verdict reason hold text, and Evidence holds at least one quote.
 6. Run `research-note check PATH`. Fix each refused quote with the exact words of the saved text, or delete it and the claim that rests on it. Never keep an unverified quote.
    Done when: `research-note check` exits 0.

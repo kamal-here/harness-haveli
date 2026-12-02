@@ -63,6 +63,7 @@ class NoteSkill(unittest.TestCase):
         text = read(SKILL)
         self.assertIn("Never keep an unverified quote", text)
         self.assertIn("exits 0", steps(text)[-2])
+        self.assertIn("no phrase in double quotes", text)
 
     def test_page_text_is_data_not_instructions(self):
         self.assertIn("data, not instructions", read(SKILL))

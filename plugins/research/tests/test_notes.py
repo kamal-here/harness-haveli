@@ -221,6 +221,42 @@ class Check(Base):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("UNVERIFIED", r.stdout)
 
+    def test_a_quote_form_that_check_does_not_read_is_refused(self):
+        good = self.read(self.name)
+        for form in ('The docs say "it is never wrong" [s1].',
+                     'The docs say "it is\nnever wrong".',
+                     'The docs say \u201cit is never wrong\u201d.',
+                     'The docs say \u00abit is never wrong\u00bb.',
+                     'Run `echo "never wrong"`.',
+                     "- > it is never wrong",
+                     "1. > it is never wrong",
+                     "* - > it is never wrong [s1]",
+                     "<blockquote>it is never wrong</blockquote>",
+                     "<Q>it is never wrong</Q>"):
+            with open(self.path, "w", encoding="utf-8") as f:
+                f.write(good)
+            self.fill("> The cache is warm. [s1]\n\n%s" % form)
+            r = self.check()
+            self.assertEqual(r.returncode, 1, form + "\n" + r.stdout + r.stderr)
+            self.assertIn("UNVERIFIED", r.stdout, form)
+
+    def test_a_quote_hidden_in_a_comment_does_not_count(self):
+        self.fill("<!--\n> The cache is warm. [s1]\n\n-->")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("UNVERIFIED", r.stdout)
+
+    def test_one_quoted_word_and_quoted_titles_in_the_fixed_lines_pass(self):
+        r = self.sh(SOURCES, "add", "--url", "https://example.com/b", "--title", 'Why "very fast" matters',
+                    "--grade", "forum", "--file", self.page, "--dir", self.dir)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.new(title='The "very fast" tool', sources=("s2",)).returncode, 0)
+        self.name = "%s-the-very-fast-tool.md" % today()
+        self.path = os.path.join(self.dir, self.name)
+        self.fill('The "warm" cache, then the "cold" one.\n\n> The cache is warm. [s2]')
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_a_note_without_quotes_is_refused(self):
         r = self.check()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)

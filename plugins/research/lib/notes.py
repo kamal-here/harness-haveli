@@ -15,7 +15,8 @@ Contract:
     check reads NOTE (a file directly in the research folder), re-checks the header (every field filled, a real date,
     every source in the ledger, the license rule), and verifies the quotes. A quote is one blockquote line ending in its source id: `> exact words [s1]`. The id must be listed in the
     header, the next line must be blank or another `>` line (so no text joins the quote), and a note needs at least one
-    quote. Each source is verified by research-sources, which prints FOUND, NOT FOUND, CHANGED or STALE.
+    quote. Other quote forms are refused: two or more words in double quotes (code included), a blockquote inside a
+    list item, <blockquote>, <q> and HTML comments. Single quotes and italics are not detected. Each source is verified by research-sources, which prints FOUND, NOT FOUND, CHANGED or STALE.
   The research folder is --dir, else WORKDIR/<current work>/research. All note I/O goes through safefs.
 Exit codes: 0 ok, 1 check: a quote or the license rule failed, 2 usage error, unknown source id, a bad header, or a
 file that cannot be read or written (one line on stderr).
@@ -49,6 +50,10 @@ KNOWN_LICENSES = frozenset(x.lower() for x in (
 FIELDS = ("title", "date", "verdict", "license", "commit", "sources")
 COMMIT_RX = re.compile(r"^(none|[0-9a-fA-F]{7,64})$")
 QUOTE_RX = re.compile(r"^>\s*(.*\S)\s*\[(s[1-9][0-9]{0,5})\]$")
+# Quote forms that QUOTE_RX never sees: each is refused, so no quote goes unverified.
+LISTED_QUOTE_RX = re.compile(r"^(?:(?:[-*+]|[0-9]{1,9}[.)])\s+)+>")
+HTML_RX = re.compile(r"<!--|<\s*/?\s*(?:blockquote|q)\b", re.IGNORECASE)
+INLINE_RX = re.compile('"([^"]*)"|\u201c([^\u201d]*)\u201d|\u00ab([^\u00bb]*)\u00bb')
 MAX_TITLE = 200
 MAX_LICENSE = 100
 MAX_NOTE = 1024 * 1024
@@ -82,12 +87,15 @@ def free_path(folder, stem):
     return path
 
 
+def source_line(r):
+    return "- %s [%s] %s (%s)" % (
+        r["id"], r.get("grade", "?"), research_sources.normalise(str(r.get("url", ""))),
+        research_sources.normalise(str(r.get("title", ""))))
+
+
 def render(header, rows):
     lines = ["---"] + ["%s: %s" % (k, header[k]) for k in FIELDS] + ["---", "# " + header["title"], "", "Sources:"]
-    for r in rows:
-        lines.append("- %s [%s] %s (%s)" % (
-            r["id"], r.get("grade", "?"), research_sources.normalise(str(r.get("url", ""))),
-            research_sources.normalise(str(r.get("title", "")))))
+    lines += [source_line(r) for r in rows]
     lines += ["", "## Summary", "", "## Evidence", "", "## Reason for the verdict", ""]
     return "\n".join(lines)
 
@@ -167,6 +175,29 @@ def find_quotes(body, listed):
     return quotes, problems
 
 
+def unread_quotes(body, fixed):
+    """-> [problem line, ...] for quote forms outside `>` lines; `fixed` holds the lines `new` wrote itself."""
+    problems, para = [], []
+
+    def end_paragraph():
+        for m in INLINE_RX.finditer(" ".join(text for _, text in para)):
+            if len(m.group(m.lastindex).split()) > 1:
+                problems.append("UNVERIFIED line %d: words in double quotes; use a `> words [s1]` line" % para[0][0])
+                break
+        del para[:]
+
+    for n, line in body:
+        line = line.strip()
+        if not line or line.startswith(">") or line in fixed:
+            end_paragraph()
+            continue
+        if LISTED_QUOTE_RX.match(line) or HTML_RX.search(line):
+            problems.append("UNVERIFIED line %d: no quote in a list item, an HTML tag or a comment" % n)
+        para.append((n, line))
+    end_paragraph()
+    return problems
+
+
 def cmd_check(args):
     root, folder = research_sources.research_folder(args.dir)
     path = os.path.abspath(args.note)
@@ -180,9 +211,10 @@ def cmd_check(args):
     header, body = parse_note(text)
     listed = [s.strip() for s in header["sources"].split(",")]
     ledger = research_sources.read_ledger(root, folder)
-    for sid in listed:
-        research_sources.find_row(ledger, sid)  # a source the ledger does not hold is a forged header
+    # find_row refuses a source the ledger does not hold, so a forged header stops here
+    rows = [research_sources.find_row(ledger, sid) for sid in listed]
     quotes, problems = find_quotes(body, listed)
+    problems += unread_quotes(body, {"# " + header["title"]} | {source_line(r) for r in rows})
     if header["verdict"] != "study-only" and not license_known(header["license"]):
         problems.append("license %s is not recognised: the verdict must be study-only" % ascii(header["license"]))
     if not quotes and not problems:
