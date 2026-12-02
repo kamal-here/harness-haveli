@@ -40,6 +40,12 @@
       "source": "./plugins/docs-writing",
       "description": "Write plain docs: lint prose, compile release notes, audit a CLAUDE.md, and rewrite, explain or shape text without inventing facts.",
       "version": "0.1.0"
+    },
+    {
+      "name": "research",
+      "source": "./plugins/research",
+      "description": "Cited research for Claude Code: a source ledger that checks every quote against the saved page text.",
+      "version": "0.1.0"
     }
   ]
 }

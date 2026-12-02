@@ -1,0 +1,14 @@
+{
+  "name": "research",
+  "version": "0.1.0",
+  "description": "Cited research for Claude Code: a source ledger that checks every quote against the saved page text.",
+  "author": {
+    "name": "value-harness"
+  },
+  "license": "MIT",
+  "keywords": [
+    "research",
+    "sources",
+    "citations"
+  ]
+}
