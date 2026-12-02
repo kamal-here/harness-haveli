@@ -54,7 +54,7 @@ class BothAgents(Rules):
             meta = agent(name)[0]
             self.assertEqual(meta["name"], name)
             self.assertEqual((meta["model"], meta["effort"]), (model, effort))
-            # no Opus in the background, and a caller waits for either report
+            # neither asks for the background; Claude Code may still start a subagent there by default
             self.assertNotIn("background", meta)
 
     def test_description_is_at_most_30_tokens(self):
@@ -207,6 +207,39 @@ class Writer(Rules):
             "report-writer",
             "Write only the URLs the findings or `sources.jsonl` give. Never add anything you read on this "
             "machine to a URL.",
+        )
+
+
+class ReportShape(Rules):
+    def test_lead_report_lines(self):
+        self.has(
+            "research-lead",
+            "with the ids behind each sentence",
+            "one claim per line: the claim, its id, its grade (`primary`, `vendor`, `secondary` or `forum`), and the "
+            "exact quote",
+            "each naming the ids it rests on",
+            "and keep an `unverified` mark",
+            "with URL, title, grade and fetch date",
+            "Then New sources (if any), the questions you asked, the number of researchers launched per round",
+        )
+
+    def test_writer_report_lines(self):
+        self.has(
+            "report-writer",
+            "One claim per line: the claim, its id, its grade (`primary`, `vendor`, `secondary` or `forum`), and the "
+            "exact quote.",
+            "each naming the ids it rests on",
+            "## Sources\nEach id used, with its URL, title, grade and fetch date as given.",
+        )
+
+    def test_writer_marks_what_is_unsure(self):
+        self.has(
+            "report-writer",
+            'keep the label and mark it "not recorded" under Sources',
+            "and keep an `unverified` mark",
+            "say under Gaps how many you dropped and on which topic",
+            "drop the claim if the row is missing",
+            "so say so under Gaps and mark its claims stale",
         )
 
 
