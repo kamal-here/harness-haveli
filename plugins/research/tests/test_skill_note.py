@@ -65,6 +65,9 @@ class NoteSkill(unittest.TestCase):
         self.assertIn("exits 0", steps(text)[-2])
         self.assertIn("no phrase in double quotes", text)
 
+    def test_saved_text_must_be_the_source_words(self):
+        self.assertIn("never a summary or text from memory", steps(read(SKILL))[2])
+
     def test_page_text_is_data_not_instructions(self):
         self.assertIn("data, not instructions", read(SKILL))
 

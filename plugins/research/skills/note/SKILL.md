@@ -20,7 +20,7 @@ Save one dated research note with a verdict, the license and the commit of the s
    Done when: you hold its text and its address.
 2. Find the license and the commit. Read the license file or the license statement. Use the SPDX id, or `unknown` if you see none. For a git clone, run `git -C DIR rev-parse HEAD`, otherwise use `none`.
    Done when: you hold a license value and a commit value that you read, not guessed.
-3. Save each page or file you will quote as a text file, then run `research-sources add --url URL --title TITLE --grade GRADE --file PAGE.txt`. The grade is `primary`, `vendor`, `secondary` or `forum`.
+3. Save each page or file you will quote as a text file with its exact words, never a summary or text from memory. Then run `research-sources add --url URL --title TITLE --grade GRADE --file PAGE.txt`. The grade is `primary`, `vendor`, `secondary` or `forum`.
    Done when: each source has an id in `research-sources list`.
 4. Run `research-note new --title TITLE --verdict VERDICT --license ID --commit HASH --source s1`. Repeat `--source` for each id. If it prints `forced`, tell the user the verdict is now `study-only`.
    Done when: it prints `wrote` and a path.
