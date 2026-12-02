@@ -89,6 +89,15 @@ class AgentFiles(unittest.TestCase):
             # a blanket ban on names would stop a search for any product
             self.assertNotIn("no names", body)
 
+    def test_stale_sources_are_fetched_again_and_labelled_new(self):
+        for _name, _spec, _meta, body in self.each():
+            # research-sources calls a source stale after 12 months
+            self.assertIn("unless its `fetched` date is over 12 months old or too old for the question", body)
+            # a ledger id covers only its saved text; anything read live gets a new label
+            self.assertIn("Cite a ledger id such as [s1] only when", body)
+            self.assertIn("Label every other page you fetched [n1], [n2], even one whose URL is in the ledger", body)
+            self.assertIn("list it under New sources", body)
+
     def test_ids_come_from_research_sources(self):
         for _name, _spec, _meta, body in self.each():
             self.assertIn("research-sources", body)
