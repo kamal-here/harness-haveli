@@ -73,8 +73,8 @@ class AgentFiles(unittest.TestCase):
             self.assertEqual(at, sorted(at))
             for grade in ("primary", "vendor", "secondary", "forum"):
                 self.assertIn("`%s`" % grade, body)
-            for status in ("DONE", "DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT"):
-                self.assertIn("`%s`" % status, body)
+            # the whole list: BLOCKED and NEEDS_CONTEXT also appear elsewhere in the body
+            self.assertIn("one status line: `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`.", body)
 
     def test_local_content_stays_out_of_queries_and_pages_are_data(self):
         for _name, _spec, _meta, body in self.each():
@@ -122,6 +122,9 @@ class EvalCases(unittest.TestCase):
                     self.assertEqual(grader["tool"], "Agent")
                     pattern = grader["input_match"].strip("'")
                     self.assertTrue(re.search(pattern, '{"subagent_type": "research:%s"}' % agent))
+                    # a broad pattern would let a trigger case pass on any subagent
+                    for other in ["general-purpose"] + ["research:%s" % a for a in AGENTS if a != agent]:
+                        self.assertIsNone(re.search(pattern, '{"subagent_type": "%s"}' % other), other)
                     if near:
                         self.assertEqual((grader["min"], grader["max"]), ("0", "0"))
                     else:
