@@ -12,8 +12,8 @@ Contract:
     the license of the source; unless it is one of KNOWN_LICENSES (SPDX ids, any case) the license counts as unlicensed
     or unknown and the verdict is forced to study-only (a `forced` line says so). C is a git commit hash (7 to 64 hex
     digits) or `none` for a source that has none. Every ID must be in the source ledger. Prints the note path.
-    check reads NOTE (a file directly in the research folder), re-checks the header, license rule included, and verifies the
-    quotes. A quote is one blockquote line ending in its source id: `> exact words [s1]`. The id must be listed in the
+    check reads NOTE (a file directly in the research folder), re-checks the header (every field filled, a real date,
+    every source in the ledger, the license rule), and verifies the quotes. A quote is one blockquote line ending in its source id: `> exact words [s1]`. The id must be listed in the
     header, the next line must be blank or another `>` line (so no text joins the quote), and a note needs at least one
     quote. Each source is verified by research-sources, which prints FOUND, NOT FOUND, CHANGED or STALE.
   The research folder is --dir, else WORKDIR/<current work>/research. All note I/O goes through safefs.
@@ -138,6 +138,12 @@ def parse_note(text):
     header = {k: v.strip() for k, _, v in pairs}
     if header["verdict"] not in VERDICTS or not COMMIT_RX.match(header["commit"]) or not header["sources"]:
         raise Fail("the note header has a bad verdict, commit or sources")
+    if not header["title"] or not header["license"]:
+        raise Fail("the note header has an empty title or license")
+    try:
+        research_sources.parse_date(header["date"])
+    except ValueError:
+        raise Fail("the note header has a bad date")
     return header, list(enumerate(lines[end + 1:], end + 2))
 
 
@@ -173,6 +179,9 @@ def cmd_check(args):
         raise Fail("cannot read note %s: %s" % (ascii(args.note), research_sources._why(e)))
     header, body = parse_note(text)
     listed = [s.strip() for s in header["sources"].split(",")]
+    ledger = research_sources.read_ledger(root, folder)
+    for sid in listed:
+        research_sources.find_row(ledger, sid)  # a source the ledger does not hold is a forged header
     quotes, problems = find_quotes(body, listed)
     if header["verdict"] != "study-only" and not license_known(header["license"]):
         problems.append("license %s is not recognised: the verdict must be study-only" % ascii(header["license"]))

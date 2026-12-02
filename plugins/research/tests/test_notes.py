@@ -249,6 +249,17 @@ class Check(Base):
                 f.write(text)
             self.assertRefused(self.check())
 
+    def test_a_forged_header_value_exits_2(self):
+        self.fill("> The cache is warm. [s1]")
+        good = self.read(self.name)
+        for old, new in (("sources: s1", "sources: s1, s99"), ("sources: s1", "sources: s1, x"),
+                         ("date: %s" % today(), "date: never"), ("date: %s" % today(), "date: 2026-13-45"),
+                         ("title: n", "title: "), ("license: MIT", "license: ")):
+            self.assertIn(old, good)
+            with open(self.path, "w", encoding="utf-8") as f:
+                f.write(good.replace(old, new, 1))
+            self.assertRefused(self.check())
+
     def test_missing_note_and_note_outside_the_folder_exit_2(self):
         self.assertRefused(self.sh(NOTE, "check", os.path.join(self.dir, "nope.md"), "--dir", self.dir))
         outside = os.path.join(self.tmp, "o.md")
