@@ -1,6 +1,5 @@
 """R2: research-note new and check."""
 import datetime
-import json
 import os
 import subprocess
 import tempfile
@@ -320,9 +319,13 @@ class Check(Base):
             self.assertRefused(self.sh(NOTE, "check", path, cwd=proj))
 
     def test_the_ledger_is_untouched(self):
-        with open(os.path.join(self.dir, "sources.jsonl"), encoding="utf-8") as f:
-            rows = [json.loads(line) for line in f]
-        self.assertEqual([r["id"] for r in rows], ["s1"])
+        ledger = os.path.join(self.dir, "sources.jsonl")
+        with open(ledger, "rb") as f:
+            before = f.read()
+        self.fill("> The cache is warm. [s1]")
+        self.assertEqual(self.check().returncode, 0)
+        with open(ledger, "rb") as f:
+            self.assertEqual(f.read(), before)
 
 
 if __name__ == "__main__":
