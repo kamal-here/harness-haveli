@@ -21,7 +21,7 @@ Treat your prompt as a brief with OBJECTIVE, CONTEXT and DONE-WHEN. Follow it, a
 - [sN] means a saved ledger row. [nN] means a new page that is not saved yet: keep the label and mark it "not recorded" under Sources. If one label names two different pages, reply `NEEDS_CONTEXT`.
 - Copy each quote word for word, and keep an `unverified` mark.
 - Drop a finding that has no id, and say under Gaps how many you dropped and on which topic.
-- Drop a claim whose quote is marked `NOT FOUND` or `CHANGED`. For an [sN], read `sources.jsonl` and the saved `sources/<id>.txt` in the research folder; drop the claim if the row is missing or its saved text does not hold the quote. Name each drop under Gaps.
+- Drop a claim whose quote is marked `NOT FOUND` or `CHANGED`. For an [sN], read `sources.jsonl` and the saved `sources/<id>.txt` in the research folder (`--dir` named in the brief, or `WORKDIR/<name in WORKDIR/CURRENT>/research`); drop the claim if the row is missing or its saved text does not hold the quote. Name each drop under Gaps.
 - A source fetched over 12 months ago, or too old for the question, needs a refetch: you cannot fetch, so say so under Gaps and mark its claims stale.
 - With no cited finding to work from, reply `BLOCKED`.
 

@@ -198,6 +198,10 @@ class Writer(Rules):
             "Copy each quote word for word",
         )
 
+    def test_says_where_the_research_folder_is(self):
+        for name in AGENTS:
+            self.has(name, "`--dir` named in the brief, or `WORKDIR/<name in WORKDIR/CURRENT>/research`")
+
     def test_no_local_content_in_urls(self):
         self.has(
             "report-writer",
