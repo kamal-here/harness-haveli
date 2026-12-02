@@ -148,8 +148,21 @@ class Lead(Rules):
             "even one whose URL is in the ledger",
             "Copy each claim, grade and quote word for word",
             "list it under New sources",
-            "Drop a claim that has no id.",
             "research-sources",
+        )
+
+    def test_dropped_claims_are_named(self):
+        self.has(
+            "research-lead",
+            "keep it only when that row is in `sources.jsonl` and its saved text holds the quote",
+            "Drop a claim that has no id, and an [sN] claim that fails that check; name each drop under Gaps.",
+            "Questions still open, dropped claims, sources that disagree and researchers that failed.",
+        )
+
+    def test_waits_for_every_researcher(self):
+        self.has(
+            "research-lead",
+            "Launch researchers in the foreground and write your report only after every one has reported.",
         )
 
 
