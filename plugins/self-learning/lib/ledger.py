@@ -432,12 +432,22 @@ def _add_stop(state, used, row, earlier):
         state["runs"] += 1
     outcomes[row["outcome"]] = outcomes.get(row["outcome"], 0) + 1
     state["turns"] += max(0, row["turns"] - max((r["turns"] for r in same), default=0))
+    # A name can move out of "other" between two stops of a run, so the run's total caps what the names add.
+    left = max(0, sum(row["tools"].values()) - max((sum(r["tools"].values()) for r in same), default=0))
+    state["tool_calls"] += left
     for name, calls in row["tools"].items():
-        more = max(0, calls - max((r["tools"].get(name, 0) for r in same), default=0))
-        state["tool_calls"] += more
-        if name not in used and len(used) - (OTHER in used) >= USAGE_TOOLS:
-            name = OTHER
-        used[name] = used.get(name, 0) + more
+        more = min(left, max(0, calls - max((r["tools"].get(name, 0) for r in same), default=0)))
+        left -= more
+        _use(used, name, more)
+    if left:
+        _use(used, OTHER, left)
+
+
+def _use(used, name, calls):
+    """Add calls to a tool's total; past USAGE_TOOLS names a new one is counted as "other"."""
+    if name not in used and len(used) - (OTHER in used) >= USAGE_TOOLS:
+        name = OTHER
+    used[name] = used.get(name, 0) + calls
 
 
 # ---------------------------------------------------------------- CLI

@@ -297,6 +297,16 @@ class Counting(Base):
         self.assertEqual(s["tools"], {"Read": 6})
         self.assertEqual(s["outcomes"], {"done": 1})
 
+    def test_a_tool_that_leaves_other_between_stops_is_not_counted_twice(self):
+        first = {"T%02d" % i: 10 for i in range(ledger.ENTRY_TOOLS - 1)}
+        first.update(X=1, Y=1)                            # both are past the row cap, so both are in "other"
+        later = dict(first, X=20)                         # X now has its own name in the row
+        self.stop(session="s", run="a", tools=first)
+        self.stop(session="s", run="a", tools=later)
+        s = ledger.summary(self.data, "scout")
+        self.assertEqual(s["tool_calls"], sum(later.values()))
+        self.assertEqual(sum(s["tools"].values()), sum(later.values()))
+
     def test_same_run_id_in_another_session_or_no_run_id_is_a_new_run(self):
         self.stop(session="s1", run="a", turns=1)
         self.stop(session="s2", run="a", turns=1)
