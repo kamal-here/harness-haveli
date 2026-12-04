@@ -74,7 +74,9 @@ class FromTheLead(Case):
         for tool in TOOLS:
             for name in ("general-purpose", "Explore", "claude", "utility:specialist", "research:report-writer",
                          "research:research-lead", "other:web-researcher", "research:web-researcher-x",
-                         "Research:web-researcher", " web-researcher", "web-researcher\n"):
+                         "Research:web-researcher", " web-researcher", "web-researcher\n",
+                         # padded allowed names: only an exact match passes, so a stripped compare must fail here
+                         " research:web-researcher", "research:scout-researcher\n", "research:web-researcher\t"):
                 with self.subTest(tool=tool, name=name):
                     reason = self.denies(event(name, tool=tool))
                     self.assertIn(json.dumps(name), reason)
