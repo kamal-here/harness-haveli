@@ -9,49 +9,160 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
 INTAKE = os.path.join(PLUGIN, "bin", "research-intake")
 
-MIT = """MIT License
-
-Copyright (c) 2026 Someone
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
+GRANT_MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction.
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so"""
+WARRANTY = """THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+"""
+CONDITION = """, subject to the following conditions:
 
 The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
 """
-APACHE = "\n                                 Apache License\n                           Version 2.0, January 2004\n"
-BSD2 = ("Copyright (c) 2026, Someone\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with "
-        "or without\nmodification, are permitted provided that the following conditions are met:\n")
-BSD3 = BSD2 + "3. Neither the name of the copyright holder nor the names of its contributors may be used.\n"
-GRANT = "Permission to use, copy, modify, and/or distribute this software for any\npurpose with or without fee is hereby granted"
-ISC = "ISC License\n\n" + GRANT + ", provided that the above\ncopyright notice appears in all copies.\n"
-ZERO_BSD = "Zero-Clause BSD\n\n" + GRANT + ".\n"
+MIT = "MIT License\n\nCopyright (c) 2026 Someone\n\n" + GRANT_MIT + CONDITION + WARRANTY
+APACHE = """
+                                 Apache License
+                           Version 2.0, January 2004
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   9. Accepting Warranty or Additional Liability. ... by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+"""
+APACHE_NOTICE = """
+   Copyright 2026 Someone, Inc.
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+"""
+BSD_HEAD = ("Copyright (c) 2026, Someone\nAll rights reserved.\n\nRedistribution and use in source and binary forms, "
+            "with or without\nmodification, are permitted provided that the following conditions are met:\n\n"
+            "1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and "
+            "the following disclaimer.\n2. Redistributions in binary form must reproduce the above copyright notice,\n"
+            "   this list of conditions and the following disclaimer in the documentation\n   and/or other materials "
+            "provided with the distribution.\n")
+BSD_NAME = ("3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or "
+            "promote products derived from this software without specific prior written permission.\n")
+BSD_TAIL = """
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+"""
+BSD2 = BSD_HEAD + BSD_TAIL
+BSD3 = BSD_HEAD + BSD_NAME + BSD_TAIL
+ISC_GRANT = "Permission to use, copy, modify, and/or distribute this software for any\npurpose with or without fee is hereby granted"
+ISC_TAIL = """
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+"""
+ISC = ("ISC License\n\n" + ISC_GRANT + ", provided that the above\ncopyright notice and this permission notice appear "
+       "in all copies.\n" + ISC_TAIL)
+ZERO_BSD = "Zero-Clause BSD\n\n" + ISC_GRANT + ".\n" + ISC_TAIL
+UNLICENSE = ("""This is free and unencumbered software released into the public domain.
+
+Anyone is free to copy, modify, publish, use, compile, sell, or
+distribute this software, either in source code form or as a compiled
+binary, for any purpose, commercial or non-commercial, and by any
+means.
+
+In jurisdictions that recognize copyright laws, the author or authors
+of this software dedicate any and all copyright interest in the
+software to the public domain. We make this dedication for the benefit
+of the public at large and to the detriment of our heirs and
+successors. We intend this dedication to be an overt act of
+relinquishment in perpetuity of all present and future rights to this
+software under copyright law.
+
+""" + WARRANTY.replace("AUTHORS OR COPYRIGHT HOLDERS", "AUTHORS") +
+             "\nFor more information, please refer to <https://unlicense.org>\n")
+ZLIB = """Copyright (c) 2026 Someone
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+"""
+CC_END = "\n====\n\nCreative Commons may be contacted at creativecommons.org.\n"
+WHY = "<https://www.gnu.org/licenses/why-not-lgpl.html>.\n"
 
 RECOGNISED = {
     "MIT": MIT,
-    "MIT-0": "MIT No Attribution\n\nPermission is hereby granted, free of charge, to any person obtaining a copy.\n",
+    "MIT-0": "MIT No Attribution\n\n" + GRANT_MIT + ".\n\n" + WARRANTY,
     "Apache-2.0": APACHE,
     "BSD-2-Clause": BSD2,
     "BSD-3-Clause": BSD3,
     "ISC": ISC,
     "0BSD": ZERO_BSD,
-    "Unlicense": "This is free and unencumbered software released into the public domain.\n",
-    "CC0-1.0": "Creative Commons Legal Code\n\nCC0 1.0 Universal\n",
-    "CC-BY-4.0": "Attribution 4.0 International\n\n====\n",
-    "CC-BY-SA-4.0": "Attribution-ShareAlike 4.0 International\n\n====\n",
-    "MPL-2.0": "Mozilla Public License Version 2.0\n====\n",
-    "EPL-2.0": "Eclipse Public License - v 2.0\n",
-    "BSL-1.0": "Boost Software License - Version 1.0 - August 17th, 2003\n",
-    "Zlib": ("This software is provided 'as-is', without any express or implied warranty.\n"
-             "Altered source versions must be plainly marked as such.\n"),
-    "GPL-2.0-only": "GNU GENERAL PUBLIC LICENSE\n Version 2, June 1991\n",
-    "GPL-3.0-only": "GNU GENERAL PUBLIC LICENSE\n Version 3, 29 June 2007\n",
-    "LGPL-2.1-only": "GNU LESSER GENERAL PUBLIC LICENSE\n Version 2.1, February 1999\n",
-    "LGPL-3.0-only": "GNU LESSER GENERAL PUBLIC LICENSE\n Version 3, 29 June 2007\n",
-    "AGPL-3.0-only": "GNU AFFERO GENERAL PUBLIC LICENSE\n Version 3, 19 November 2007\n",
+    "Unlicense": UNLICENSE,
+    "CC0-1.0": "Creative Commons Legal Code\n\nCC0 1.0 Universal\n\n... with respect to this CC0 or use of the Work.\n",
+    "CC-BY-4.0": "Attribution 4.0 International" + CC_END,
+    "CC-BY-SA-4.0": "Attribution-ShareAlike 4.0 International" + CC_END,
+    "MPL-2.0": "Mozilla Public License Version 2.0\n====\n... as\n  defined by the Mozilla Public License, v. 2.0.\n",
+    "EPL-2.0": "Eclipse Public License - v 2.0\n\n... You may add additional accurate notices of\ncopyright ownership.\n",
+    "BSL-1.0": "Boost Software License - Version 1.0 - August 17th, 2003\n\n... OR OTHER\nDEALINGS IN THE SOFTWARE.\n",
+    "Zlib": ZLIB,
+    "GPL-2.0-only": ("GNU GENERAL PUBLIC LICENSE\n Version 2, June 1991\n\n... use the GNU Lesser General\nPublic "
+                     "License instead of this License.\n"),
+    "GPL-3.0-only": "GNU GENERAL PUBLIC LICENSE\n Version 3, 29 June 2007\n\n... please read\n" + WHY,
+    "LGPL-2.1-only": ("GNU LESSER GENERAL PUBLIC LICENSE\n Version 2.1, February 1999\n\n... Ty Coon, President of "
+                      "Vice\n\nThat's all there is to it!\n"),
+    "LGPL-3.0-only": ("GNU LESSER GENERAL PUBLIC LICENSE\n Version 3, 29 June 2007\n\n... permanent authorization for "
+                      "you to choose that version for the\nLibrary.\n"),
+    "AGPL-3.0-only": ("GNU AFFERO GENERAL PUBLIC LICENSE\n Version 3, 19 November 2007\n\n... see\n"
+                      "<https://www.gnu.org/licenses/>.\n"),
+}
+# Forms seen in real clones: each is the same license, written a little differently.
+VARIANTS = {
+    "no-final-period": (MIT.rstrip().rstrip("."), "MIT"),
+    "year-first": ("# The MIT License (MIT)\n\nCopyright 2026 (c) Someone\n\n" + GRANT_MIT + CONDITION + WARRANTY, "MIT"),
+    "apache-notice": (APACHE + APACHE_NOTICE, "Apache-2.0"),
+    "apache-appendix": (APACHE + "\n   APPENDIX: How to apply the Apache License to your work.\n" + APACHE_NOTICE,
+                        "Apache-2.0"),
+    "apache-then-copyright": (APACHE + "\nCopyright 2026 Someone\n", "Apache-2.0"),
 }
 UNRECOGNISED = {
     "empty": "",
@@ -62,9 +173,23 @@ UNRECOGNISED = {
     "non-commercial": MIT + "\nThe Software is for non-commercial use only.\n",
     "split": "Portions of this software are licensed as follows:\n\n" + MIT,
     "buried": "Terms of the vendor agreement apply.\n" + "x " * 3000 + MIT,
-    "bsd4": BSD3 + "4. All advertising materials mentioning features of this software must display this.\n",
-    "cc-nc": "Attribution-NonCommercial 4.0 International\n",
+    "bsd4": BSD3.replace(BSD_NAME, BSD_NAME + "4. All advertising materials mentioning this software must say so.\n"),
+    "cc-nc": "Attribution-NonCommercial 4.0 International" + CC_END,
     "busl": "Business Source License 1.1\n\nChange License: Apache License, Version 2.0, January 2004\n",
+    "good-not-evil": MIT + "The Software shall be used for Good, not Evil.\n",
+    "narrowed-grant": MIT.replace("without restriction", "for personal projects"),
+    "added-condition": MIT.replace("portions of the Software.", "portions of the Software. Hosting it is forbidden."),
+    "added-before": "MIT License\n\nStudents may use this; companies must pay.\n\n" + MIT,
+    "term-as-copyright": "Copyright (c) Someone, for personal use\n" + MIT,
+    "bsd-added-clause": BSD2.replace(BSD_TAIL, "3. Military use is forbidden.\n" + BSD_TAIL),
+    "names-apache": "Proprietary. Some parts are under the\nApache License, Version 2.0, January 2004\n",
+    "names-gpl": "No reuse. This is not under the GNU General Public License Version 3, sorry.\n" + WHY,
+    "gpl-added-after": RECOGNISED["GPL-3.0-only"] + "\nHosting this as a service needs our written consent.\n",
+    "apache-added-after": APACHE + "\nAdditional terms: hosting is forbidden.\n",
+    "apache-added-clause": APACHE.replace("END OF", "10. Hosting is forbidden.\n\n   END OF"),
+    "apache-noncommercial": APACHE.replace("TERMS AND", "For non-commercial use only.\n   TERMS AND"),
+    "apache-header-only": "Apache License\nVersion 2.0, January 2004\n",
+    "two-in-one": APACHE + "\n---\n\n" + MIT,
 }
 
 
@@ -185,6 +310,12 @@ class Licenses(Base):
         rows = self.rows()
         self.assertEqual({n: r["license"] for n, r in rows.items()}, {n: n for n in RECOGNISED})
         self.assertEqual({r["reuse"] for r in rows.values()}, {"adapt allowed"})
+
+    def test_variant_forms_of_a_license_are_recognised(self):
+        for name, (text, _) in VARIANTS.items():
+            self.plain(name, {"LICENSE": text})
+        rows = self.rows()
+        self.assertEqual({n: r["license"] for n, r in rows.items()}, {n: w for n, (_, w) in VARIANTS.items()})
 
     def test_unrecognised_texts_are_study_only(self):
         for name, text in UNRECOGNISED.items():

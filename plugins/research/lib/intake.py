@@ -8,10 +8,13 @@ Contract:
     An entry is a direct subfolder of FOLDER. A subfolder with no .git and no license file that holds clones is a group:
     its subfolders are the entries (one level only). A FOLDER that has .git is the only entry, `.`. Hidden folders and
     links are not entries (a link prints a `skipped link` line).
-    license: from the header text of the license files (LICENSE, LICENCE, COPYING, UNLICENSE, with any suffix) in the
+    license: from the text of the license files (LICENSE, LICENCE, COPYING, UNLICENSE, with any suffix) in the
     entry's top folder: an SPDX id, `unknown`, or `mixed: A, B` for different licenses. Only a recognised single license
-    gives `adapt allowed`; everything else is `study-only`. A manifest or README never decides. GPL files do not say
-    "only" or "or later", so they are reported as -only.
+    gives `adapt allowed`; everything else is `study-only`. A short license (MIT, MIT-0, BSD, ISC, 0BSD, Zlib,
+    Unlicense) must match whole, after its title and copyright lines; a long one (Apache, GNU, MPL, EPL, BSL, CC) must
+    open with its title and close with its own last words. So an added or changed term gives `unknown`, except a change
+    inside the body of a long license that none of the rider words show. A manifest or README never decides. GPL files
+    do not say "only" or "or later", so they are reported as -only.
     commit, committed: HEAD of a clone and its committer date; `none` without .git; `unknown` when .git is a file or a
     link, or borrows from another folder.
     Writes <research>/intake-<folder name>.md (replaced on a rerun) and prints the counts and its path. The research
@@ -46,59 +49,151 @@ Fail = research_sources.Fail
 LICENSE_RX = re.compile(r"^(?:licen[cs]e|copying|unlicense)(?:[._-].*)?$", re.IGNORECASE)
 README_RX = re.compile(r"^readme(?:\..*)?$", re.IGNORECASE)
 HASH_RX = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
-HEAD_CHARS = 1500      # the header: where a license names or grants itself
-TITLE_CHARS = 200      # a GNU or Creative Commons title is the first thing in its file
 MAX_ENTRIES = 2000
-# Terms that narrow an otherwise open text, wherever they stand.
+MAX_BODY = 60000       # longer than any license here; also bounds the matching time on a hostile file
+# Terms that narrow an otherwise open text, wherever they stand. Used for the long texts, which are not matched whole.
 RIDER_RX = re.compile(r"commons clause|non-commercial|noncommercial (?:use|purposes)|business source license|polyform|"
                       r"commercial license|enterprise license|licensed as follows|portions of this software|"
                       r"all advertising materials")
-ISC_RX = re.compile(r"permission to use, copy, modify, and(?:/or)? distribute this software for any purpose with or "
-                    r"without fee is hereby granted(, provided that)?")
-TITLES = (
-    ("gnu affero general public license version 3,", "AGPL-3.0-only"),
-    ("gnu lesser general public license version 3,", "LGPL-3.0-only"),
-    ("gnu lesser general public license version 2.1,", "LGPL-2.1-only"),
-    ("gnu general public license version 3,", "GPL-3.0-only"),
-    ("gnu general public license version 2,", "GPL-2.0-only"),
-    ("attribution 4.0 international", "CC-BY-4.0"),
-    ("attribution-sharealike 4.0 international", "CC-BY-SA-4.0"),
-    ("cc0 1.0 universal", "CC0-1.0"),
-)
-HEADERS = (
-    ("apache license version 2.0, january 2004", "Apache-2.0"),
-    ("mozilla public license version 2.0", "MPL-2.0"),
-    ("eclipse public license - v 2.0", "EPL-2.0"),
-    ("boost software license - version 1.0", "BSL-1.0"),
-    ("this is free and unencumbered software released into the public domain", "Unlicense"),
-    ("mit no attribution", "MIT-0"),
-)
+
+# Lines that may stand before a license text: a short title, a copyright notice, a rule.
+PREAMBLE_RX = re.compile(
+    r"\(the mit license\)|(?:the )?(?:mit|mit no attribution|isc|0bsd|bsd|zlib|zero-clause bsd|bsd zero clause|bsd [23]-clause|"
+    r"[23]-clause bsd)(?: (?:new|or|revised|simplified))*(?: license)?(?: \((?:mit|expat|isc|0bsd|zlib)\))?|"
+    r"license|all rights reserved\.?|[=~-]+|(?:portions )?(?:copyright|\(c\)|©)(?: .*)?")
+# A copyright line may also follow a text, but only with a year or a (c) mark: a wrapped sentence can start `copyright`.
+TRAILER_RX = re.compile(r"[=~-]+|all rights reserved\.?|(?:copyright )?(?:\(c\)|©|[0-9]{4})(?: .*)?|"
+                        r"copyright (?:\(c\)|©|[0-9]{4})(?: .*)?")
+# A "copyright" line with one of these words may be a term in disguise.
+TERM_RX = re.compile(r"\b(?:only|not|no(?! attribution)|may|must|shall|except|unless|use|used|usage|commercial\w*|prohibit\w*|"
+                     r"forbid\w*|permi\w*|licen[sc]ed)\b")
+
+# The short licenses must match from their first word to their last, so that no condition can be added or changed.
+_GRANT = (r"permission is hereby granted, free of charge, to any person obtaining a copy of this software and "
+          r"associated documentation files \(the software\), to deal in the software without restriction, including "
+          r"without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell "
+          r"copies of the software, and to permit persons to whom the software is furnished to do so")
+_WARRANTY = (r"the software is provided as is, without warranty of any kind, express or implied, including but not "
+             r"limited to the warranties of merchantability, fitness for a particular purpose and non-?infringement\. "
+             r"in no event shall [a-z ]{1,60} be liable for any claim, damages or other liability, whether in an action "
+             r"of contract, tort or otherwise, arising from, out of or in connection with the software or the use or "
+             r"other dealings in the software\.?")
+_ISC = r"permission to use, copy, modify, and(?:/or)? distribute this software for any purpose with or without fee is "
+_ISC_END = (r" the software is provided as is and [a-z ]{1,40} disclaims all warranties with regard to this software "
+            r"including all implied warranties of merchantability and fitness\. in no event shall [a-z ]{1,40} be "
+            r"liable for any special, direct, indirect, or consequential damages or any damages whatsoever resulting "
+            r"from loss of use, data or profits, whether in an action of contract, negligence or other tortious action, "
+            r"arising out of or in connection with the use or performance of this software\.")
+_ITEM = r" (?:(?:[0-9]\.|-|•) )?"
+_BSD = (r"redistribution and use in source and binary forms, with or without modification, are permitted provided "
+        r"that the following conditions are met:" +
+        _ITEM + r"redistributions of source code must retain the above copyright notice, this list of conditions and "
+        r"the following disclaimer\." +
+        _ITEM + r"redistributions in binary form must reproduce the above copyright notice, this list of conditions "
+        r"and the following disclaimer in the documentation and/or other materials provided with the distribution\.")
+_BSD3 = (_ITEM + r"neither the name of [^:;]{1,120}? nor the names of [a-z ]{1,40} may be used to endorse or promote "
+         r"products derived from this software without specific prior written permission\.")
+_BSD_END = (r" this software is provided by [^:;]{1,100}? as is and any express(?:ed)? or implied warranties, "
+            r"including, but not limited to, the implied warranties of merchantability and fitness for a particular "
+            r"purpose are disclaimed\. in no event shall [^:;]{1,100}? be liable for any direct, indirect, incidental, "
+            r"special, exemplary, or consequential damages \(including, but not limited to, procurement of substitute "
+            r"goods or services; loss of use, data, or profits; or business interruption\) however caused and on any "
+            r"theory of liability, whether in contract, strict liability, or tort \(including negligence or otherwise\) "
+            r"arising in any way out of the use of this software, even if advised of the possibility of such damage\.")
+_ZLIB = (r"this software is provided as-is, without any express or implied warranty\. in no event will the authors be "
+         r"held liable for any damages arising from the use of this software\. permission is granted to anyone to use "
+         r"this software for any purpose, including commercial applications, and to alter it and redistribute it "
+         r"freely, subject to the following restrictions: 1\. the origin of this software must not be misrepresented; "
+         r"you must not claim that you wrote the original software\. if you use this software in a product, an "
+         r"acknowledgment in the product documentation would be appreciated but is not required\. 2\. altered source "
+         r"versions must be plainly marked as such, and must not be misrepresented as being the original software\. "
+         r"3\. this notice may not be removed or altered from any source distribution\.")
+_UNLICENSE = (r"this is free and unencumbered software released into the public domain\. anyone is free to copy, "
+              r"modify, publish, use, compile, sell, or distribute this software, either in source code form or as a "
+              r"compiled binary, for any purpose, commercial or non-commercial, and by any means\. in jurisdictions "
+              r"that recognize copyright laws, the author or authors of this software dedicate any and all copyright "
+              r"interest in the software to the public domain\. we make this dedication for the benefit of the public "
+              r"at large and to the detriment of our heirs and successors\. we intend this dedication to be an overt "
+              r"act of relinquishment in perpetuity of all present and future rights to this software under copyright "
+              r"law\. " + _WARRANTY + r"(?: for more information, please refer to <?https?://unlicense\.org/?>?)?")
+WHOLE = tuple((re.compile(rx), spdx) for rx, spdx in (
+    (_GRANT + r", subject to the following conditions: the above copyright notice and this permission notice"
+     r"(?: \(including the next paragraph\))? shall be included in all copies or substantial portions of the "
+     r"software\. " + _WARRANTY, "MIT"),
+    (_GRANT + r"\. " + _WARRANTY, "MIT-0"),
+    (_ISC + r"hereby granted, provided that the above copyright notice and this permission notice appear in all "
+     r"copies\." + _ISC_END, "ISC"),
+    (_ISC + r"hereby granted\." + _ISC_END, "0BSD"),
+    (_BSD + _BSD_END, "BSD-2-Clause"),
+    (_BSD + _BSD3 + _BSD_END, "BSD-3-Clause"),
+    (_ZLIB, "Zlib"),
+    (_UNLICENSE, "Unlicense"),
+))
+# The long licenses: the text must open with the title and close with the license's own last words, so that a text
+# which only names the license, or has terms before or after it, is not taken for it.
+# What may follow the Apache terms: the appendix, or the notice it asks for. Nothing else.
+_APACHE_TAIL = (r"(?: appendix: how to apply .*limitations under the license\.|(?: copyright [^:;]{1,80}?)? licensed "
+                r"under the apache license, version 2\.0 \(the license\); you may not use this file except in "
+                r"compliance with the license\. you may obtain a copy of the license at "
+                r"https?://www\.apache\.org/licenses/license-2\.0 unless required by applicable law or agreed to in "
+                r"writing, software distributed under the license is distributed on an as is basis, without warranties "
+                r"or conditions of any kind, either express or implied\. see the license for the specific language "
+                r"governing permissions and limitations under the license\.)")
+_GNU_END = r"(?:why-not-lgpl\.html>?\.|public license instead of this license\.|end of terms and conditions)"
+_CC_END = r"creative commons may be contacted at creativecommons\.org\."
+LONG = tuple((re.compile(title), re.compile("(?:%s)$" % end), spdx) for title, end, spdx in (
+    (r"apache license version 2\.0, january 2004",
+     r"additional liability\.(?: end of terms and conditions" + _APACHE_TAIL + "?)?", "Apache-2.0"),
+    (r"gnu affero general public license version 3,",
+     r"<?https?://www\.gnu\.org/licenses/>?\.|end of terms and conditions", "AGPL-3.0-only"),
+    (r"gnu lesser general public license version 3,", r"choose that version for the library\.", "LGPL-3.0-only"),
+    (r"gnu lesser general public license version 2\.1,", r"thats all there is to it!|end of terms and conditions",
+     "LGPL-2.1-only"),
+    (r"gnu general public license version 3,", _GNU_END, "GPL-3.0-only"),
+    (r"gnu general public license version 2,", _GNU_END, "GPL-2.0-only"),
+    (r"(?:creative commons )?attribution 4\.0 international", _CC_END, "CC-BY-4.0"),
+    (r"(?:creative commons )?attribution-sharealike 4\.0 international", _CC_END, "CC-BY-SA-4.0"),
+    (r"(?:creative commons legal code )?cc0 1\.0 universal", r"with respect to this cc0 or use of the work\.",
+     "CC0-1.0"),
+    (r"mozilla public license,? version 2\.0", r"as defined by the mozilla public license, v\. 2\.0\.",
+     "MPL-2.0"),
+    (r"eclipse public license - v 2\.0", r"notices of copyright ownership\.", "EPL-2.0"),
+    (r"boost software license - version 1\.0", r"dealings in the software\.", "BSL-1.0"),
+))
 
 
 # ---------------------------------------------------------------- licenses
 
+def plain(line):
+    """One line without quote and markdown marks, in lower case with single spaces."""
+    line = re.sub("[\"'`*_‘’“”﻿]", "", line)
+    return research_sources.normalise(line).lstrip("#> ").lower()
+
+
+def body_of(text):
+    """-> the license text itself, as one line: without the title and copyright lines around it."""
+    lines = [line for line in map(plain, text.splitlines()) if line]
+    start, end = 0, len(lines)
+    while start < end and PREAMBLE_RX.fullmatch(lines[start]) and not TERM_RX.search(lines[start]):
+        start += 1
+    while end > start and TRAILER_RX.fullmatch(lines[end - 1]) and not TERM_RX.search(lines[end - 1]):
+        end -= 1
+    return " ".join(lines[start:end])
+
+
 def detect(text):
-    """-> the SPDX id the header of a license text shows, or `unknown`."""
-    low = research_sources.normalise(text).lower()
-    if RIDER_RX.search(low):
+    """-> the SPDX id a license text is, or `unknown` (also for a known license with something added)."""
+    body = body_of(text)
+    if len(body) > MAX_BODY:
         return "unknown"
-    head = low[:HEAD_CHARS]
-    for needle, spdx in TITLES:
-        if needle in head[:TITLE_CHARS]:
+    for rx, spdx in WHOLE:
+        if rx.fullmatch(body):
             return spdx
-    for needle, spdx in HEADERS:
-        if needle in head:
-            return spdx
-    if "permission is hereby granted, free of charge, to any person obtaining a copy" in head:
-        kept = "the above copyright notice and this permission notice shall be included" in low
-        return "MIT" if kept else "unknown"
-    isc = ISC_RX.search(head)
-    if isc:
-        return "ISC" if isc.group(1) else "0BSD"
-    if "redistribution and use in source and binary forms, with or without modification, are permitted" in head:
-        return "BSD-3-Clause" if "neither the name" in low or "endorse or promote" in low else "BSD-2-Clause"
-    if "this software is provided 'as-is'" in head and "altered source versions" in low:
-        return "Zlib"
+    if RIDER_RX.search(body):
+        return "unknown"
+    for title, end, spdx in LONG:
+        if title.match(body):
+            return spdx if end.search(body) else "unknown"
     return "unknown"
 
 
