@@ -167,6 +167,12 @@ class AskGates(unittest.TestCase):
         self.assertIn("never edit it afterwards", save)
         self.assertIn("a summary, an excerpt or an answer about the page, do not save it", save)
 
+    def test_a_redirect_cannot_get_round_the_url_check(self):
+        # the user approves the URL in the command; a fetch that follows redirects by itself opens another one
+        save = step("Save each new page")[1]
+        self.assertIn("Do not let a fetch command follow redirects by itself (no `curl -L`)", save)
+        self.assertIn("a redirect target is a new URL, checked by the same rule", save)
+
     def test_a_failed_quote_is_not_published(self):
         verify = step("Verify every quote")[1]
         for needle in ("only if its quote prints `FOUND`", "`NOT FOUND`", "`CHANGED`", "`STALE`",
