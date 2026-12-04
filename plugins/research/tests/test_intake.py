@@ -2,12 +2,17 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
 INTAKE = os.path.join(PLUGIN, "bin", "research-intake")
+sys.path.insert(0, os.path.join(PLUGIN, "lib"))
+
+import intake  # noqa: E402
 
 GRANT_MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -443,6 +448,39 @@ class Layout(Base):
         rows = self.rows()
         self.assertEqual({n: r["source url"] for n, r in rows.items()}, {n: w for n, (_, w) in urls.items()})
         self.assertNotIn("pw@", self.index())
+
+
+class Borrowed(Base):
+    """`borrows` is given a plain folder laid out like a git folder."""
+
+    def store(self, name, *files):
+        path = os.path.join(self.tmp, name)
+        for f in ("objects/ab/cd", "refs/heads/main") + files:
+            write(os.path.join(path, f), "x")
+        return path
+
+    def test_own_objects_and_refs_are_not_borrowed(self):
+        self.assertFalse(intake.borrows(self.store("own")))
+
+    def test_an_alternates_file_borrows_objects(self):
+        for name in ("alternates", "http-alternates"):
+            self.assertTrue(intake.borrows(self.store(name, "objects/info/" + name)), name)
+
+    def test_a_link_below_objects_or_refs_borrows(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        for n, link in enumerate(("refs/tags", "objects/pack", "refs/heads/other")):
+            store = self.store("s%d" % n)
+            os.symlink(outside, os.path.join(store, link))
+            self.assertTrue(intake.borrows(store), link)
+
+    def test_a_clone_that_borrows_has_no_git_folder_of_its_own(self):
+        repo = os.path.join(self.dump, "a")
+        make_repo(repo, {"f": "x"})
+        self.assertIsNotNone(intake.own_git_dir(repo))
+        with mock.patch.object(intake, "borrows", return_value=True):
+            self.assertIsNone(intake.own_git_dir(repo))
+            self.assertEqual(intake.last_commit("git", repo), ("unknown", "-"))
 
 
 class NothingRuns(Base):

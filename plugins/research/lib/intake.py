@@ -230,8 +230,19 @@ def license_of(repo):
 
 # ---------------------------------------------------------------- git, read-only
 
+def borrows(gd):
+    """True when the git folder gd takes objects or refs from elsewhere: an alternates file, or a link below them."""
+    if any(os.path.lexists(os.path.join(gd, "objects", "info", n)) for n in ("alternates", "http-alternates")):
+        return True
+    for top in ("objects", "refs"):
+        for base, dirs, files in os.walk(os.path.join(gd, top)):
+            if any(os.path.islink(os.path.join(base, n)) for n in dirs + files):
+                return True
+    return False
+
+
 def own_git_dir(repo):
-    """-> repo/.git when it is a real folder that borrows nothing through a link or commondir, else None."""
+    """-> repo/.git when it is a real folder that borrows nothing through a link, commondir or alternates, else None."""
     gd = os.path.join(repo, ".git")
     try:
         if not stat.S_ISDIR(os.lstat(gd).st_mode):
@@ -242,7 +253,7 @@ def own_git_dir(repo):
         return None
     if any(os.path.islink(os.path.join(gd, n)) for n in ("HEAD", "config", "objects", "refs", "packed-refs")):
         return None
-    return gd
+    return None if borrows(gd) else gd
 
 
 def git_env():
