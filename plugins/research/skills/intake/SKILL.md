@@ -21,7 +21,7 @@ Index a folder of clones, then write notes on the repos the user picks. The fold
    Done when: the user has named the repos and verdicts, or none.
 4. For each picked repo, take its files from the `quote from` column only; do not open other links or files for quotes. Run `research-sources add --url URL --title TITLE --grade primary --file FILE` for each file you quote. URL is the `source url` column; if it is `-`, ask the user for it.
    Done when: each picked repo has a source id, or is reported as left out with the reason.
-5. Write one note per picked repo: `research-note new --title TITLE --verdict VERDICT --license ID --commit HASH --source s1`. ID is the `license` column, and `unknown` for a `study-only` entry. HASH is the `commit` column, and `none` if it says `unknown`. Fill the three sections; leave the header. Put each quote on one line under Evidence as `> exact words [s1]` with a blank line after it, and use no double-quoted phrase or HTML.
+5. Write one note per picked repo: `research-note new --title TITLE --verdict VERDICT --license ID --commit HASH --source SID`. SID is an id that step 4 printed for this repo; repeat `--source` for each. ID is the `license` column, and `unknown` for a `study-only` entry. HASH is the `commit` column, and `none` if it says `unknown`. Fill the three sections; leave the header. Put each quote on one line under Evidence as `> exact words [SID]` with a blank line after it, and use no double-quoted phrase or HTML.
    Done when: each note has a summary, a verdict reason and at least one quote.
 6. Run `research-note check PATH` on each note. Fix a refused quote with the exact words of the saved text, or delete it and the claim that rests on it.
    Done when: `research-note check` exits 0 for every note.

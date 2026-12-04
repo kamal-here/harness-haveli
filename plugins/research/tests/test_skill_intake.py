@@ -56,6 +56,12 @@ class IntakeSkill(unittest.TestCase):
         self.assertIn("Ask which repos", text)
         self.assertIn("one note per picked repo", text)
 
+    def test_a_note_cites_the_ids_of_its_own_repo(self):
+        text = read()
+        self.assertIn("--source SID", text)
+        self.assertIn("SID is an id that step 4 printed for this repo", text)
+        self.assertNotRegex(text, r"\bs[0-9]+\b")
+
     def test_study_only_cannot_be_raised(self):
         self.assertIn("Never raise a `study-only` entry", read())
 
