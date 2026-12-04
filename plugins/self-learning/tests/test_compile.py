@@ -132,6 +132,14 @@ class MoneyPath(Base):
                      "---\nnote:\n  money_path: false\n---\n" + BODY):
             self.assertTrue(agentfiles.money_path(text), text)
 
+    def test_a_value_that_only_starts_with_false_counts_as_money_path(self):
+        for front in ("money_path: false\n  or true", "money_path: false\n\n# note\n  or true",
+                      'money_path: false\n"money_path": true', "money_path: false\n'money_path': true",
+                      "money_path:false", "money_path: false "):
+            self.assertTrue(agentfiles.money_path("---\n%s\n---\n%s" % (front, BODY)), repr(front))
+        for front in ("money_path: false\nowner: me", "# money_path is required\nmoney_path: false\n# done"):
+            self.assertFalse(agentfiles.money_path("---\n%s\n---\n%s" % (front, BODY)), repr(front))
+
     def test_a_money_path_agent_is_flagged_manual_only(self):
         for value in ("true", None):
             self.drafts("digest", goal_text=goal(value))

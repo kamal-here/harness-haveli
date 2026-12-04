@@ -62,7 +62,7 @@ MANUAL = "Money path: learning for this agent is manual only. The user decides o
 
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _TOOL = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,127}")
-_MONEY = re.compile(r"money_path[ \t]*:(.*)")
+_NOT_MONEY = re.compile(r"money_path:[ \t]+false(?:[ \t]+#.*)?[ \t]*")
 _BOX = re.compile(r"[-*]\s+\[[ xX]\]\s*(.*)")
 _PLACEHOLDER = re.compile(r"<[^<>]*>")
 
@@ -84,9 +84,14 @@ def _split(text):
 
 
 def money_path(goal_text):
-    """False only for exactly one top-level `money_path: false` in the frontmatter."""
-    values = [m.group(1) for m in map(_MONEY.match, _split(goal_text)[0]) if m]
-    return not (len(values) == 1 and re.sub(r"\s#.*$", "", values[0]).strip() == "false")
+    """False only for exactly one top-level `money_path: false` in the frontmatter, with no continuation line.
+    Any other line that names money_path (a quoted key, a second value) makes it a money path."""
+    lines = [l for l in _split(goal_text)[0] if l.strip() and not l.lstrip().startswith("#")]
+    hits = [i for i, l in enumerate(lines) if "money_path" in l]
+    if len(hits) != 1 or not _NOT_MONEY.fullmatch(lines[hits[0]]):
+        return True
+    following = lines[hits[0] + 1:hits[0] + 2]
+    return bool(following) and following[0][0].isspace()     # an indented line would extend the value
 
 
 def goal_problems(goal_text):
