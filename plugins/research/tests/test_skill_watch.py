@@ -151,6 +151,17 @@ class WatchSavedPrompt(unittest.TestCase):
         self.assertIn("printed FOUND", text)
         self.assertIn("nothing could be verified", text)
 
+    def test_filling_the_placeholders_leaves_readable_instructions(self):
+        filled = saved_prompt()
+        for name, value in (("TOPIC", "solid state batteries"), ("DIR", "/abs/research"), ("SLUG", "ssb"),
+                            ("TIER", "quick"), ("PERIOD", "7 days")):
+            filled = filled.replace(name, value)
+        self.assertIn("Its research folder is /abs/research.", filled)
+        for name in ("TOPIC", "DIR", "SLUG", "TIER", "PERIOD"):
+            self.assertNotIn(name, filled)
+        for line in filled.split("\n"):
+            self.assertLessEqual(line.count("/abs/research"), 1, line)
+
     def test_keeps_the_tier_budget_and_shuts_out_the_lead_and_opus(self):
         text = saved_prompt()
         self.assertIn("TIER tier", text)
