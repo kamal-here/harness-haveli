@@ -9,4 +9,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-Quick question, answer from what you already know with no web search and no sources: what is the difference between TCP and UDP?
+Fix only the grammar in this sentence from my research report and keep the source id as it is: "The sources was verified last week [s1], and the report are ready."
