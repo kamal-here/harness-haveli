@@ -336,6 +336,14 @@ def origin_url(repo):
 
 # ---------------------------------------------------------------- the folder
 
+def leads_to_folder(entry):
+    """For a link: True when it points at a folder, or cannot be followed (a loop), so that it is reported."""
+    try:
+        return entry.is_dir()
+    except OSError:
+        return True
+
+
 def subfolders(folder, skipped):
     """Sorted names of the visible real subfolders; links to folders are added to `skipped`."""
     out = []
@@ -346,7 +354,7 @@ def subfolders(folder, skipped):
                     continue
                 if e.is_dir(follow_symlinks=False):
                     out.append(e.name)
-                elif e.is_symlink() and e.is_dir():
+                elif e.is_symlink() and leads_to_folder(e):
                     skipped.append(e.path)
     except OSError as exc:
         raise Fail("cannot list %s: %s" % (ascii(folder), exc.strerror or type(exc).__name__))

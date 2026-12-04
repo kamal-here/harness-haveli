@@ -428,6 +428,16 @@ class Layout(Base):
         self.assertIn("skipped link: 'linked'", r.stdout)
         self.assertEqual(list(self.rows()), ["a"])
 
+    def test_a_looping_link_is_skipped_and_the_rest_is_indexed(self):
+        self.plain("a", {"LICENSE": MIT})
+        os.symlink("loop", os.path.join(self.dump, "loop"))
+        os.makedirs(os.path.join(self.dump, "b"))
+        os.symlink("inner", os.path.join(self.dump, "b", "inner"))
+        r = self.sh(self.dump, "--dir", self.out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("skipped link: 'loop'", r.stdout)
+        self.assertEqual(sorted(self.rows()), ["a", "b"])
+
     def test_a_git_file_or_link_cannot_point_at_another_repo(self):
         other = os.path.join(self.tmp, "other")
         sha = make_repo(other, {"f": "x"})
