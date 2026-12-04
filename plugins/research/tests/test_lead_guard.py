@@ -219,8 +219,8 @@ class Wiring(unittest.TestCase):
         self.assertGreater(self.handler["timeout"], 0)
 
     def test_a_hook_that_cannot_run_blocks_nobody(self):
-        # both would turn a missing Python, a crash or a timeout into a block on every agent's launches
-        self.assertNotEqual(self.handler.get("onFailure"), "block")
+        # unset is not enough: Code Mode then refuses a call whose hook timed out; --strict would block with no Python
+        self.assertEqual(self.handler.get("onFailure"), "continue")
         self.assertNotIn("--strict", self.handler["args"])
 
     def test_the_registered_command_denies_and_passes(self):
