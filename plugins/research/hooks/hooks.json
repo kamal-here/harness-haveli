@@ -1,0 +1,21 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/agent_guard.py"
+            ],
+            "timeout": 10,
+            "onFailure": "continue"
+          }
+        ],
+        "matcher": "Agent|Task"
+      }
+    ]
+  }
+}
