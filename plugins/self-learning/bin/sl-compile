@@ -1,0 +1,3 @@
+#!/bin/sh
+# sl-compile: turn approved SOUL.md and GOAL.md drafts into a project agent file (see lib/agentfiles.py).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/agentfiles.py" "$@"
