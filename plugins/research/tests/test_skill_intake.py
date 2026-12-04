@@ -65,6 +65,9 @@ class IntakeSkill(unittest.TestCase):
     def test_study_only_cannot_be_raised(self):
         self.assertIn("Never raise a `study-only` entry", read())
 
+    def test_the_license_covers_the_top_folder_only(self):
+        self.assertIn("The license covers the top folder only", steps()[1])
+
     def test_ends_with_the_status_words(self):
         for word in ("DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT"):
             self.assertIn(word, steps()[-1])

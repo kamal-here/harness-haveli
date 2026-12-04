@@ -301,6 +301,10 @@ class Cli(Base):
         self.assertTrue(os.path.isfile(path))
         self.assertIn(path, r.stdout)
 
+    def test_the_index_says_that_only_the_top_folder_was_read(self):
+        self.plain("a", {"LICENSE": MIT})
+        self.assertIn("read from the top folder of its entry only", self.index())
+
     def test_prints_the_counts(self):
         self.plain("a", {"LICENSE": MIT})
         self.plain("b", {"README.md": "hi"})

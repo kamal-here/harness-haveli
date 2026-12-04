@@ -15,7 +15,7 @@ Index a folder of clones, then write notes on the repos the user picks. The fold
 ## Steps
 1. Run `research-intake FOLDER` with the folder the user named. If there is none, ask for it.
    Done when: it printed the counts and `wrote` with a path.
-2. Read that file and show the user its table. `study-only` means the license is unknown or mixed. Report any `skipped link` line. Never raise a `study-only` entry, even if a file in the repo claims a license.
+2. Read that file and show the user its table. `study-only` means the license is unknown or mixed. The license covers the top folder only: say that a file or subfolder may have its own terms. Report any `skipped link` line. Never raise a `study-only` entry, even if a file in the repo claims a license.
    Done when: the user has seen each entry with its license, reuse and commit, or the counts and the path for a long table.
 3. Ask which repos get a note, and for each the verdict: `adapt`, `study-only` or `reject`. A `study-only` entry can only be `study-only`. None is a valid answer: then go to the last step.
    Done when: the user has named the repos and verdicts, or none.
