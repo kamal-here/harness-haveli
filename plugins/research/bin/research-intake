@@ -1,0 +1,3 @@
+#!/bin/sh
+# research-intake: index a folder of cloned repos with license and last commit, read-only (see lib/intake.py).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/intake.py" "$@"
