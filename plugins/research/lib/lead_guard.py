@@ -11,6 +11,8 @@ Contract:
   type, a fork, any other type, a missing `tool_input` or a missing `tool_name` is denied.
   The unqualified `scout-researcher` and `web-researcher` are denied too: a user or project agent with such a name could
   have more tools than the plugin's.
+  A call whose `tool_input` has any of SETTINGS is denied, whatever the value: each changes how the researcher runs from
+  what its agent file says (the scout as opus at max effort would spend the user's usage limits).
   Input that cannot be parsed or judged is denied only when its raw bytes still show the lead as the caller.
   Field names: https://code.claude.com/docs/en/hooks.md ("Common input fields", "SubagentStart", the Agent tool input).
 
@@ -21,11 +23,12 @@ from __future__ import annotations
 import json
 import re
 
-__all__ = ["decide", "LEAD", "ALLOWED", "TOOLS"]
+__all__ = ["decide", "LEAD", "ALLOWED", "TOOLS", "SETTINGS"]
 
 LEAD = "research:research-lead"
 ALLOWED = ("research:scout-researcher", "research:web-researcher")
 TOOLS = ("Agent", "Task")  # Task is the older name of Agent
+SETTINGS = ("model", "effort", "name", "isolation")  # tool_input fields the lead may not set
 SHOWN = 60  # characters of a refused type quoted in the reason
 
 _RULE = "research-lead may launch only research:scout-researcher or research:web-researcher"
@@ -57,7 +60,10 @@ def _judge(event):
     kind = tool_input.get("subagent_type") if isinstance(tool_input, dict) else None
     if not isinstance(kind, str) or not kind:
         return "%s; this call has no subagent_type." % _RULE
-    if kind in ALLOWED:
-        return None
-    # json.dumps escapes every line break, so a made-up type cannot add lines to the reason
-    return "%s; %s is not allowed." % (_RULE, json.dumps(kind[:SHOWN]))
+    if kind not in ALLOWED:
+        # json.dumps escapes every line break, so a made-up type cannot add lines to the reason
+        return "%s; %s is not allowed." % (_RULE, json.dumps(kind[:SHOWN]))
+    found = [field for field in SETTINGS if field in tool_input]
+    if found:
+        return "research-lead may not set %s; leave it out and launch again." % ", ".join(found)
+    return None

@@ -21,6 +21,8 @@ ALLOWED = ["research:scout-researcher", "research:web-researcher"]
 # a user or project agent can carry a bare name and have more tools than the plugin's researcher
 UNQUALIFIED = ["scout-researcher", "web-researcher"]
 TOOLS = ["Agent", "Task"]
+# Agent inputs that change how the agent file's researcher runs (cost, a teammate, a worktree)
+SETTINGS = [("model", "opus"), ("effort", "max"), ("name", "scout"), ("isolation", "worktree")]
 
 
 def event(subagent_type="general-purpose", agent_type=LEAD, tool="Agent", **extra):
@@ -107,6 +109,45 @@ class FromTheLead(Case):
             with self.subTest(bad=bad):
                 self.denies(event(tool_input=bad))
 
+    def test_a_launch_setting_is_denied_and_named(self):
+        for tool in TOOLS:
+            for kind in ALLOWED:
+                for field, value in SETTINGS:
+                    with self.subTest(tool=tool, kind=kind, field=field):
+                        ev = event(kind, tool=tool)
+                        ev["tool_input"][field] = value
+                        self.assertIn("may not set %s;" % field, self.denies(ev))
+
+    def test_a_launch_setting_is_denied_whatever_its_value(self):
+        # being there is enough: an empty or odd value must not need its own judgement
+        for field, _ in SETTINGS:
+            for value in (None, "", False, 0, [], {}, "haiku", "low", "x\ny"):
+                with self.subTest(field=field, value=value):
+                    ev = event("research:scout-researcher")
+                    ev["tool_input"][field] = value
+                    self.assertIn("may not set %s;" % field, self.denies(ev))
+
+    def test_every_launch_setting_present_is_named(self):
+        ev = event("research:scout-researcher")
+        ev["tool_input"].update(SETTINGS)
+        self.assertIn("may not set model, effort, name, isolation;", self.denies(ev))
+
+    def test_the_ordinary_launch_fields_pass(self):
+        for tool in TOOLS:
+            for kind in ALLOWED:
+                for background in (False, True):
+                    with self.subTest(tool=tool, kind=kind, background=background):
+                        ev = event(kind, tool=tool)
+                        ev["tool_input"]["run_in_background"] = background
+                        self.assertEqual(sorted(ev["tool_input"]),
+                                         ["description", "prompt", "run_in_background", "subagent_type"])
+                        self.passes(ev)
+
+    def test_a_prompt_that_mentions_a_setting_passes(self):
+        ev = event("research:web-researcher")
+        ev["tool_input"]["prompt"] = 'compare "model": "opus", effort, name and isolation'
+        self.passes(ev)
+
     def test_a_missing_or_non_text_tool_name_is_denied(self):
         # an allowed type, so only the tool_name can be the reason
         ev = event("research:web-researcher")
@@ -147,6 +188,14 @@ class NotFromTheLead(Case):
             for name in ("general-purpose", "fork", "research:research-lead"):
                 with self.subTest(tool=tool, name=name):
                     self.passes(event(name, agent_type=None, tool=tool))
+
+    def test_launch_settings_from_someone_else_pass(self):
+        for tool in TOOLS:
+            for caller in (None, "general-purpose", "utility:specialist", "research:web-researcher", "research-lead"):
+                with self.subTest(tool=tool, caller=caller):
+                    ev = event("research:scout-researcher", agent_type=caller, tool=tool)
+                    ev["tool_input"].update(SETTINGS)
+                    self.passes(ev)
 
     def test_every_other_agent_passes(self):
         for caller in ("general-purpose", "utility:specialist", "research:web-researcher", "research:report-writer",
