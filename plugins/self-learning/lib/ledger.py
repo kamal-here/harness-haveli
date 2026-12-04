@@ -23,8 +23,9 @@ replaces the earlier one. This needs the earlier row to still be in the journal.
 Limits: journal.jsonl stays at or below JOURNAL_CAP; an append that would pass it keeps the newest rows (about half the
 cap). The counters are not affected. A tool name that is not a plain identifier is counted as "other"; at most
 ENTRY_TOOLS names per row and USAGE_TOOLS names per agent, the rest as "other". A session id, run id, agent name or
-outcome that is not valid is refused and nothing is written. A state.json or usage.json that cannot be understood is
-never overwritten. The journal is appended first, so a crash can leave a counter behind the journal, never `n` reused.
+outcome that is not valid is refused and nothing is written. So is a session id, run id or agent name that looks like
+a secret (secretscan, plus a JWT rule); such a tool name is counted as "other". A state.json or usage.json that
+cannot be understood is never overwritten. The journal is appended first, so a crash can leave a counter behind the journal, never `n` reused.
 
 Interface:
   data_dir(arg=None, environ=None) -> real path
@@ -63,7 +64,7 @@ LIB = os.path.dirname(os.path.abspath(__file__))
 if LIB not in sys.path:
     sys.path.insert(0, LIB)
 
-from _vendor import safefs  # noqa: E402
+from _vendor import safefs, secretscan  # noqa: E402
 
 __all__ = ["LedgerError", "OUTCOMES", "data_dir", "agent_id", "locked", "record", "read_journal", "last_outcomes",
            "summary", "agents", "main"]
@@ -85,6 +86,7 @@ _ID = re.compile(r"[a-z0-9][a-z0-9._+-]{0,99}")
 _REF = re.compile(r"[A-Za-z0-9._:-]{0,100}")        # session and run ids
 _TOOL = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,127}")
 _TS = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+_JWT = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*")   # secretscan has no JWT rule
 
 
 class LedgerError(ValueError):
@@ -102,6 +104,12 @@ def _count(value):
 def _total(value):
     """A running counter: a non-negative integer. It has no upper bound, so adding can never make a file unreadable."""
     return type(value) is int and value >= 0
+
+
+def _secret(value):
+    """True when a name or id looks like a credential. An id has the shape of many tokens, so shape alone is not
+    enough to store it. Long hex is not refused: run ids are hex."""
+    return bool(secretscan.scan_text(value) or _JWT.search(value))
 
 
 # ---------------------------------------------------------------- folders
@@ -138,6 +146,8 @@ def agent_id(name):
     """The folder name of an agent: `utility:builder` -> `utility+builder`."""
     if not (_is(_NAME, name) and len(name) <= 100):
         raise LedgerError("not an agent name (letters, digits, . _ - and ':' between parts, at most 100)")
+    if _secret(name):
+        raise LedgerError("the agent name looks like a secret; not stored")
     return name.lower().replace(":", "+")
 
 
@@ -314,7 +324,10 @@ def summary(data, name, limit=5):
     folder = _folder(data, ident)
     state, usage = _load_state(data, folder), _load_usage(data, folder)
     stored = state.get("agent")
-    shown = stored if _is(_NAME, stored) and agent_id(stored) == ident else name
+    try:
+        shown = stored if agent_id(stored) == ident else name
+    except LedgerError:                  # missing, or changed by hand
+        shown = name
     out = {"agent": shown, "id": ident}
     out.update({k: state[k] for k in COUNTERS})
     out["outcomes"] = {k: v for k, v in state["outcomes"].items() if k in OUTCOMES and v}
@@ -327,14 +340,15 @@ def summary(data, name, limit=5):
 # ---------------------------------------------------------------- writing
 
 def _clean_tools(tools):
-    """Counts per tool for one row: odd names become "other", and only the busiest ENTRY_TOOLS keep their own name."""
+    """Counts per tool for one row: odd or secret-shaped names become "other", and only the busiest ENTRY_TOOLS keep
+    their own name."""
     if tools is None:
         return {}
     if not isinstance(tools, dict) or not all(_count(v) for v in tools.values()):
         raise LedgerError("tool counts must be whole numbers from 0 to %d" % MAX_COUNT)
     merged = {}
     for name, n in tools.items():
-        key = name if _is(_TOOL, name) else OTHER
+        key = name if _is(_TOOL, name) and not _secret(name) else OTHER
         merged[key] = min(MAX_COUNT, merged.get(key, 0) + n)
     if len(merged) > ENTRY_TOOLS:
         ranked = sorted((k for k in merged if k != OTHER), key=lambda k: (-merged[k], k))
@@ -373,6 +387,8 @@ def record(data, name, event, session="", run="", outcome=None, turns=0, tools=N
         raise LedgerError("the event must be start or stop")
     if not (_is(_REF, session) and _is(_REF, run)):
         raise LedgerError("a session or run id holds letters, digits and . _ : - only, at most 100")
+    if _secret(session) or _secret(run):
+        raise LedgerError("a session or run id looks like a secret; not stored")
     if event == "start":
         if outcome is not None or turns or tools:
             raise LedgerError("outcome, turns and tools belong to a stop")

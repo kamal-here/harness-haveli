@@ -32,6 +32,6 @@ Each agent has a folder `agents/<id>/`, where the id is the agent name in lower 
 - `state.json`: the counters.
 - `usage.json`: calls per tool.
 
-The journal holds counts and ids only. No command takes prompt text, tool inputs or file content. A tool name that is not a plain identifier is counted as `other`, and an id with other characters is refused.
+The journal holds counts and ids only. No command takes prompt text, tool inputs or file content. A tool name that is not a plain identifier is counted as `other`, and an id with other characters is refused. A session id, run id or agent name that looks like a secret (a known token format or a JWT) is refused, and such a tool name is counted as `other`. A secret in an unknown format cannot be told from an id.
 
 The journal stays at or below 1 MiB: when it would pass that, the oldest rows are dropped and the counters stay. A linked file or agent folder is refused. A `state.json` or `usage.json` that cannot be read as valid is left as it is.

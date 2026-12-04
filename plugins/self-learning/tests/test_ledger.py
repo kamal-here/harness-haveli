@@ -229,6 +229,27 @@ class Privacy(Base):
             ledger.record(self.data, "scout", "pause")
         self.assertFalse(os.path.exists(self.data))
 
+    def test_a_secret_shaped_id_name_or_tool_never_reaches_a_file(self):
+        github = "ghp_" + "a1B2" * 9                    # built here so no scanner sees a token in this file
+        anthropic = "sk-ant-" + "Ab1" * 12
+        jwt = ".".join(("eyJ" + "a1B2" * 3, "eyJ" + "c3D4" * 3, "e5F6" * 3))
+        for secret in (github, anthropic, jwt):
+            for name, kw in (("scout", {"session": secret}), ("scout", {"run": secret}), (secret, {}),
+                             ("utility:" + secret, {})):
+                with self.assertRaises(ledger.LedgerError, msg=(secret[:4], sorted(kw))) as caught:
+                    ledger.record(self.data, name, "stop", **kw)
+                self.assertNotIn(secret, str(caught.exception))
+        self.assertFalse(os.path.exists(self.data))
+        row = self.stop(tools={github: 2, "mcp__srv__" + anthropic: 1, "Read": 1})
+        self.assertEqual(row["tools"], {"other": 3, "Read": 1})
+        everything = "".join(self.read(self.agent_file(f)) for f in ("journal.jsonl", "state.json", "usage.json"))
+        self.assertNotIn(github, everything)
+        self.assertNotIn(anthropic, everything)
+
+    def test_the_ids_claude_code_uses_are_not_taken_for_secrets(self):
+        row = self.stop(session="0f8fad5b-d9cb-469f-a165-70867728950e", run="a92ad79b956147277" * 3)
+        self.assertEqual(row["n"], 1)
+
     def test_fields_added_by_hand_are_never_returned_or_printed(self):
         row = {"v": 1, "n": 1, "ts": "2026-12-04T10:00:00Z", "event": "stop", "session": "", "run": "",
                "outcome": "done", "turns": 1, "tools": {}}
