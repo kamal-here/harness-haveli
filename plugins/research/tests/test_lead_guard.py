@@ -21,8 +21,10 @@ ALLOWED = ["research:scout-researcher", "research:web-researcher"]
 # a user or project agent can carry a bare name and have more tools than the plugin's researcher
 UNQUALIFIED = ["scout-researcher", "web-researcher"]
 TOOLS = ["Agent", "Task"]
-# Agent inputs that change how the agent file's researcher runs (cost, a teammate, a worktree)
-SETTINGS = [("model", "opus"), ("effort", "max"), ("name", "scout"), ("isolation", "worktree")]
+# tool_input keys the lead may not send: the ones that change how a researcher runs (cost, a teammate, a worktree), the
+# deprecated ones, one nobody has heard of, and near misses of allowed keys
+EXTRAS = [("model", "opus"), ("effort", "max"), ("name", "scout"), ("isolation", "worktree"), ("team_name", "t"),
+          ("mode", "bypassPermissions"), ("zz_made_up", 1), ("Prompt", "p"), ("subagent_type ", "x"), ("", "x")]
 
 
 def event(subagent_type="general-purpose", agent_type=LEAD, tool="Agent", **extra):
@@ -109,28 +111,43 @@ class FromTheLead(Case):
             with self.subTest(bad=bad):
                 self.denies(event(tool_input=bad))
 
-    def test_a_launch_setting_is_denied_and_named(self):
+    def test_any_other_key_is_denied_and_named(self):
         for tool in TOOLS:
             for kind in ALLOWED:
-                for field, value in SETTINGS:
-                    with self.subTest(tool=tool, kind=kind, field=field):
+                for key, value in EXTRAS:
+                    with self.subTest(tool=tool, kind=kind, key=key):
                         ev = event(kind, tool=tool)
-                        ev["tool_input"][field] = value
-                        self.assertIn("may not set %s;" % field, self.denies(ev))
+                        ev["tool_input"][key] = value
+                        self.assertIn("may not set %s;" % json.dumps(key), self.denies(ev))
 
-    def test_a_launch_setting_is_denied_whatever_its_value(self):
+    def test_another_key_is_denied_whatever_its_value(self):
         # being there is enough: an empty or odd value must not need its own judgement
-        for field, _ in SETTINGS:
-            for value in (None, "", False, 0, [], {}, "haiku", "low", "x\ny"):
-                with self.subTest(field=field, value=value):
+        for key in ("model", "zz_made_up"):
+            for value in (None, "", False, 0, [], {}, "haiku", "x\ny"):
+                with self.subTest(key=key, value=value):
                     ev = event("research:scout-researcher")
-                    ev["tool_input"][field] = value
-                    self.assertIn("may not set %s;" % field, self.denies(ev))
+                    ev["tool_input"][key] = value
+                    self.assertIn("may not set %s;" % json.dumps(key), self.denies(ev))
 
-    def test_every_launch_setting_present_is_named(self):
+    def test_every_unexpected_key_is_named_and_the_allowed_ones_are_listed(self):
         ev = event("research:scout-researcher")
-        ev["tool_input"].update(SETTINGS)
-        self.assertIn("may not set model, effort, name, isolation;", self.denies(ev))
+        ev["tool_input"].update([("model", "opus"), ("effort", "max"), ("zz_made_up", 1)])
+        reason = self.denies(ev)
+        self.assertIn('may not set "model", "effort", "zz_made_up";', reason)
+        self.assertIn("only subagent_type, description, prompt, run_in_background", reason)
+
+    def test_a_long_non_ascii_or_multi_line_key_gives_one_short_ascii_line(self):
+        many = dict(("key%d" % i, i) for i in range(2000))
+        for label, extra in (("very long", {"k" * 100000: 1}), ("non-ASCII", {"mod\u00e8le \u6a21\u578b": 1}),
+                             ("long non-ASCII", {"\U0001f600" * 5000: 1}), ("line breaks", {"a\nb\u2028c\r": 1}),
+                             ("lone surrogate", {"\ud800": 1}), ("very many", many)):
+            with self.subTest(label):
+                ev = event("research:web-researcher")
+                ev["tool_input"].update(extra)
+                reason = self.denies(ev)
+                self.assertEqual(reason, reason.encode("ascii", "replace").decode("ascii"))
+                self.assertLess(len(reason), 250)
+                self.assertIn("may not set " + json.dumps(next(iter(extra)))[:20], reason)
 
     def test_the_ordinary_launch_fields_pass(self):
         for tool in TOOLS:
@@ -143,7 +160,7 @@ class FromTheLead(Case):
                                          ["description", "prompt", "run_in_background", "subagent_type"])
                         self.passes(ev)
 
-    def test_a_prompt_that_mentions_a_setting_passes(self):
+    def test_a_prompt_that_mentions_another_key_passes(self):
         ev = event("research:web-researcher")
         ev["tool_input"]["prompt"] = 'compare "model": "opus", effort, name and isolation'
         self.passes(ev)
@@ -189,12 +206,12 @@ class NotFromTheLead(Case):
                 with self.subTest(tool=tool, name=name):
                     self.passes(event(name, agent_type=None, tool=tool))
 
-    def test_launch_settings_from_someone_else_pass(self):
+    def test_other_keys_from_someone_else_pass(self):
         for tool in TOOLS:
             for caller in (None, "general-purpose", "utility:specialist", "research:web-researcher", "research-lead"):
                 with self.subTest(tool=tool, caller=caller):
                     ev = event("research:scout-researcher", agent_type=caller, tool=tool)
-                    ev["tool_input"].update(SETTINGS)
+                    ev["tool_input"].update(EXTRAS)
                     self.passes(ev)
 
     def test_every_other_agent_passes(self):
