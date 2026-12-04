@@ -135,7 +135,9 @@ def _project_dir(project):
     if not (project and os.path.isabs(project) and os.path.isdir(project)):
         raise AgentError("the project must be an existing folder, as an absolute path: %s" % ascii(project))
     real = os.path.realpath(project)
-    if real == os.path.realpath(os.path.expanduser("~")) or os.path.dirname(real) == real:
+    home = os.path.expanduser("~")
+    # samefile, not a string compare: realpath keeps the spelling, and a file system may ignore case.
+    if os.path.dirname(real) == real or (os.path.isdir(home) and os.path.samefile(real, home)):
         raise AgentError("the project must not be the home folder or the file system root")
     folder = real
     while os.path.dirname(folder) != folder:

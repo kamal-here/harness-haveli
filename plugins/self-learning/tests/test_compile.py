@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(PLUGIN, "lib"))
@@ -253,7 +254,15 @@ class Targets(Base):
     def test_the_project_must_be_an_existing_folder_other_than_home(self):
         self.refused("project", project=os.path.join(self.tmp, "gone"))
         self.refused("project", project="relative")
-        self.refused("project", project=os.path.expanduser("~"))
+        # A stand-in home: a broken guard must not write into the real one.
+        home = os.path.join(self.tmp, "home")
+        os.makedirs(home)
+        with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+            self.refused("home folder", project=home)
+            other = os.path.join(self.tmp, "HOME")
+            if os.path.isdir(other):  # a file system that ignores case: the same folder, spelled differently
+                self.refused("home folder", project=other)
+        self.assertFalse(os.path.exists(os.path.join(home, ".claude")))
 
     def test_at_most_five_compiled_agents(self):
         self.write(os.path.join(self.project, ".claude", "agents", "hand.md"), "---\nname: hand\n---\n")
