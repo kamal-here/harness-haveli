@@ -183,6 +183,12 @@ class AskGates(unittest.TestCase):
                        "is not a kept quote word for word", "Gaps"):
             self.assertIn(needle, check)
 
+    def test_gaps_cannot_carry_an_unverified_claim(self):
+        # the id and quote checks cover Takeaway, Cited Findings and Inferences; the writer also writes Gaps
+        check = step("Check the report before you show it")[1]
+        self.assertIn("A Gaps line names a topic and a reason only", check)
+        self.assertIn("cut any fact or quote from it, the writer's included", check)
+
     def test_ends_with_the_report_sections_and_status_words(self):
         last = steps()[-1]
         for word in ("Takeaway", "Cited Findings", "Inferences", "Gaps", "Sources", "DONE_WITH_CONCERNS", "BLOCKED",

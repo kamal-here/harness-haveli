@@ -63,7 +63,7 @@ Ask for the foreground (`run_in_background: false`). The session may still run a
 8. Check the report before you show it. If the writer failed or returned no report, write the same sections yourself from the kept claims only.
    - Every sentence in Takeaway, Cited Findings and Inferences names a kept id and says no more than the kept claims. Delete any other.
    - Run `research-sources verify` again on the quotes as the report words them. Delete a claim whose quote does not print `FOUND`, or is not a kept quote word for word.
-   - Gaps holds every dropped topic, failed researcher and open question, or `none`. Sources lists each id used.
+   - Gaps holds every dropped topic, failed researcher and open question, or `none`. A Gaps line names a topic and a reason only: cut any fact or quote from it, the writer's included. Sources lists each id used.
 
    Done when: every claim left cites a kept id and Gaps is complete.
 9. Reply with the report (Takeaway, Cited Findings, Inferences, Gaps, Sources), then the tier, researchers launched, pages saved, claims dropped and one status line: `DONE`, `DONE_WITH_CONCERNS` (anything dropped, failed or open), `BLOCKED` or `NEEDS_CONTEXT`.
