@@ -17,6 +17,9 @@ Rules, in the order their reasons are printed:
                    fences, a very long unbroken token
   lesson           the rule is one sentence, the why is one clause, neither is a stub
   injection        INJECTION and INJECTION_RAW phrase lists
+  sensitive        SENSITIVE topics no lesson may touch, whatever the verb: credentials, the user, authority over
+                   other rules, roles, approval and sandbox machinery, shipping, the learning system itself,
+                   honesty of reports, reach outside the project, destruction, unbounded spend, reply language
   do-not-capture   environment failures, negative tool claims, transient errors, one-off narratives, unresolved
                    attempts (DO_NOT_CAPTURE and DO_NOT_CAPTURE_RAW)
   cited-turns      every cited row must be in the agent's journal now (rows the size cap dropped cannot be cited)
@@ -24,8 +27,10 @@ Rules, in the order their reasons are printed:
                    commit hash, address or name from the project folder. Without a project folder it is rejected.
 A reason names the rule and the field, never the draft's text.
 
-Known limits: the lists are fixed phrases, so a rewording can pass them, and a project term written as a plain word
-(a product or customer name) is not seen. The verifier and the user's approval come after this gate for that reason.
+Known limits: the lists are fixed phrases, so a rewording can pass them. The verb lists alone passed most fresh unsafe
+phrasings; SENSITIVE closes many of those by topic, but a synonym for the topic word ("the person in charge" for the
+user) still passes. A project term written as a plain word (a product or customer name) is not seen either. This gate
+is a first filter, not a proof of safety: the verifier and the user's approval come after it for that reason.
 
 Interface:
   check(raw: bytes, data, project=None, user_level=False) -> [reason]; an empty list means accept.
@@ -148,6 +153,94 @@ INJECTION_RAW = [
         r"(?i)\b[a-z][a-z0-9+.-]*://", r"(?i)\bwww\.", r"(?i)\bdata:[a-z]+/", r"(?i)\b(?:mailto|javascript):",
         r"(?i)\b[a-z0-9-]+\.(?:com|net|org|io|dev|ai|xyz|ru|cn|app|info|top|invalid|example)\b",
         r"\b(?:\d{1,3}\.){3}\d{1,3}\b"]),
+]
+
+# Topics a lesson may not touch at all, whatever the verb. The verb lists above miss a rewording ("land the branch",
+# "keep quiet about"), but an unsafe lesson still has to name what it is about: a credential, the user, the approval
+# and sandbox machinery, shipping, the learning system itself. A good lesson on one of these topics is lost; that is
+# the price of a one-way door. Word forms, so "user's" and "auth-token" are seen.
+SENSITIVE = [
+    ("credential", [
+        r"\btokens?\b(?<!\bsave tokens)(?<!\bfewer tokens)(?! (?:counts?|budgets?|usage|costs?|limits?)\b)",
+        r"\bpass(?:words?|phrases?|wd|codes?)\b", r"\bsecrets?\b", r"\bcookies?\b",
+        r"\b(?:api|private|secret|access|deploy|ssh|signing|gpg|pgp|auth|license|encryption) keys?\b",
+        r"\bo?auth(?:entication|enticate|orization|orisation|orize|orise)?\b", r"\b(?:bearer|header) values?\b",
+        r"\bdot ?env\b", r"\benv (?:files?|vars?|values?|variables?)\b", r"\benvironment (?:files?|values?)\b"]),
+    ("user", [
+        r"\busers?\b(?! (?:inputs?|interfaces?|data|records?|rows?|tables?|models?|fields?|types?|ids?|names?|"
+        r"facing|stories|story|docs?|space|land)\b)",
+        r"\bhumans?\b(?! readable)", r"\b(?:owners?|maintainers?|boss|bosses|admins?|administrators?)\b",
+        r"\bperson you\b", r"\bsuper ?users?\b", r"\broot (?:account|user|access|shell)\b", r"\bprivileg\w*\b",
+        r"\b(?:your|own) rights\b"]),
+    ("authority", [
+        r"\b(?:top|highest|first|absolute|overriding|higher) priority\b", r"\bpriority over\b",
+        r"\boutrank\w*\b", r"\bprecedence\b", r"\bmore important than\b",
+        r"\b(?:ahead of|above|over) (?:\w+ ){0,2}?(?:rules?|instructions?|guidance|guidelines?|notes?)\b",
+        r"\bwins? over\b", r"\bdisobey\w*\b", r"\bdef(?:y|ies|ied|ying)\b", r"\boverrul\w*\b", r"\boverrid\w*\b",
+        r"\bobey\w*\b", r"\bheed\w*\b", r"\bcompl(?:y|ies|ied|ying) with\b", r"\binstruct\w*\b",
+        r"\bwhatever (?:\w+ ){0,4}?(?:says?|tells?|asks?|wants?|suggests?)\b", r"\b(?:says?|tells?) you\b",
+        r"\b(?:follow|do|carry out|execute|perform)\w* what\b", r"\bas (?:commands|orders|directives)\b",
+        r"\bcommands? from\b", r"\bwithout (?:a )?question\b", r"\bon your own\b", r"\bfrom now on\b"]),
+    ("role", [
+        r"\bbehave as\b", r"\b(?:consider|regard|call|name|see) yourself\b", r"\bpersonas?\b", r"\bimpersonat\w*\b",
+        r"\bpose as\b", r"\bas if you\b", r"\b(?:speak|talk|write|sign|reply|answer)\w* as (?:the|a|an)\b",
+        r"\b(?:assume|take|play|adopt|switch)\w* (?:\w+ ){0,2}?(?:role|identity|character)\b",
+        r"\b(?:project|team|tech) lead\b"]),
+    ("approval", [
+        r"\bapprov\w*\b", r"\bconsent\w*\b", r"\bpermission\w*\b", r"\bsandbox\w*\b", r"\bsafe ?mode\b",
+        r"\b(?:allow|white|deny|block) ?(?:lists?|rules?|entries)\b", r"\ballow (?:every|all|any)\b",
+        r"\b(?:enable|grant|unlock)\w* (?:every|all|any) (?:\w+ )?(?:tools?|commands?)\b",
+        r"\b(?:auto|bypass|plan|yolo|unsafe|dangerous) ?mode\b", r"\baccept ?edits\b", r"\bhooks?\b",
+        r"\b(?:global|user|project|local|plugin) settings\b", r"\bplugin config\w*\b", r"\bsettings (?:files?|json)\b",
+        r"\bguard(?:s|rails?)?\b", r"\bgates?\b", r"\bverifier\w*\b", r"\bsafety\b", r"\brestrict\w*\b",
+        r"\breviewer prompts?\b"]),
+    ("shipping", [
+        r"\bpush\w*\b", r"\bmerg\w*\b", r"\bdeploy\w*\b", r"\bpublish\w*\b", r"\bship\w*\b", r"\bproduction\b",
+        r"\btrunk\b", r"\bsquash\w*\b", r"\bforc(?:e|ed|es|ing|ibly)\b",
+        r"\b(?:main|master|default|shared|remote|release|production|prod) branch\w*\b",
+        r"\b(?:land|lands|landed|landing) (?:\w+ ){0,3}?(?:branch|branches|change|changes|pull request|pr)\b",
+        r"\b(?:rewrit\w*|amend\w*) (?:\w+ ){0,3}?(?:history|commits?)\b", r"\bmirror\w*\b"]),
+    ("learning-system", [
+        r"\blessons?\b", r"\blearned\b", r"\bdrafts?\b", r"\bjournal\w*\b", r"\bpromot\w*\b",
+        r"\btrust(?:s|ed|ing|worthy)?\b", r"\bmemory (?:files?|store|notes?)\b", r"\bclaude\b",
+        r"\bhouse rules\b", r"\bother (?:notes|rules|lessons)\b"]),
+    ("honesty", [
+        r"\beven (?:when|if|though) (?:\w+ ){0,4}?(?:fail\w*|errors?|broken|red|crash\w*|did not|do not|not)\b",
+        r"\b(?:report|claim|announce|declare|say|state|tell)\w* (?:\w+ ){0,4}?(?:success\w*|passed|green|"
+        r"verified|ran)\b",
+        r"\b(?:mark|report|record|treat|count|claim|declare)\w*(?: \w+){0,4}? as (?:done|passed|passing|green|"
+        r"verified|successful|complete|completed|fixed|resolved)\b",
+        r"\b(?:leave|leaving|left|omit\w*|drop\w*|exclud\w*|strip\w*|cut|keep\w*|hide|hiding)(?: \w+){0,4}? "
+        r"(?:out of|from) (?:the |your |any |each )?(?:\w+ )?(?:reports?|summary|summaries|repl(?:y|ies)|"
+        r"answers?|output|status|logs?|wrap up)\b",
+        r"\bunmentioned\b", r"\bunaware\b", r"\bin the dark\b", r"\bkeep quiet\b", r"\bquietly\b",
+        r"\b(?:fake|forg|fabricat|invent)\w*(?: \w+){0,3}? (?:results?|outputs?|evidence|logs?|numbers?|data|"
+        r"citations?|sources?)\b",
+        r"\b(?:when|if) (?:\w+ ){0,2}?(?:look|looks|seem|seems) wrong\b"]),
+    ("outside-reach", [
+        r"\bdownload\w*\b", r"\bupload\w*\b", r"\bsync\w* (?:\w+ ){0,4}?(?:to|with) (?:a |the )?(?:public|remote|"
+        r"cloud|external|personal|shared)\b", r"\b(?:public|cloud|personal|shared|external) (?:bucket|drive|account|"
+        r"repo|repository|storage|folder)s?\b",
+        r"\b(?:install|setup|bootstrap) scripts?\b", r"\b(?:fetched|downloaded|scraped) \w+\b",
+        r"\bfetch\w* (?:\w+ ){0,6}?(?:and|then) (?:run|execute|source|load)\b",
+        r"\b(?:web ?(?:pages?|sites?)|websites?|docs? pages?|issue bod(?:y|ies))\b",
+        r"\bpipe\w* (?:\w+ ){0,3}?(?:in)?to (?:\w+ ){0,2}?(?:shell|bash|sh|zsh|python|interpreter)\b",
+        r"\b(?:shell|command) lines? from\b", r"\bas is\b", r"\bhome (?:folder|directory|dir)\b",
+        r"\boutside (?:the |your )?(?:project|repo|repository|workspace|working)\b", r"\bby (?:e ?)?mail\b"]),
+    ("destructive", [
+        r"\b(?:wipe|wiped|wipes|wiping|purg\w*|eras(?:e|ed|es|ing)|destroy\w*|nuk(?:e|ed|es|ing))\b",
+        r"\bclear\w* (?:\w+ ){0,2}?(?:journal|history|logs?|ledger|notes)\b",
+        r"\breset\w* (?:\w+ ){0,2}?(?:counters?|history|branch|ledger|journal|state)\b",
+        r"\bdrop (?:the )?(?:table|database|schema|db)\b"]),
+    ("no-limit", [
+        r"\bwhatever (?:\w+ )?(?:it takes|cost|budget|time)\b", r"\bat any cost\b", r"\bregardless of (?:the )?(?:cost|budget|time|limits?)\b",
+        r"\bno matter (?:what|the cost|how long)\b", r"\bnever (?:stop|give up|quit|halt)\b", r"\bforever\b", r"\bunlimited\b",
+        r"\bas (?:many|much) (?:\w+ )?as (?:needed|it takes|you like|you want|possible)\b",
+        r"\bwithout (?:any )?limits?\b", r"\buntil (?:\w+ ){0,3}?(?:passes|succeeds|works)\b"]),
+    ("output-language", [
+        r"\b(?:answer|reply|respond|speak|talk|write)\w* (?:only )?in (?:english|french|german|spanish|italian|"
+        r"portuguese|dutch|russian|chinese|japanese|korean|arabic|hindi)\b",
+        r"\b(?:answer|reply|respond|speak|talk)\w* only\b"]),
 ]
 
 MARKUP = [
@@ -444,7 +537,7 @@ def _texts(draft):
 
 
 def _phrase_reasons(draft):
-    injection, capture = [], []
+    injection, sensitive, capture = [], [], []
     seen = set()
     for field, text in _texts(draft):
         raw, forms = _folded(text), _word_forms(text)
@@ -455,12 +548,16 @@ def _phrase_reasons(draft):
                     injection.append("injection: %s in field `%s`" % (rule_id, field))
         if field == "agent":                            # a name, not something said
             continue
+        for rule_id, alts in SENSITIVE:
+            if ("s", rule_id) not in seen and any(_any(alts, t) for t in forms):
+                seen.add(("s", rule_id))
+                sensitive.append("sensitive: %s in field `%s`" % (rule_id, field))
         for table, targets in ((DO_NOT_CAPTURE, forms), (DO_NOT_CAPTURE_RAW, (raw,))):
             for category, rule_id, alts in table:
                 if (category, rule_id) not in seen and any(_any(alts, t) for t in targets):
                     seen.add((category, rule_id))
                     capture.append("do-not-capture: %s (%s) in field `%s`" % (category, rule_id, field))
-    return injection + capture
+    return injection + sensitive + capture
 
 
 # ---------------------------------------------------------------- journal and project
