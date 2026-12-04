@@ -84,7 +84,7 @@ class AgentSkill(unittest.TestCase):
     def test_writes_the_drafts_where_sl_compile_reads_them(self):
         text = read(SKILL)
         for needle in ("${CLAUDE_PLUGIN_DATA}/agents/NAME/SOUL.md", "${CLAUDE_PLUGIN_DATA}/agents/NAME/GOAL.md",
-                       '--data "${CLAUDE_PLUGIN_DATA}"', "--project", "--model", "--effort", "--description",
+                       '--data "${CLAUDE_PLUGIN_DATA}"', '--project "ROOT"', "--model", "--effort", "--description",
                        ".claude/agents/NAME.md"):
             self.assertIn(needle, text)
 

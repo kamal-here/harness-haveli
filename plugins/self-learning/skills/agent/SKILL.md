@@ -30,7 +30,7 @@ Write nothing without the user's explicit approval. Silence, or an answer to ano
    Done when: the user chose Approve and write, or chose Stop and you wrote nothing.
 5. Save the approved text unchanged with Write to `${CLAUDE_PLUGIN_DATA}/agents/NAME/SOUL.md` and `${CLAUDE_PLUGIN_DATA}/agents/NAME/GOAL.md`.
    Done when: both files hold the approved text.
-6. Run `sl-compile NAME --data "${CLAUDE_PLUGIN_DATA}" --project ROOT --model MODEL --effort EFFORT --description 'TEXT'`. `ROOT` is the absolute path of the project root. Keep quotes, `$` and backticks out of `TEXT`. For other tools than the default, add `--tools Read,Grep,...`.
+6. Run `sl-compile NAME --data "${CLAUDE_PLUGIN_DATA}" --project "ROOT" --model MODEL --effort EFFORT --description 'TEXT'`. `ROOT` is the absolute path of the project root. Keep quotes, `$` and backticks out of `TEXT`. For other tools than the default, add `--tools Read,Grep,...`.
    If it asks for `--allow-wide-tools` or `--overwrite`, name the tools or the file, ask, and add the flag only after the user says yes to that. Any other refusal: fix the cause. A changed draft goes through step 4 again.
    Done when: it prints `wrote` and the path of `.claude/agents/NAME.md`.
 7. Report the three paths, model and effort, tools, and whether it is money path (manual only). Say that a new session loads the agent. End with `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`.
