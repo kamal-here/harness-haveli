@@ -17,8 +17,8 @@ Layout, per agent, under DIR/agents/<id>/ (<id> = the agent name in lower case, 
 Keys this module does not know in state.json and usage.json are kept when it rewrites them.
 
 Counting: `turns` and `tools` of a stop are the totals of that run so far. When the same (session, run) stops again (a
-resumed agent, a stop hook that ran twice), only the increase is added, the run is counted once and its latest outcome
-replaces the earlier one. This needs the earlier row to still be in the journal.
+resumed agent, a stop hook that ran twice), only the increase over its highest earlier totals is added, the run is
+counted once and its latest outcome replaces the earlier one. This needs the earlier rows to still be in the journal.
 
 Limits: journal.jsonl stays at or below JOURNAL_CAP; an append that would pass it keeps the newest rows (about half the
 cap). The counters are not affected. A tool name that is not a plain identifier is counted as "other"; at most
@@ -420,22 +420,20 @@ def record(data, name, event, session="", run="", outcome=None, turns=0, tools=N
 
 
 def _add_stop(state, used, row, earlier):
-    """Add a stop to the counters: only the increase over an earlier stop of the same run."""
-    before = None
-    if row["run"]:
-        key = (row["session"], row["run"])
-        before = next((r for r in _latest_per_run(earlier) if (r["session"], r["run"]) == key), None)
+    """Add a stop to the counters: only the increase over the highest earlier totals of the same run, so a stop that
+    reports less than before (its counts could not be read) does not make the next one count twice."""
+    key = (row["session"], row["run"])
+    same = [r for r in earlier if row["run"] and r["event"] == "stop" and (r["session"], r["run"]) == key]
     outcomes = state["outcomes"]
-    if before is None:
-        state["runs"] += 1
-        old_turns, old_tools = 0, {}
+    if same:
+        replaced = same[-1]["outcome"]
+        outcomes[replaced] = max(0, outcomes.get(replaced, 0) - 1)
     else:
-        old_turns, old_tools = before["turns"], before["tools"]
-        outcomes[before["outcome"]] = max(0, outcomes.get(before["outcome"], 0) - 1)
+        state["runs"] += 1
     outcomes[row["outcome"]] = outcomes.get(row["outcome"], 0) + 1
-    state["turns"] += max(0, row["turns"] - old_turns)
+    state["turns"] += max(0, row["turns"] - max((r["turns"] for r in same), default=0))
     for name, calls in row["tools"].items():
-        more = max(0, calls - old_tools.get(name, 0))
+        more = max(0, calls - max((r["tools"].get(name, 0) for r in same), default=0))
         state["tool_calls"] += more
         if name not in used and len(used) - (OTHER in used) >= USAGE_TOOLS:
             name = OTHER

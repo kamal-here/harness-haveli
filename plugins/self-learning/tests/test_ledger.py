@@ -289,6 +289,14 @@ class Counting(Base):
         self.assertEqual(s["outcomes"], {"done": 1})
         self.assertEqual([r["n"] for r in s["last"]], [3])
 
+    def test_a_stop_that_reports_less_does_not_make_the_next_one_count_twice(self):
+        for turns in (5, 0, 5, 3, 6):                     # 0: a repeated stop that could not read its counts
+            self.stop(session="s", run="a", outcome="done", turns=turns, tools={"Read": turns} if turns else None)
+        s = ledger.summary(self.data, "scout")
+        self.assertEqual((s["runs"], s["turns"], s["tool_calls"]), (1, 6, 6))
+        self.assertEqual(s["tools"], {"Read": 6})
+        self.assertEqual(s["outcomes"], {"done": 1})
+
     def test_same_run_id_in_another_session_or_no_run_id_is_a_new_run(self):
         self.stop(session="s1", run="a", turns=1)
         self.stop(session="s2", run="a", turns=1)

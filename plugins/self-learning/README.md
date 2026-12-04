@@ -20,7 +20,7 @@ sl-ledger record start|stop --agent NAME [--session ID] [--run ID] [--data DIR]
 ```
 - With no command, or with `show`, it prints each agent's counters: starts, runs, turns and tool calls. It adds calls per tool, outcome totals and the last outcomes (5, or `--last N`). `--json` prints the same as a JSON list.
 - `record` adds one start or stop. `--outcome`, `--turns` and `--tool` belong to a stop. The outcome is `done`, `done_with_concerns`, `blocked`, `needs_context`, `error` or `unknown` (the default).
-- `--turns` and `--tool` are the totals of that run so far. When the same session and run stop again, only the increase is added and the run is counted once.
+- `--turns` and `--tool` are the totals of that run so far. When the same session and run stop again, only the increase over its highest earlier totals is added and the run is counted once. This needs the earlier rows to still be in the journal: a run that stops again after they were dropped is counted as new.
 
 Exit codes: 0 ok, 2 usage, data folder or file error.
 
