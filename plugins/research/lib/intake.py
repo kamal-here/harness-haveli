@@ -8,7 +8,7 @@ Contract:
     An entry is a direct subfolder of FOLDER. A subfolder with no .git and no license file that holds clones is a group:
     its subfolders are the entries (one level only). A FOLDER that has .git is the only entry, `.`. Hidden folders and
     links are not entries (a link prints a `skipped link` line).
-    license: from the text of the license files (LICENSE, LICENCE, COPYING, UNLICENSE, with any suffix) in the
+    license: from the text of the license files (LICENSE, LICENCE, their plurals, COPYING, UNLICENSE, with any suffix) in the
     entry's top folder: an SPDX id, `unknown`, or `mixed: A, B` for different licenses. Only a recognised single license
     gives `adapt allowed`; everything else is `study-only`. A short license (MIT, MIT-0, BSD, ISC, 0BSD, Zlib,
     Unlicense) must match whole, after its title and copyright lines; a long one (Apache, GNU, MPL, EPL, BSL, CC) must
@@ -21,7 +21,8 @@ Contract:
     folder is --dir, else WORKDIR/<current work>/research; one inside FOLDER is refused.
   FOLDER is untrusted data and is only read. Nothing in it is run: git is looked up outside it, gets a clean
   environment without user or system config, only reads objects (rev-parse, cat-file), and may not use any transport.
-  Links in an entry are not followed, and a linked license file makes the license unknown.
+  Links in an entry are not followed. A license name that is a folder (`LICENSES/`), a link or a special file is not
+  read, and makes the license unknown.
 Exit codes: 0 ok, 2 usage error, no entry, or a file that cannot be read or written (one line on stderr).
 
 adapted-from: none (original implementation)
@@ -46,7 +47,7 @@ from _vendor import safefs  # noqa: E402
 
 PROG = "research-intake"
 Fail = research_sources.Fail
-LICENSE_RX = re.compile(r"^(?:licen[cs]e|copying|unlicense)(?:[._-].*)?$", re.IGNORECASE)
+LICENSE_RX = re.compile(r"^(?:licen[cs]es?|copying|unlicense)(?:[._-].*)?$", re.IGNORECASE)
 README_RX = re.compile(r"^readme(?:\..*)?$", re.IGNORECASE)
 HASH_RX = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 MAX_ENTRIES = 2000
@@ -207,11 +208,10 @@ def files_matching(repo, rx):
 
 
 def has_unread_license(repo):
-    """True when a license name is a link or a special file: it is not read, so its terms are not known."""
+    """True when a license name is a folder, link or special file: it is not read, so its terms are not known."""
     try:
         with os.scandir(repo) as it:
-            return any(LICENSE_RX.match(e.name) and not e.is_file(follow_symlinks=False)
-                       and not e.is_dir(follow_symlinks=False) for e in it)
+            return any(LICENSE_RX.match(e.name) and not e.is_file(follow_symlinks=False) for e in it)
     except OSError:
         return True
 

@@ -365,6 +365,19 @@ class Licenses(Base):
         os.mkfifo(os.path.join(self.dump, "b", "COPYING"))
         self.assertEqual({r["reuse"] for r in self.rows().values()}, {"study-only"})
 
+    def test_a_license_folder_beside_a_real_license_is_study_only(self):
+        for n, name in enumerate(("LICENSE", "LICENSES", "Licences", "license-ee")):
+            self.plain("r%d" % n, {"COPYING": MIT, os.path.join(name, "terms"): "Ask us.\n"})
+        self.plain("empty", {"COPYING": MIT})
+        os.makedirs(os.path.join(self.dump, "empty", "LICENSES"))
+        rows = self.rows()
+        self.assertEqual(len(rows), 5)
+        self.assertEqual({(r["license"], r["reuse"]) for r in rows.values()}, {("unknown", "study-only")})
+
+    def test_a_plural_license_file_is_read_too(self):
+        self.plain("a", {"LICENSE": MIT, "LICENSES.md": "Ask us.\n"})
+        self.assertEqual(self.rows()["a"]["reuse"], "study-only")
+
     def test_quote_from_lists_the_license_and_readme_files(self):
         self.plain("a", {"LICENSE": MIT, "README.md": "hi", "main.py": ""})
         self.assertEqual(self.rows()["a"]["quote from"], "LICENSE, README.md")
