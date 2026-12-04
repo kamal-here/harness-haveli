@@ -75,9 +75,11 @@ class AskSkill(unittest.TestCase):
         self.assertLessEqual(max(20, int(len(fm["name"] + fm["description"]) / 2.5)), 30)
 
     def test_nothing_that_reaches_the_web_or_writes_a_file_is_pre_approved(self):
-        # pages and URLs come from untrusted reports, so a fetch and a file write keep the user's permission prompt
+        # pages and URLs come from untrusted reports, so a fetch and a file write keep the user's permission prompt.
+        # `research-sources add` writes: it copies any file it is given into any --dir, so only the reading
+        # subcommands are pre-approved.
         tools = re.findall(r"\w+(?:\([^)]*\))?", split(read(SKILL))[0]["allowed-tools"])
-        self.assertEqual(tools, ["Read", "Bash(research-sources *)"])
+        self.assertEqual(tools, ["Read", "Bash(research-sources list *)", "Bash(research-sources verify *)"])
 
     def test_every_step_has_its_own_done_when(self):
         blocks = steps()

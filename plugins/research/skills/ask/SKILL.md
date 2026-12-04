@@ -2,7 +2,7 @@
 name: ask
 description: Use when asked for research with verified sources.
 argument-hint: <question>
-allowed-tools: Read Bash(research-sources *)
+allowed-tools: Read Bash(research-sources list *) Bash(research-sources verify *)
 metadata:
   created_by: skill-manager
   created: 2026-12-04
