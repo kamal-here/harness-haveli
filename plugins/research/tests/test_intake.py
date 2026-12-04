@@ -353,6 +353,13 @@ class Licenses(Base):
         row = self.rows()["a"]
         self.assertEqual((row["license"], row["reuse"], row["quote from"]), ("unknown", "study-only", "-"))
 
+    def test_a_linked_license_beside_a_real_one_is_study_only(self):
+        self.plain("a", {"LICENSE": MIT, "terms": "Ask us.\n"})
+        os.symlink("terms", os.path.join(self.dump, "a", "LICENSE-COMMERCIAL"))
+        self.plain("b", {"LICENSE": MIT})
+        os.mkfifo(os.path.join(self.dump, "b", "COPYING"))
+        self.assertEqual({r["reuse"] for r in self.rows().values()}, {"study-only"})
+
     def test_quote_from_lists_the_license_and_readme_files(self):
         self.plain("a", {"LICENSE": MIT, "README.md": "hi", "main.py": ""})
         self.assertEqual(self.rows()["a"]["quote from"], "LICENSE, README.md")

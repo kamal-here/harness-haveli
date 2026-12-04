@@ -21,7 +21,7 @@ Contract:
     folder is --dir, else WORKDIR/<current work>/research; one inside FOLDER is refused.
   FOLDER is untrusted data and is only read. Nothing in it is run: git is looked up outside it, gets a clean
   environment without user or system config, only reads objects (rev-parse, cat-file), and may not use any transport.
-  Links in an entry are not followed.
+  Links in an entry are not followed, and a linked license file makes the license unknown.
 Exit codes: 0 ok, 2 usage error, no entry, or a file that cannot be read or written (one line on stderr).
 
 adapted-from: none (original implementation)
@@ -206,8 +206,18 @@ def files_matching(repo, rx):
         return []
 
 
+def has_unread_license(repo):
+    """True when a license name is a link or a special file: it is not read, so its terms are not known."""
+    try:
+        with os.scandir(repo) as it:
+            return any(LICENSE_RX.match(e.name) and not e.is_file(follow_symlinks=False)
+                       and not e.is_dir(follow_symlinks=False) for e in it)
+    except OSError:
+        return True
+
+
 def license_of(repo):
-    found = set()
+    found = {"unknown"} if has_unread_license(repo) else set()
     for name in files_matching(repo, LICENSE_RX):
         try:
             found.add(detect(safefs.read_text(repo, os.path.join(repo, name))))
