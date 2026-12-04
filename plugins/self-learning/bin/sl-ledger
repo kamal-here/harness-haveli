@@ -1,0 +1,3 @@
+#!/bin/sh
+# sl-ledger: show and record subagent runs and counters per agent (see lib/ledger.py).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/ledger.py" "$@"

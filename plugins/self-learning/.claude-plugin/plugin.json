@@ -1,0 +1,14 @@
+{
+  "name": "self-learning",
+  "version": "0.1.0",
+  "description": "Learning agents for Claude Code, first part: a local journal of subagent runs with turn and tool counters per agent.",
+  "author": {
+    "name": "value-harness"
+  },
+  "license": "MIT",
+  "keywords": [
+    "learning",
+    "agents",
+    "journal"
+  ]
+}
