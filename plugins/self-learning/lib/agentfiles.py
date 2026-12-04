@@ -13,7 +13,7 @@ agent is then marked manual-only.
 Rules: model and effort must be a pair in TIERS (a copy of the utility routing table; a test compares them). Tools
 default to READ_ONLY; others need allow_wide. A linked target, `.claude` or `.claude/agents` is refused. An existing
 file needs overwrite. The project must be an existing folder that is not the home folder, the file-system root or
-inside a plugin. At most MAX_AGENTS compiled agents per project.
+inside a plugin. At most MAX_AGENTS compiled agents per project. No frontmatter line may hold `---`.
 
 Interface:
   money_path(goal_text) -> bool
@@ -183,6 +183,9 @@ def _render(name, description, model, effort, tools, money, soul, goal):
              "  money_path: %s" % ("true" if money else "false")]
     if money:
         front.append("  learning: manual-only")
+    if any("---" in line for line in front):
+        raise AgentError("the name, description and tools must not hold '---': Claude Code ends the frontmatter there, "
+                         "which drops the keys after it")
     body = [soul, "# Goal", goal] + ([MANUAL] if money else []) + [CONTRACT]
     return "---\n%s\n---\n%s\n" % ("\n".join(front), "\n\n".join(body))
 
