@@ -46,6 +46,12 @@
       "source": "./plugins/research",
       "description": "Cited research for Claude Code: a source ledger that checks every quote against the saved page text.",
       "version": "0.1.0"
+    },
+    {
+      "name": "self-learning",
+      "source": "./plugins/self-learning",
+      "description": "Learning agents for Claude Code, first part: a local journal of subagent runs with turn and tool counters per agent.",
+      "version": "0.1.0"
     }
   ]
 }
