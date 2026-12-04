@@ -40,7 +40,8 @@ Interface:
 
 CLI: see --help. Exit codes: 0 accept, 1 reject, 2 usage error or the draft could not be checked (not accepted).
 
-adapted-from: none (original implementation)
+adapted-from: NousResearch/hermes-agent (MIT) for the idea of a fixed threat-phrase scan and size caps on memory
+writes (tools/threat_patterns.py, tools/memory_tool_store.py); own rules and code, nothing copied
 """
 from __future__ import annotations
 
