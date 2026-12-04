@@ -110,7 +110,9 @@ class WatchModelAndBudget(unittest.TestCase):
     def test_never_opus(self):
         text = section("Limits of the run")
         for needle in ("Never Opus", "Sonnet", "not `Default`", "`opusplan`", "`fallbackModel`",
-                       "`CLAUDE_CODE_SUBAGENT_MODEL_FORCE`", "`research:research-lead`"):
+                       "`CLAUDE_CODE_SUBAGENT_MODEL_FORCE`", "`research:research-lead`",
+                       "no Opus or `default` in `fallbackModel`", "`ANTHROPIC_DEFAULT_SONNET_MODEL`",
+                       "`ANTHROPIC_DEFAULT_HAIKU_MODEL`"):
             self.assertIn(needle, text)
 
     def test_every_agent_the_run_may_use_is_not_opus(self):
