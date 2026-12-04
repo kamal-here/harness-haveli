@@ -17,7 +17,9 @@ sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 import lead_guard  # noqa: E402
 
 LEAD = "research:research-lead"
-ALLOWED = ["research:scout-researcher", "research:web-researcher", "scout-researcher", "web-researcher"]
+ALLOWED = ["research:scout-researcher", "research:web-researcher"]
+# a user or project agent can carry a bare name and have more tools than the plugin's researcher
+UNQUALIFIED = ["scout-researcher", "web-researcher"]
 TOOLS = ["Agent", "Task"]
 
 
@@ -62,6 +64,12 @@ class FromTheLead(Case):
                 with self.subTest(tool=tool, name=name):
                     self.passes(event(name, tool=tool))
 
+    def test_the_unqualified_researcher_names_are_denied(self):
+        for tool in TOOLS:
+            for name in UNQUALIFIED:
+                with self.subTest(tool=tool, name=name):
+                    self.assertIn("%s is not allowed" % json.dumps(name), self.denies(event(name, tool=tool)))
+
     def test_any_other_type_is_denied_with_the_reason(self):
         for tool in TOOLS:
             for name in ("general-purpose", "Explore", "claude", "utility:specialist", "research:report-writer",
@@ -70,7 +78,7 @@ class FromTheLead(Case):
                 with self.subTest(tool=tool, name=name):
                     reason = self.denies(event(name, tool=tool))
                     self.assertIn(json.dumps(name), reason)
-                    for allowed in ("research:scout-researcher", "research:web-researcher"):
+                    for allowed in ALLOWED:
                         self.assertIn(allowed, reason)
 
     def test_a_fork_is_denied(self):
@@ -81,7 +89,7 @@ class FromTheLead(Case):
         ev = event()
         del ev["tool_input"]["subagent_type"]
         self.assertIn("no subagent_type", self.denies(ev))
-        for bad in ("", None, 7, True, ["web-researcher"], {"name": "web-researcher"}):
+        for bad in ("", None, 7, True, ["research:web-researcher"], {"name": "research:web-researcher"}):
             with self.subTest(bad=bad):
                 self.assertIn("no subagent_type", self.denies(event(bad)))
 
@@ -93,23 +101,24 @@ class FromTheLead(Case):
         ev = event()
         del ev["tool_input"]
         self.denies(ev)
-        for bad in (None, "web-researcher", ["web-researcher"], 3):
+        for bad in (None, "research:web-researcher", ["research:web-researcher"], 3):
             with self.subTest(bad=bad):
                 self.denies(event(tool_input=bad))
 
     def test_a_missing_or_non_text_tool_name_is_denied(self):
-        ev = event("web-researcher")
+        # an allowed type, so only the tool_name can be the reason
+        ev = event("research:web-researcher")
         del ev["tool_name"]
         self.denies(ev)
         for bad in ("", None, 5, ["Agent"]):
             with self.subTest(bad=bad):
-                self.denies(event("web-researcher", tool=bad))
+                self.denies(event("research:web-researcher", tool=bad))
 
     def test_another_tool_is_not_judged(self):
         self.passes(event(tool="Read"))
 
     def test_unreadable_input_that_names_the_lead_is_denied(self):
-        whole = json.dumps(event("web-researcher")).encode("utf-8")
+        whole = json.dumps(event("research:web-researcher")).encode("utf-8")
         compact = json.dumps(event(), separators=(",", ":")).encode("utf-8")
         for name, raw in (("cut short", whole[:-1]), ("cut short, no spaces", compact[:-1]),
                           ("trailing junk", whole + b"}"), ("not an object", b"[" + whole + b"]"),
@@ -172,7 +181,8 @@ class NotFromTheLead(Case):
 class Crashes(unittest.TestCase):
     def test_a_crash_while_judging_denies_the_lead_only(self):
         with mock.patch.object(lead_guard, "_judge", side_effect=RuntimeError("boom")):
-            self.assertIn("unreadable", lead_guard.decide(json.dumps(event("web-researcher")).encode("utf-8")))
+            self.assertIn("unreadable",
+                          lead_guard.decide(json.dumps(event("research:web-researcher")).encode("utf-8")))
             self.assertIsNone(lead_guard.decide(json.dumps(event(agent_type="general-purpose")).encode("utf-8")))
             self.assertIsNone(lead_guard.decide(json.dumps(event(agent_type=None)).encode("utf-8")))
 
@@ -228,8 +238,8 @@ class Wiring(unittest.TestCase):
             plugin = json.load(fh)["name"]
         self.assertEqual(lead_guard.LEAD, "%s:%s" % (plugin, name_of("research-lead")))
         researchers = [name_of("scout-researcher"), name_of("web-researcher")]
-        self.assertEqual(sorted(lead_guard.ALLOWED),
-                         sorted(researchers + ["%s:%s" % (plugin, n) for n in researchers]))
+        self.assertEqual(sorted(lead_guard.ALLOWED), sorted("%s:%s" % (plugin, n) for n in researchers))
+        self.assertEqual(sorted(UNQUALIFIED), sorted(researchers))
 
 
 if __name__ == "__main__":

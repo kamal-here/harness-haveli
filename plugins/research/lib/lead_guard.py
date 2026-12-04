@@ -9,6 +9,8 @@ Contract:
   `agent_type`), always gets None. An agent of your own named `research-lead` has no `research:` prefix and is not judged.
   For the lead, an Agent or Task call passes only when `tool_input.subagent_type` is exactly one of ALLOWED. A missing
   type, a fork, any other type, a missing `tool_input` or a missing `tool_name` is denied.
+  The unqualified `scout-researcher` and `web-researcher` are denied too: a user or project agent with such a name could
+  have more tools than the plugin's.
   Input that cannot be parsed or judged is denied only when its raw bytes still show the lead as the caller.
   Field names: https://code.claude.com/docs/en/hooks.md ("Common input fields", "SubagentStart", the Agent tool input).
 
@@ -22,7 +24,7 @@ import re
 __all__ = ["decide", "LEAD", "ALLOWED", "TOOLS"]
 
 LEAD = "research:research-lead"
-ALLOWED = ("research:scout-researcher", "research:web-researcher", "scout-researcher", "web-researcher")
+ALLOWED = ("research:scout-researcher", "research:web-researcher")
 TOOLS = ("Agent", "Task")  # Task is the older name of Agent
 SHOWN = 60  # characters of a refused type quoted in the reason
 
