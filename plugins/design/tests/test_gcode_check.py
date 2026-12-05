@@ -364,7 +364,7 @@ class UnsupportedTest(Base):
                 self.assertOnly(program("G0 X1 %s1" % letter), [(4, "word %s is not supported" % letter)])
 
     def test_syntax_that_grbl_does_not_take(self):
-        for line, part in (("%", "'%'"), ("/G0 X1", "block delete"), ("G0 X1 /", "block delete"), ("$H", "'$'"),
+        for line, part in (("%", "'%' is not supported"), ("/G0 X1", "block delete"), ("G0 X1 /", "block delete"), ("$H", "'$'"),
                            ("$J=G91 X1 F10", "'$'"), ("G0 X#1", "cannot read"), ("G0 X[1+2]", "cannot read"),
                            ("G0 X1.2.3", "cannot read"), ("G0 X", "cannot read"), ("10", "cannot read"),
                            ("G0 X1=2", "cannot read"), ("G0 X1)", "cannot read"), ("G0 X$", "cannot read"),
