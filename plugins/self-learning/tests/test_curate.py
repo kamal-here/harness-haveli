@@ -307,6 +307,15 @@ class AfterArchive(Base):
         self.assertFalse(os.path.exists(self.learned()))
         self.assertEqual(read(self.archived(raw)), raw)
 
+    def test_restoring_a_user_lesson_needs_the_project_folder(self):
+        raw = self.add(name="reread", level="user", rule=OTHER_RULE)
+        self.run_at(30)
+        path = self.archived(raw, "user", "reread")
+        with self.assertRaisesRegex(promote.PromoteError, "--project"):
+            promote.promote(self.data, path, promote.digest(raw), replace=True)
+        promote.promote(self.data, path, promote.digest(raw), project=self.project, replace=True)
+        self.assertEqual(self.names(), ["reread"])
+
     def test_rollback_of_a_replacement_is_refused(self):
         self.add()
         second = self.add(rule=OTHER_RULE, replace=True)
@@ -343,6 +352,8 @@ class Cli(Base):
         self.assertIn(self.archived(raw), out)
         self.assertIn("rollback", out)
         self.assertIn("--replace", out)
+        self.assertIn("--data", out)
+        self.assertIn("a user-level lesson needs --project too", out)
         self.assertIn("nothing was deleted", out)
 
     def test_plain_run_says_nothing_moved(self):

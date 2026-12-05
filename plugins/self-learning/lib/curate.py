@@ -240,7 +240,8 @@ def _print(report):
     if count["due"] or count["archived"]:
         print("An archived lesson no longer reaches its agent, and sl-promote rollback does not bring it back (it is "
               "refused for a lesson that had replaced an earlier version). To restore one: sl-promote promote "
-              "ARCHIVE_FILE --approve SHA256 --replace")
+              "ARCHIVE_FILE --approve SHA256 --replace (give --data and --project as sl-promote needs them; a "
+              "user-level lesson needs --project too)")
     for problem in report["problems"]:
         print("sl-curate: %s" % problem, file=sys.stderr)
 
