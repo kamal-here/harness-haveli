@@ -481,7 +481,9 @@ def approved(data, agent, project=None):
 def _terminal_confirm(lesson, sha):
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return False
-    print("money-path agent %s\n  rule: %s\n  why: %s" % (lesson["agent"], lesson["rule"], lesson["why"]))
+    where = "user level: every project of this agent" if lesson["level"] == "user" else "project level"
+    print("money-path agent %s, lesson %s (%s)\n  rule: %s\n  why: %s"
+          % (lesson["agent"], lesson["name"], where, lesson["rule"], lesson["why"]))
     try:
         answer = input("type %s to promote this lesson: " % sha[:8])
     except (EOFError, KeyboardInterrupt):

@@ -278,12 +278,16 @@ class MoneyPath(Base):
 
     def test_the_confirmation_needs_a_terminal_and_the_hash(self):
         sha = "ab" * 32
-        lesson = {"agent": AGENT, "rule": RULE, "why": WHY}
+        lesson = {"agent": AGENT, "name": "grep-first", "level": "user", "rule": RULE, "why": WHY}
         for tty, answer, expected in ((False, sha[:8], False), (True, "yes", False), (True, sha[:8], True)):
             with mock.patch.object(sys, "stdin") as stdin, mock.patch.object(sys, "stdout") as stdout, \
                     mock.patch("builtins.input", return_value=answer):
                 stdin.isatty.return_value = stdout.isatty.return_value = tty
                 self.assertIs(promote._terminal_confirm(lesson, sha), expected)
+                shown = "".join(c.args[0] for c in stdout.write.call_args_list)
+            if tty:                             # the person sees what and where before typing
+                for part in (RULE, WHY, "grep-first", "user level: every project"):
+                    self.assertIn(part, shown)
 
 
 class Rollback(Base):
