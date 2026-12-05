@@ -187,9 +187,10 @@ class ApprovalRequirements(unittest.TestCase):
     def test_a_money_path_rollback_is_left_to_the_users_terminal(self):
         back = bullet(section("Replace and roll back"), "Rollback on a money path")
         for needle in (MONEY_SIGN, "never run it yourself", "own terminal, outside Claude Code", MONEY_BACK,
-                       "asks for no typed confirmation on rollback",
+                       "shows what it removes and brings back", "asks them to type the start of a sha",
                        "never through `script` or a pseudo terminal"):
             self.assertIn(needle, back)
+        self.assertNotIn("no typed confirmation", read(SKILL))
 
     def test_reject_needs_the_users_own_no(self):
         self.assertIn("only after the user's own no to this draft", bullet(step(MONEY), "Reject"))
@@ -345,14 +346,18 @@ class CommandsAgainstTheScripts(unittest.TestCase):
         self.verify()
         self.assertRegex(self.ok(command("sl-promote log")), r"verify .* %s  verifier pass" % self.sha[:12])
 
-    def test_the_money_path_rollback_command_runs_with_no_confirmation(self):
+    def test_a_money_path_rollback_is_refused_without_a_terminal(self):
         self.goal()
         self.verify()
         self.ok(command("sl-promote promote"))
         os.remove(os.path.join(self.data, "agents", "scout", "GOAL.md"))      # now a money path
         row = re.search(r"#(\d+)\s+\S+\s+promote\s", self.ok(command("sl-promote log"))).group(1)
-        self.ok(command(MONEY_BACK), row=row)                   # stdin is no terminal and nothing is typed
-        self.assertEqual(promote.approved(self.data, "scout", project=self.project), [])
+        for text in (command("sl-promote rollback"), command(MONEY_BACK)):  # stdin is no terminal
+            done = self.run_command(text, row=row)
+            self.assertEqual(done.returncode, 2, done.stdout)
+            self.assertIn("by hand only", done.stderr)
+        self.assertEqual(len(promote.approved(self.data, "scout", project=self.project)), 1)
+        self.assertNotIn("rollback", [r["action"] for r in promote.history(self.data, "scout")])
 
     def test_the_reject_command_works(self):
         self.ok(command("sl-promote reject"))

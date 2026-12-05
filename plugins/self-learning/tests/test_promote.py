@@ -489,6 +489,201 @@ class Rollback(Base):
         self.assertEqual(len(self.approved()), 1)
 
 
+class MoneyRollback(Base):
+    """A rollback changes what a money-path agent is told, so a person at a terminal confirms it too."""
+
+    FIRST = {"rule": RULE, "why": WHY}
+    SECOND = {"rule": OTHER_RULE, "why": WHY}
+
+    def two(self, **kw):
+        first, second = self.ready(), self.ready(rule=OTHER_RULE)
+        self.shas = promote.digest(read(first)), promote.digest(read(second))
+        self.raws = read(first), read(second)
+        return self.promote(first, **kw), self.promote(second, replace=True, **kw)
+
+    def back(self, row, confirm=None, **kw):
+        kw.setdefault("project", self.project)
+        return promote.rollback(self.data, AGENT, row["n"], confirm=confirm, **kw)
+
+    def state(self):
+        return (read(self.learned()) if os.path.exists(self.learned()) else None,
+                len(promote.history(self.data, AGENT)))
+
+    def by_hand_only(self, row, **kw):
+        before = self.state()
+        for confirm in (None, lambda c, s: False, lambda c, s: "yes", lambda c, s: 1):
+            self.refused("by hand only", self.back, row, confirm=confirm, **kw)
+        self.assertEqual(self.state(), before)
+
+    def asked(self, row, answer=True, **kw):
+        """Roll back with a person who says `answer`. -> what they were shown, and the hash they had to type."""
+        seen = []
+
+        def confirm(change, sha):
+            seen.append((change, sha))
+            return answer
+        self.back(row, confirm=confirm, **kw)
+        self.assertEqual(len(seen), 1)
+        return seen[0]
+
+    def test_restoring_or_removing_needs_the_hand_confirmation(self):
+        one, two = self.two()
+        self.goal("money_path: true")
+        self.by_hand_only(two)
+        change, sha = self.asked(two)
+        self.assertEqual(sha, self.shas[1])
+        self.assertEqual((change["agent"], change["name"], change["level"], change["n"]),
+                         (AGENT, "grep-first", "project", two["n"]))
+        self.assertEqual((change["removed"], change["restored"], change["unused"]), (self.SECOND, self.FIRST, None))
+        self.assertEqual(read(self.learned()), self.raws[0])
+        self.by_hand_only(one)
+        change, sha = self.asked(one)
+        self.assertEqual((sha, change["removed"], change["restored"]), (self.shas[0], self.FIRST, None))
+        self.assertFalse(os.path.exists(self.learned()))
+
+    def test_every_source_of_the_money_path_asks(self):
+        _, two = self.two()
+        flag = os.path.join(self.data, "agents", AGENT, "money_path")
+        agent_file = os.path.join(self.project, ".claude", "agents", AGENT + ".md")
+        write(flag, b"x\n")
+        self.by_hand_only(two)
+        os.remove(flag)
+        write(agent_file, b"---\nname: scout\nmetadata:\n  money_path: true\n---\n")
+        self.by_hand_only(two)
+        os.remove(agent_file)
+        os.remove(os.path.join(self.data, "agents", AGENT, "GOAL.md"))
+        self.by_hand_only(two)
+
+    def test_a_user_level_rollback_asks_too(self):
+        path = self.ready(level="user")
+        row = self.promote(path)
+        write(os.path.join(self.data, "agents", AGENT, "money_path"), b"x\n")
+        for project in (self.project, None):
+            self.refused("by hand only", self.back, row, project=project)
+        self.assertEqual(self.asked(row, project=None)[0]["level"], "user")
+        self.assertFalse(os.path.exists(self.learned("user")))
+
+    def test_a_promotion_made_by_hand_is_undone_by_hand(self):
+        self.goal("money_path: true")
+        _, two = self.two(confirm=lambda d, s: True)
+        self.goal("money_path: false")                      # never compiled: GOAL.md was all that said so
+        self.by_hand_only(two)
+
+    def test_the_returning_lesson_is_marked_when_it_would_not_be_used(self):
+        _, two = self.two()
+        promote.reject(self.data, write(os.path.join(self.tmp, "again.json"), self.raws[0]))
+        self.goal("money_path: true")
+        change = self.asked(two)[0]
+        self.assertEqual(change["restored"], self.FIRST)
+        self.assertIn("rejected", change["unused"])
+        self.assertEqual(self.approved(), [])
+
+    def test_a_cut_short_promotion_shows_what_comes_back_into_use(self):
+        self.promote(self.ready())
+        path = self.ready(rule=OTHER_RULE)
+        real = promote.safefs.write_text_atomic
+
+        def fail_on_learned(root, target, text):
+            if os.sep + "learned" + os.sep in target:
+                raise OSError("disk full")
+            return real(root, target, text)
+
+        with mock.patch.object(promote.safefs, "write_text_atomic", fail_on_learned):
+            with self.assertRaises(OSError):
+                self.promote(path, replace=True)
+        self.goal("money_path: true")
+        change = self.asked(promote.history(self.data, AGENT)[-1])[0]
+        self.assertEqual((change["removed"], change["restored"]), (None, self.FIRST))
+        self.assertEqual([x["rule"] for x in self.approved()], [RULE])
+
+    def test_a_change_while_the_person_reads_rolls_nothing_back(self):
+        _, two = self.two()
+        self.goal("money_path: true")
+        again = write(os.path.join(self.tmp, "again.json"), self.raws[0])
+
+        def newer():
+            self.promote(self.ready(rule=RULE + " first"), replace=True, confirm=lambda d, s: True)
+
+        def rejected():
+            promote.reject(self.data, again)
+
+        for meanwhile, said in ((rejected, "changed while"), (newer, "newer promotion")):
+            def confirm(change, sha, meanwhile=meanwhile):
+                meanwhile()
+                return True
+            self.refused(said, self.back, two, confirm=confirm)
+            self.assertNotIn("rollback", [r["action"] for r in promote.history(self.data, AGENT)])
+
+    def test_a_refusal_comes_before_the_question(self):
+        one, two = self.two()
+        self.goal("money_path: true")
+        never = mock.Mock(return_value=True)
+        self.refused("newer promotion", self.back, one, confirm=never)
+        self.refused("another project", self.back, two, project=self.tmp_folder(), confirm=never)
+        write(self.learned(), b"edited by hand")
+        self.refused("outside sl-promote", self.back, two, confirm=never)
+        never.assert_not_called()
+
+    def tmp_folder(self):
+        path = os.path.join(self.tmp, "other-app")
+        os.makedirs(path)
+        return path
+
+    def test_another_agent_is_not_asked(self):
+        _, two = self.two()
+        never = mock.Mock(return_value=False)
+        self.back(two, confirm=never)
+        never.assert_not_called()
+        self.assertEqual(read(self.learned()), self.raws[0])
+
+    def at_terminal(self, call, tty=True, answer=None, error=None):
+        """-> (result of call(), what was printed) with stdin and stdout standing in for a terminal."""
+        with mock.patch.object(sys, "stdin") as stdin, mock.patch.object(sys, "stdout") as stdout, \
+                mock.patch("builtins.input", return_value=answer, side_effect=error) as asked:
+            stdin.isatty.return_value = stdout.isatty.return_value = tty
+            got = call()
+            shown = "".join(c.args[0] for c in stdout.write.call_args_list)
+        self.prompts = [c.args[0] for c in asked.call_args_list]
+        return got, shown
+
+    def test_the_rollback_question_needs_a_terminal_and_the_hash(self):
+        sha = "ab" * 32
+        change = {"agent": AGENT, "name": "grep-first", "level": "user", "n": 7, "removed": self.SECOND,
+                  "restored": self.FIRST, "unused": None}
+        ask = lambda: promote._terminal_confirm_rollback(change, sha)
+        for tty, answer, error, expected in ((False, sha[:8], None, False), (True, "yes", None, False),
+                                             (True, "", None, False), (True, None, EOFError, False),
+                                             (True, None, KeyboardInterrupt, False), (True, sha[:8], None, True)):
+            got, shown = self.at_terminal(ask, tty=tty, answer=answer, error=error)
+            self.assertIs(got, expected, (tty, answer, error))
+        self.assertEqual(self.prompts, ["type abababab to roll back: "])
+        removed, restored = shown.split("brings back")
+        for part in ("grep-first", "#7", "user level: every project", "removes", OTHER_RULE, WHY):
+            self.assertIn(part, removed)
+        self.assertIn(RULE, restored)
+        for change["removed"], change["restored"], change["unused"], parts in (
+                (self.SECOND, None, None, ("brings back: nothing",)),
+                (None, self.FIRST, "the user rejected this draft", ("removes: nothing", "not used", "rejected"))):
+            shown = self.at_terminal(ask, answer=sha[:8])[1]
+            for part in parts:
+                self.assertIn(part, shown)
+
+    def test_the_command_asks_at_the_terminal(self):
+        _, two = self.two()
+        self.goal("money_path: true")
+        argv = ["rollback", str(two["n"]), "--agent", AGENT, "--data", self.data, "--project", self.project]
+        run = lambda: promote.main("promote", argv)
+        with mock.patch.object(sys, "stderr"):
+            self.assertEqual(self.at_terminal(run, tty=False, answer=self.shas[1][:8])[0], 2)
+            self.assertEqual(self.at_terminal(run, answer=self.shas[0][:8])[0], 2)
+        self.assertEqual(read(self.learned()), self.raws[1])
+        got, shown = self.at_terminal(run, answer=self.shas[1][:8])
+        self.assertEqual(got, 0)
+        for part in (OTHER_RULE, RULE, "rolled back #%d" % two["n"]):
+            self.assertIn(part, shown)
+        self.assertEqual(read(self.learned()), self.raws[0])
+
+
 class Cli(Base):
     def run_bin(self, name, *args):
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_")}
