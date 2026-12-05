@@ -16,9 +16,9 @@ adapted-from: none (original implementation of the WCAG 2.x relative luminance f
 from __future__ import annotations
 
 import argparse
-import math
 import re
 import sys
+from decimal import ROUND_DOWN, Decimal
 
 LEVELS = (("AA normal", 4.5), ("AA large", 3.0), ("AAA normal", 7.0), ("AAA large", 4.5))
 _HEX = re.compile(r"#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
@@ -51,8 +51,8 @@ def contrast_ratio(first, second):
 
 
 def format_ratio(ratio):
-    # The 1e-9 keeps float noise (20.999999999999996) from losing a whole hundredth.
-    return "%.2f" % (math.floor(ratio * 100 + 1e-9) / 100)
+    # Decimal(float) is exact, so the cut agrees with the `ratio >= threshold` verdicts.
+    return str(Decimal(ratio).quantize(Decimal("0.01"), rounding=ROUND_DOWN))
 
 
 def report(ratio):

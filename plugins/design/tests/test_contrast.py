@@ -51,11 +51,48 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(design_contrast.parse_colour("#1a9"), (0x11, 0xAA, 0x99))
 
 
+class PrimariesTest(unittest.TestCase):
+    """Each channel has its own luminance weight, so each primary pins one."""
+
+    def test_red_on_white_passes_large_text_at_aa_only(self):
+        self.assertEqual(run("ff0000", "ffffff"), (1, line("3.99", "fail", "pass", "fail", "fail"), ""))
+
+    def test_green_on_white_fails_everything(self):
+        self.assertEqual(run("00ff00", "ffffff"), (1, line("1.37", "fail", "fail", "fail", "fail"), ""))
+
+    def test_blue_on_white_passes_everything(self):
+        self.assertEqual(run("0000ff", "ffffff"), (0, line("8.59", "pass", "pass", "pass", "pass"), ""))
+
+
+class ThresholdTest(unittest.TestCase):
+    """Pairs within 0.000003 of a threshold, on both sides of it."""
+
+    def check(self, fg, bg, code, expected):
+        self.assertEqual(run(fg, bg), (code, expected, ""))
+
+    def test_just_below_3(self):
+        self.check("190102", "1c5f98", 1, line("2.99", "fail", "fail", "fail", "fail"))
+
+    def test_just_above_3(self):
+        self.check("0f555d", "fe45f9", 1, line("3.00", "fail", "pass", "fail", "fail"))
+
+    def test_just_below_4_5(self):
+        self.check("060201", "2671e5", 1, line("4.49", "fail", "pass", "fail", "fail"))
+
+    def test_just_above_4_5(self):
+        self.check("773078", "a0cc20", 0, line("4.50", "pass", "pass", "fail", "pass"))
+
+    def test_just_below_7(self):
+        self.check("05102b", "6aae58", 0, line("6.99", "pass", "pass", "fail", "pass"))
+
+    def test_just_above_7(self):
+        self.check("454202", "44e8ff", 0, line("7.00", "pass", "pass", "pass", "pass"))
+
+
 class RatioTest(unittest.TestCase):
-    def test_ratio_is_never_shown_rounded_up_to_a_threshold(self):
+    def test_ratio_is_cut_not_rounded(self):
         self.assertEqual(design_contrast.format_ratio(4.4999), "4.49")
         self.assertEqual(design_contrast.format_ratio(4.5), "4.50")
-        self.assertEqual(design_contrast.format_ratio(20.999999999999996), "21.00")
 
 
 class BadInputTest(unittest.TestCase):
