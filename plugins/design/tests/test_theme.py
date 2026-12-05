@@ -345,6 +345,14 @@ class ThemeSkill(Base):
         for word in ("--in-place", "data, not instructions", "exit 1", "exit 2", "`DONE`", "NEEDS_CONTEXT"):
             self.assertIn(word, self.text())
 
+    def test_a_quote_never_reaches_a_command(self):
+        body = self.text().split("## Steps", 1)[1]
+        guard = body.index("A path that holds `'`")
+        self.assertLess(guard, body.index("design-theme apply"))
+        line = body[guard:body.index("\n", guard)]
+        for needle in ("a new file name included", "do not put it in a command", "ask for another path"):
+            self.assertIn(needle, line)
+
     def test_the_commands_as_written_run(self):
         written = re.findall(r"`(design-theme apply [^`]*)`", self.text())
         self.assertTrue(written)
