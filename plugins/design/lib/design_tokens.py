@@ -7,6 +7,7 @@ Contract:
     Writes DIR/tokens.json and DIR/tokens.css (format: references/tokens-format.md). --look picks the starting values
     (default neutral). --from-css reads the CSS custom properties of FILE, which is never changed, over that look.
     A pair under AA means exit 1 and nothing written. Existing token files are replaced, and the output says so.
+    A FILE that is one of those two token files is refused.
   design-tokens check FILE
     FILE is a tokens.json. Prints one line per text and background pair and mode, with the ratio.
   Exit codes: 0 done and every pair passes AA normal text (4.5), 1 a pair is under it, 2 bad input, usage or a
@@ -362,10 +363,26 @@ def write_files(out, texts):
     return done
 
 
+def _refuse_own_source(out, source):
+    """TokensError when `source` is a file init would replace: it is read-only."""
+    for name in (JSON_NAME, CSS_NAME):
+        try:
+            same = os.path.samefile(os.path.abspath(source), os.path.join(os.path.realpath(out), name))
+        except OSError:  # no such target yet
+            continue
+        if same:
+            raise TokensError("refused --from-css %s: init would replace it, so read a copy or use another --out"
+                              % ascii(source))
+
+
 def run_init(out, look, from_css):
     if not out:
         raise TokensError("--out needs a folder")
-    data, notes = build(look, None if from_css is None else _read(from_css))
+    css = None
+    if from_css is not None:
+        css = _read(from_css)
+        _refuse_own_source(out, from_css)
+    data, notes = build(look, css)
     validate(data)
     for note in notes:
         print(note)

@@ -42,7 +42,7 @@ Each token is one CSS variable: `--color-<name>`, `--type-<name>`, `--space-<nam
 Set `data-theme` on the `html` element to force a mode.
 
 ## Starting from a style sheet
-`--from-css FILE` reads the custom properties of `FILE` over the chosen look. It never changes `FILE`. A linked file, or one over 1 MiB, is refused. `@import` is not followed.
+`--from-css FILE` reads the custom properties of `FILE` over the chosen look. It never changes `FILE`. A linked file, or one over 1 MiB, is refused. So is `DIR/tokens.css` or `DIR/tokens.json`, which `init` would replace. `@import` is not followed.
 
 - Light values come from `:root` and `html`. Dark values come from the same selectors inside `@media (prefers-color-scheme: dark)`.
 - `[data-theme="..."]`, `.light` and `.dark` fill only what those rules leave unset.

@@ -251,6 +251,18 @@ class FromCssTest(Base):
         self.assertIn("nothing written", out)
         self.assertFalse(os.path.exists(self.out))
 
+    def test_source_that_init_would_replace_is_refused(self):
+        os.mkdir(self.out)
+        source = ":root { --color-bg: #fefefe; }\n.card { padding: 1px; }\n"
+        for name in ("tokens.css", "tokens.json"):
+            path = os.path.join(self.out, name)
+            write(path, source)
+            for out in (self.out, os.path.join(self.out, "new", "..")):
+                self.assert_one_line_error(run("init", "--out", out, "--from-css", path))
+                self.assertEqual(read(path), source)
+                self.assertEqual(os.listdir(self.out), [name])
+            os.remove(path)
+
     def test_missing_or_linked_source(self):
         self.assert_one_line_error(run("init", "--out", self.out, "--from-css", self.path("none.css")))
         write(self.path("real.css"), ":root {}")
