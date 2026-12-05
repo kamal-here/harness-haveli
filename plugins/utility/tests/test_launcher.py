@@ -225,6 +225,30 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(open(os.path.join(self.fake, "count")).read().strip(), "4")
         self.assertEqual(p.returncode, 14)
 
+    def test_stale_request_of_a_reused_pid_is_dropped_at_start(self):
+        state = os.path.join(self.tmp.name, "state", "claude-utility", "relaunch")
+        env = clean_env(PATH=os.path.join(self.fake, "bin") + os.pathsep + os.environ["PATH"],
+                        FAKE_DIR=self.fake, FAKE_RELAUNCHES="0", HOME=self.tmp.name,
+                        XDG_STATE_HOME=os.path.join(self.tmp.name, "state"))
+        # exec keeps the pid, so the launcher finds an old request under its own pid
+        script = 'printf %s \'["-n","old"]\' > "$1/$$.argv"; exec sh "$2"'
+        p = subprocess.run(["sh", "-c", script, "sh", state, LAUNCHER], env=env, input="", capture_output=True,
+                           text=True, cwd=self.proj)
+        self.assertEqual(p.returncode, 11, p.stderr)
+        self.assertEqual(open(os.path.join(self.fake, "count")).read().strip(), "1")
+        self.assertEqual(os.listdir(state), [])
+
+    def test_term_with_a_pending_request_is_recorded(self):
+        state = os.path.join(self.tmp.name, "state", "claude-utility", "relaunch")
+        with open(os.path.join(self.fake, "bin", "claude"), "w") as fh:
+            # write a request as the executor does, then stop the launcher itself
+            fh.write('#!/bin/sh\nprintf x > "$XDG_STATE_HOME/claude-utility/relaunch/$PPID.argv"\nkill -TERM $PPID\n')
+        p = self.run_launcher(0)
+        self.assertEqual(p.returncode, 143, p.stderr)
+        self.assertIn("restart was pending", p.stderr)
+        with open(os.path.join(state, "launcher.log")) as fh:
+            self.assertIn("restart was pending", fh.read())
+
     def test_missing_helper_root_does_not_loop(self):
         d = self.tmp.name
         copy = os.path.join(d, "alone", "claude-session")

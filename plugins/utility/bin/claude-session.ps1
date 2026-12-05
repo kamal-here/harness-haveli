@@ -18,10 +18,13 @@ Save-Orig $args
 
 # call the real binary, never the `claude` function that wraps this script
 $exe = Get-Command claude -CommandType Application | Select-Object -First 1
+# a request left under this pid by an earlier launcher is not ours: never start it
+$req = Join-Path $state "$PID.argv"
+Remove-Item -Force -ErrorAction SilentlyContinue $req, "$req.run"
+
 & $exe @args
 $rc = $LASTEXITCODE
 
-$req = Join-Path $state "$PID.argv"
 $n = 0
 while ((Test-Path $req) -and $n -lt 3) {
     $n++
