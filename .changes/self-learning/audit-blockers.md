@@ -2,6 +2,4 @@
 type: fixed
 bump: patch
 ---
-A money-path agent stays one: `sl-compile` records it, refuses the same name as `money_path: false`, and `sl-promote` and `sl-ladder` also read that record and the project's agent file. Another project could overwrite the shared GOAL.md and have the lessons promoted with no terminal check.
-
-A money-path `sl-promote rollback` now shows what it removes and brings back and asks for the typed confirmation. A plain command could restore or remove such a lesson.
+Closed three holes in the lesson write path: a money-path agent is recorded and never lowered, its rollback asks at a terminal, and drafts are judged by the new `lesson-verifier` agent. Another project's GOAL.md could drop the terminal check, a plain command could roll a money-path lesson back, and untrusted draft text reached a subagent with every tool.

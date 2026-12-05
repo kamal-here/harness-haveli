@@ -32,7 +32,7 @@ Show what the agents did, which lesson drafts wait and how far each agent is tru
    - Otherwise it is waiting. With a `verifier pass` row it needs no new verification: take it to step 4. Say so if it was promoted and then rolled back.
    Done when: each draft is listed with its state from the log, or you said there is none. If the user only wanted status, go to step 6.
 3. Verify one waiting draft. Ask the user which draft to verify, and say that the verdict is recorded for good.
-   - Start a fresh subagent with the Agent tool, never a fork or an earlier one. Its prompt is exactly the output of `sl-verify prompt` for that draft, with nothing added.
+   - Start a fresh subagent of type `self-learning:lesson-verifier` with the Agent tool, setting no model of your own, never a fork or an earlier one. Its prompt is exactly the output of `sl-verify prompt` for that draft, with nothing added. Use no other agent type: it reads untrusted text, and others have tools that act. If it is not offered, stop with `BLOCKED`.
    - Save its whole reply, unchanged, with Write to a new file `REPLY` in the temporary folder. Never write or edit a reply yourself.
    - Run `sl-verify check "DRAFT" --reply "REPLY" --data "${CLAUDE_PLUGIN_DATA}" --project "ROOT"`. Exit 0 is a pass, 1 a fail. On exit 2 report the refusal and stop; do not repair the reply.
    Done when: a verdict is recorded, or you reported why not.
