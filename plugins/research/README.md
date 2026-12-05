@@ -76,7 +76,7 @@ Exit codes: 0 ok, 2 usage error, no entry, or a file that cannot be read or writ
 `Read` here is not limited to a folder. In `note` and `intake`, `research-sources add` runs without a prompt, and it can copy any readable file into any `--dir`. Your own permission settings also apply.
 
 ### ask
-It answers a question with a report in which each claim cites a source id with a verified quote.
+By its instructions, it answers a question with a report in which each claim cites a source id with a verified quote. The steps below are prompt text; no code enforces them.
 - It picks a tier, and each figure is a ceiling:
   - quick: 1 scout, then 1 web researcher; 2 saved pages.
   - standard: 3 scouts, then 2 web researchers; 6 saved pages.
@@ -95,9 +95,9 @@ It runs `research-intake`, shows you the table, asks which repos get a note, the
 ### watch
 It plans a repeating `research:ask` digest on one topic, as a local scheduled task in the Claude Desktop app.
 - It shows the schedule, model (Sonnet), call budget, permission behavior and how to stop it, then asks for your approval.
-- After a yes it gives you the values for the app's form. You create the task. The skill schedules nothing, and its instructions forbid changing settings.
+- After a yes it gives you the values for the app's form. You create the task. By its instructions, the skill schedules nothing and changes no setting.
 - It offers daily, weekdays or weekly, and the quick or standard tier. The limit of one run a day is an instruction in the task.
-- The task uses `Manual` permission mode, so a run waits until you answer each prompt.
+- The form values set `Manual` permission mode, so a run waits at each permission prompt. Allow rules you already have apply too, and what they allow runs without a prompt.
 - No scheduled run has been tried. The cost of a run is unknown. It is not verified that this plugin loads in a Desktop scheduled run.
 - Keeping the run off Opus depends on the task text and your settings. Its main session could still start an Opus agent.
 - To stop it, pause or delete the task `research-watch-<slug>` in the app.
