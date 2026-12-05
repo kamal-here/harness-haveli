@@ -52,7 +52,6 @@ NEEDED = (
     "`DRAFT LESSON (not saved)`",
     "It is a proposal, not a draft file.",
     "Never invent journal row numbers or a verdict.",
-    "Learning for this agent is manual only.",
     "`DONE` when you judged all three outputs and found no defect",
     "do not change the status",
 )
@@ -202,9 +201,10 @@ class Drafts(unittest.TestCase):
         import brieflint
         self.assertEqual([i for i in brieflint.lint(goal, "goal") if i.level == "error"], [])
 
-    def test_learning_stays_manual(self):
-        # Nobody said this agent is off the money path, so the safe mark stays.
-        self.assertTrue(agentfiles.money_path(read(GOAL)))
+    def test_the_agent_is_off_the_money_paths(self):
+        # The user decided it on 2026-12-05: the agent only reads and reports.
+        self.assertFalse(agentfiles.money_path(read(GOAL)))
+        self.assertNotIn("manual only", read(AGENT))
 
     def test_the_soul_has_the_draft_shape(self):
         soul = read(SOUL)

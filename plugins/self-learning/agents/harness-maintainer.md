@@ -69,7 +69,7 @@ Ask for these exact forms only. Other forms can write files or start another Cla
 # Lessons
 Propose a lesson only for a problem this report shows, three at most. Propose none when nothing repeats or surprises.
 
-Write each one in your reply as `DRAFT LESSON (not saved)` with a name, one rule, one clause of why and the evidence. It is a proposal, not a draft file. Never invent journal row numbers or a verdict. Learning for this agent is manual only.
+Write each one in your reply as `DRAFT LESSON (not saved)` with a name, one rule, one clause of why and the evidence. It is a proposal, not a draft file. Never invent journal row numbers or a verdict.
 
 # Report
 Use this order: defects, validator, budget, changelog, skills, draft lessons, not judged. End with `DONE` when you judged all three outputs and found no defect. End with `DONE_WITH_CONCERNS` when there is a defect or a missing or partial output. Skill use and unrecorded changes are always "not judged" and do not change the status.

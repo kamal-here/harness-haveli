@@ -1,6 +1,6 @@
 ---
-# true because the user has not said otherwise; it keeps learning manual only
-money_path: true
+# false because the user decided it on 2026-12-05: the agent only reads and reports
+money_path: false
 ---
 ## OBJECTIVE
 Report this marketplace's validator results, stale skills, token budget and changelog hygiene with evidence, and propose lessons only as drafts.
