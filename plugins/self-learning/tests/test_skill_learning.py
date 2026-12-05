@@ -216,7 +216,8 @@ class ApprovalRequirements(unittest.TestCase):
     def test_4_a_money_path_lesson_is_left_to_the_users_terminal(self):
         block = step(MONEY)
         for needle in ("money path", "Never run it yourself", "own terminal, outside Claude Code",
-                       "never through `script` or a pseudo terminal"):
+                       "never through `script` or a pseudo terminal", "refuses as by hand only",
+                       "Never edit `GOAL.md` or remove a `money_path` file to get past it."):
             self.assertIn(needle, block)
 
     def test_5_no_promote_call_is_preapproved_and_an_ask_rule_is_advised(self):
