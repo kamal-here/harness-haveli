@@ -1,8 +1,13 @@
 """DV3: the cad-model skill and the script template in it keep their key rules."""
 import ast
+import contextlib
+import io
 import os
 import re
+import sys
+import types
 import unittest
+from unittest import mock
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL = os.path.join(PLUGIN, "skills", "cad-model", "SKILL.md")
@@ -35,6 +40,49 @@ def constants(tree):
     return [node for node in tree.body
             if isinstance(node, ast.Assign) and all(
                 isinstance(t, ast.Name) and t.id.isupper() for t in node.targets)]
+
+
+class Solid:
+    """Stands in for a workplane and its shape: every modelling call returns itself."""
+
+    def __init__(self, solids, valid):
+        self.count, self.valid = solids, valid
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: self
+
+    def size(self):
+        return self.count
+
+    def isValid(self):
+        return self.valid
+
+    def BoundingBox(self):
+        return types.SimpleNamespace(xlen=0.0, ylen=0.0, zlen=0.0)
+
+
+def run_template(solids=1, valid=True, **dims):
+    """Run the template's own control flow, with some constants changed.
+
+    Returns (stop message or None, exported paths). The geometry is not modelled.
+    """
+    tree = ast.parse(template())
+    for node in constants(tree):
+        name = node.targets[0].id
+        if name in dims:
+            node.value = ast.copy_location(ast.Constant(dims.pop(name)), node.value)
+    assert not dims, "no such constant: %s" % sorted(dims)
+    shape, exported = Solid(solids, valid), []
+    fake = types.ModuleType("cadquery")
+    fake.Workplane = lambda *args: shape
+    fake.exporters = types.SimpleNamespace(export=lambda part, path: exported.append(path))
+    names = {"__name__": "__main__", "__file__": os.path.join(PLUGIN, "plate.py")}
+    with mock.patch.dict(sys.modules, {"cadquery": fake}), contextlib.redirect_stdout(io.StringIO()):
+        try:
+            exec(compile(tree, "plate.py", "exec"), names)
+        except SystemExit as stop:
+            return str(stop), exported
+    return None, exported
 
 
 class CadModelSkill(unittest.TestCase):
@@ -84,7 +132,27 @@ class CadModelSkill(unittest.TestCase):
 
 
 class CadModelTemplate(unittest.TestCase):
-    """CadQuery is not a dependency, so the template is parsed and never run."""
+    """CadQuery is not a dependency: the template never runs against it, only against a stand-in."""
+
+    def stops(self, **case):
+        message, exported = run_template(**case)
+        self.assertIsNotNone(message, case)
+        self.assertEqual(exported, [], case)
+
+    def test_the_agreed_dimensions_export_one_step_file(self):
+        message, exported = run_template()
+        self.assertIsNone(message)
+        self.assertEqual([os.path.basename(p) for p in exported], ["plate.step"])
+
+    def test_stops_when_a_hole_breaks_the_edge(self):
+        self.stops(HOLE_INSET=2.0)
+        # an inset past the middle swaps the rows: here each hole centre is 2 mm from an edge
+        self.stops(WIDTH=10.0, HOLE_INSET=8.0)
+
+    def test_stops_when_two_holes_meet(self):
+        self.stops(WIDTH=14.0)   # centres 2 mm apart, diameter 4.5
+        self.stops(LENGTH=14.0)
+        self.stops(WIDTH=16.5)   # the holes just touch
 
     def test_parses_and_imports_only_cadquery_and_os(self):
         tree = ast.parse(template())

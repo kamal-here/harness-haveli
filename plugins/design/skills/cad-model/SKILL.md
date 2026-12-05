@@ -56,17 +56,21 @@ WIDTH = 40.0          # Y
 THICKNESS = 5.0       # Z
 HOLE_DIAMETER = 4.5   # M4 clearance
 HOLE_INSET = 6.0      # hole centre from each edge
+SPAN_X = LENGTH - 2 * HOLE_INSET   # between hole centres, X
+SPAN_Y = WIDTH - 2 * HOLE_INSET    # between hole centres, Y
 STEP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plate.step")
 
 if HOLE_INSET <= HOLE_DIAMETER / 2:
     raise SystemExit("a hole breaks the edge: raise HOLE_INSET")
+if min(SPAN_X, SPAN_Y) <= HOLE_DIAMETER:
+    raise SystemExit("two holes meet or cross: lower HOLE_INSET or HOLE_DIAMETER")
 
 part = (
     cq.Workplane("XY")
     .box(LENGTH, WIDTH, THICKNESS, centered=(True, True, False))
     .faces(">Z")
     .workplane()
-    .rect(LENGTH - 2 * HOLE_INSET, WIDTH - 2 * HOLE_INSET, forConstruction=True)
+    .rect(SPAN_X, SPAN_Y, forConstruction=True)
     .vertices()
     .hole(HOLE_DIAMETER)
 )
