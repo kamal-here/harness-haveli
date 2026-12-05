@@ -189,23 +189,8 @@ class Silent(Base):
             event["cwd"] = cwd
             self.assertSilent(self.run_hook(event))
 
-    def test_missing_file_and_non_files(self):
+    def test_missing_file(self):
         self.assertSilent(self.run_hook(self.event(os.path.join(self.proj, "none.nc"))))
-        folder = os.path.join(self.proj, "d.nc")
-        os.makedirs(folder)
-        self.assertSilent(self.run_hook(self.event(folder)))
-        fifo = os.path.join(self.proj, "f.nc")
-        os.mkfifo(fifo)
-        self.assertSilent(self.run_hook(self.event(fifo)))
-
-    def test_symlink_and_hard_link_are_not_read(self):
-        target = self.nc(BAD, "real.txt")
-        soft = os.path.join(self.proj, "soft.nc")
-        os.symlink(target, soft)
-        self.assertSilent(self.run_hook(self.event(soft)))
-        hard = os.path.join(self.proj, "hard.nc")
-        os.link(target, hard)
-        self.assertSilent(self.run_hook(self.event(hard)))
 
     def test_review_mode_and_disabled(self):
         path = self.nc(BAD)
@@ -213,6 +198,62 @@ class Silent(Base):
         data = os.path.join(self.base, "data")
         self.write(os.path.join(data, "DISABLED"), "")
         self.assertSilent(self.run_hook(self.event(path), env_extra={"CLAUDE_PLUGIN_DATA": data}))
+
+
+class NotRead(Base):
+    """A G-code file the hook did not check is reported as NOT checked, never met with silence or a pass."""
+
+    def assertNotRead(self, text, why):
+        self.assertIn("NOT checked: " + why, text)
+        self.assertIn("design-gcode-check", text)
+        self.assertNotIn("PASS", text)
+        self.assertNotIn("G28", text)  # the content behind a link is never read
+        self.assertNotIn("line ", text)
+
+    def test_symlink_and_hard_link_are_not_read(self):
+        self.config()
+        target = self.nc(BAD, "real.txt")
+        soft = os.path.join(self.proj, "soft.nc")
+        os.symlink(target, soft)
+        self.assertNotRead(self.check(soft), "it is a link")
+        hard = os.path.join(self.proj, "hard.nc")
+        os.link(target, hard)
+        self.assertNotRead(self.check(hard), "it is a link, a hard link")
+
+    def test_folder_and_fifo_are_not_opened(self):
+        folder = os.path.join(self.proj, "d.nc")
+        os.makedirs(folder)
+        self.assertNotRead(self.check(folder), "it is a link, a hard link or not a regular file")
+        fifo = os.path.join(self.proj, "f.nc")
+        os.mkfifo(fifo)
+        self.assertNotRead(self.check(fifo), "it is a link, a hard link or not a regular file")
+
+    def test_unreadable_file(self):
+        if os.geteuid() == 0:
+            self.skipTest("root reads any file")
+        path = self.nc(BAD)
+        os.chmod(path, 0)
+        self.assertNotRead(self.check(path), "it cannot be read")
+
+    def test_an_internal_error_is_reported_not_swallowed(self):
+        import contextlib
+        import importlib.util
+        import io
+        from unittest import mock
+        self.config()
+        spec = importlib.util.spec_from_file_location("gcode_hook_under_test", HOOK)
+        hook = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hook)
+        import gcode_check
+        stdin = io.TextIOWrapper(io.BytesIO(json.dumps(self.event(self.nc(CLEAN))).encode()))
+        out = io.StringIO()
+        env = {"HOME": self.home, "CLAUDE_PROJECT_DIR": self.proj, "SL_REVIEW": "", "CLAUDE_PLUGIN_DATA": ""}
+        with mock.patch.dict(os.environ, env), mock.patch.object(gcode_check, "check", side_effect=MemoryError), \
+                mock.patch("sys.stdin", stdin), contextlib.redirect_stdout(out):
+            hook.run()
+        text = json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("NOT checked: the hook failed (MemoryError)", text)
+        self.assertNotIn("PASS", text)
 
 
 class TooLarge(Base):

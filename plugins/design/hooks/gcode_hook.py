@@ -9,9 +9,11 @@ What it says, so that silence is never the answer for a file it checked:
   - no findings, travel bounds not checked: "NOT a pass:";
   - a file over MAX_BYTES or MAX_LINES: "NOT checked: the file is too large for the hook". The caps keep the slowest
     file well inside the hook timeout of 15 s (under 2 s measured at the caps on the build machine), because a hook
-    that is killed says nothing.
-It says nothing for other files, bad input, a missing file, a link or hard link, anything that is not a regular file,
-SL_REVIEW=1, a disabled plugin, and any error of its own. So no message means "not checked".
+    that is killed says nothing;
+  - a link, hard link or anything that is not a regular file (never opened), a read error or an error of its own:
+    "NOT checked:" with a fixed reason.
+It says nothing for other files, bad input (including an event over EVENT_BYTES), a missing file, SL_REVIEW=1 and a
+disabled plugin. So no message means "not checked".
 
 Travel bounds come from one user file, ~/.config/value-harness/cnc-machine.json:
   {"bounds_mm": {"x": [lo, hi], "y": [lo, hi], "z": [lo, hi]}}      millimetres, work coordinates
@@ -124,6 +126,10 @@ def target(event):
     path = tool_input.get("file_path") if isinstance(tool_input, dict) else None
     if not isinstance(path, str) or "\0" in path or not path.lower().endswith(EXTENSIONS):
         return None
+    try:
+        os.fsencode(path)  # a lone surrogate is bad input, not a file
+    except UnicodeError:
+        return None
     if os.path.isabs(path):
         return path
     cwd = event.get("cwd")
@@ -146,8 +152,7 @@ def read_lines(path):
 
 def report(gcode_check, path, lines, project_roots):
     """The text for Claude about one G-code file; `lines` is None when the file is over a cap."""
-    name = gcode_check.shown(path, 4096)
-    head = "design G-code check of %s" % (name if len(name) <= 200 else "..." + name[-200:])
+    head = _head(gcode_check, path)
     if lines is None:
         return ("%s\nNOT checked: the file is too large for the hook (limit %d bytes or %d lines). Run "
                 "design-gcode-check on it with the machine's --bounds before it goes to a machine."
@@ -181,6 +186,23 @@ def report(gcode_check, path, lines, project_roots):
     return "\n".join(out)
 
 
+def not_checked(gcode_check, path, exc):
+    """The text for Claude about a G-code file the hook could not check. The reason is a fixed phrase."""
+    if isinstance(exc, safefs.SafeFsError):
+        why = "it is a link, a hard link or not a regular file, so the hook does not read it"
+    elif isinstance(exc, OSError):
+        why = "it cannot be read"
+    else:
+        why = "the hook failed (%s)" % gcode_check.shown(type(exc).__name__, 40)
+    return ("%s\nNOT checked: %s. Check the real file with design-gcode-check and the machine's --bounds before it "
+            "goes to a machine." % (_head(gcode_check, path), why))
+
+
+def _head(gcode_check, path):
+    name = gcode_check.shown(path, 4096)
+    return "design G-code check of %s" % (name if len(name) <= 200 else "..." + name[-200:])
+
+
 def run():
     if hookio.should_skip():
         return
@@ -188,10 +210,17 @@ def run():
     path = target(event)
     if path is None:
         return
-    lines = read_lines(path)
     import gcode_check  # only for a G-code file: every other write stays cheap
-    roots = [r for r in (os.environ.get("CLAUDE_PROJECT_DIR"), event.get("cwd")) if _absolute(r)]
-    hookio.add_context("PostToolUse", report(gcode_check, path, lines, roots))
+    try:
+        try:
+            lines = read_lines(path)
+        except FileNotFoundError:
+            return  # nothing is there to check
+        roots = [r for r in (os.environ.get("CLAUDE_PROJECT_DIR"), event.get("cwd")) if _absolute(r)]
+        text = report(gcode_check, path, lines, roots)
+    except Exception as exc:  # noqa: BLE001 - a G-code file the hook did not check is never met with silence
+        text = not_checked(gcode_check, path, exc)
+    hookio.add_context("PostToolUse", text)
 
 
 if __name__ == "__main__":
