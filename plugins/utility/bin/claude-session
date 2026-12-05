@@ -24,9 +24,23 @@ export CLAUDE_UTILITY_WRAPPER CLAUDE_UTILITY_LAUNCHER_PID
 
 orig="$state/$$.orig"
 cleanup() { PATH=$safe_path; command rm -f "$orig" "$orig.tmp"; }
+# a signal that ends this launcher while a restart is pending is recorded, because the terminal may be gone by then
+stopped() {
+  PATH=$safe_path
+  if [ -f "$state/$$.argv" ]; then
+    msg="claude-session: stopped by $1 while a restart was pending (launcher $$)"
+    printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S')" "$msg" >> "$state/launcher.log" 2>/dev/null
+    printf '%s; start claude yourself\n' "$msg" >&2
+  fi
+  cleanup
+  exit "$2"
+}
 trap cleanup EXIT
-trap 'cleanup; exit 130' INT
-trap 'cleanup; exit 143' TERM
+trap 'stopped INT 130' INT
+trap 'stopped TERM 143' TERM
+trap 'stopped HUP 129' HUP
+# a request left under this pid by an earlier launcher is not ours: never start it
+command rm -f "$state/$$.argv" "$state/$$.argv.run"
 # prune records of wrappers that are gone
 for f in "$state"/*.orig; do
   [ -f "$f" ] || continue
