@@ -24,6 +24,11 @@ TRIGGERS = ["learning-trigger-%d" % n for n in (1, 2, 3)]
 NEAR = ["learning-near-miss-%d" % n for n in (1, 2)]
 KEYS = ["name", "description", "tags", "runs", "model", "max_turns", "timeout_seconds", "allowed_tools"]
 MONEY = '"${CLAUDE_PLUGIN_ROOT}/bin/sl-promote" promote'
+MONEY_BACK = '"${CLAUDE_PLUGIN_ROOT}/bin/sl-promote" rollback'
+MONEY_SIGN = "(`sl-ladder` prints `reason: money-path agent`, or fails)"
+# Quoted text in the skill that holds a space and is not a command. Every other such span must call a plugin script.
+NOT_COMMANDS = {"Draft sha256:", "verifier fail", "verifier pass", "reason: money-path agent",
+                "Bash(sl-promote promote:*)", "Bash(sl-promote rollback:*)"}
 
 
 def read(path):
@@ -64,6 +69,13 @@ def section(title):
     return text.split("\n## %s\n" % title, 1)[1].split("\n## ", 1)[0]
 
 
+def bullet(text, start):
+    """The one bullet line of `text` that starts with `start`."""
+    found = [line.strip() for line in text.split("\n") if line.strip().startswith("- " + start)]
+    assert len(found) == 1, (start, found)
+    return found[0]
+
+
 def command(prefix):
     """The one command in the skill that starts with `prefix` and has arguments."""
     found = {c for c in re.findall(r"`([^`\n]+)`", read(SKILL)) if c.startswith(prefix + " ") and "--data" in c}
@@ -87,10 +99,31 @@ class LearningSkill(unittest.TestCase):
             self.assertEqual(block.count("Done when"), 1, block)
 
     def test_calls_only_the_plugin_scripts(self):
+        text = read(SKILL)
+        self.assertNotIn("```", text)           # a fenced block would escape the check below
+        spans = [s for s in re.findall(r"`([^`\n]+)`", split(text)[1])
+                 if (" " in s or s.startswith("sl-")) and s not in NOT_COMMANDS]
+        self.assertGreaterEqual(len(spans), 10)
+        for span in spans:
+            first = shlex.split(span)[0].replace("${CLAUDE_PLUGIN_ROOT}/bin/", "")
+            self.assertRegex(first, r"\Asl-[a-z]+\Z", span)
+            self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "bin", first)), span)
+
+    def test_every_draft_and_reply_path_is_quoted(self):
         for span in re.findall(r"`([^`\n]+)`", read(SKILL)):
-            if "--data" in span and " " in span:
-                first = shlex.split(span)[0]
-                self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "bin", os.path.basename(first))), span)
+            if " " in span:
+                self.assertNotRegex(span, r'(?<!")\b(DRAFT|REPLY)\b(?!")', span)
+
+    def test_a_draft_is_matched_against_the_log_before_anything_is_offered(self):
+        block = step("_drafts/*.json")
+        self.assertIn("before you call it waiting or offer anything", block)
+        self.assertLess(block.index("sl-verify prompt"), block.index("sl-promote log"))
+        self.assertIn("first 12 characters", block)
+        for start in ("A `reject` row", "A `promote` row"):
+            self.assertIn("not waiting, and you offer nothing", bullet(block, start))
+        failed = bullet(block, "A `verifier fail` row")
+        for needle in ("show the fail", "does not erase a fail", "offer only Reject or Leave it"):
+            self.assertIn(needle, failed)
 
     def test_never_reads_learned(self):
         self.assertIn("Never read, list or search anything under `learned/`", read(SKILL))
@@ -138,8 +171,46 @@ class ApprovalRequirements(unittest.TestCase):
         self.assertNotIn("--replace", command("sl-promote promote"))
         self.assertIn("Never pass `--replace` or run `rollback` unless the user says so", read(SKILL))
         block = section("Replace and roll back")
-        for needle in ("--replace", "sl-promote rollback", "only after the user says yes to that"):
-            self.assertIn(needle, block)
+        replace = bullet(block, "If promote says")
+        self.assertIn("Add `--replace` to the promote command only after the user says yes to that", replace)
+        back = bullet(block, "To undo a promotion")
+        self.assertIn("sl-promote rollback", back)
+        self.assertIn("run it only after the user says yes to that", back)
+
+    def test_before_a_rollback_the_user_is_told_what_it_does(self):
+        back = bullet(section("Replace and roll back"), "To undo a promotion")
+        for needle in ("Before you ask, say what it will do", "the lesson is removed", "comes back; say which",
+                       "`sl-curate` had archived", "do not name their project"):
+            self.assertIn(needle, back)
+        self.assertLess(back.index("say what it will do"), back.index("run it only after"))
+
+    def test_a_money_path_rollback_is_left_to_the_users_terminal(self):
+        back = bullet(section("Replace and roll back"), "Rollback on a money path")
+        for needle in (MONEY_SIGN, "never run it yourself", "own terminal, outside Claude Code", MONEY_BACK,
+                       "asks for no typed confirmation on rollback",
+                       "never through `script` or a pseudo terminal"):
+            self.assertIn(needle, back)
+
+    def test_reject_needs_the_users_own_no(self):
+        self.assertIn("only after the user's own no to this draft", bullet(step(MONEY), "Reject"))
+
+    def test_the_user_is_asked_about_one_draft_at_a_time(self):
+        self.assertIn("for one draft at a time", step("AskUserQuestion: Promote"))
+
+    def test_after_a_fail_only_reject_or_leave(self):
+        self.assertIn("After a fail, offer only Reject or Leave it.", step("AskUserQuestion: Promote"))
+
+    def test_no_answer_is_recommended(self):
+        self.assertIn("Recommend none of them.", step("AskUserQuestion: Promote"))
+
+    def test_the_choice_is_for_one_sha(self):
+        self.assertIn("Done when: the user chose for this sha.", step("AskUserQuestion: Promote"))
+
+    def test_without_a_user_to_ask_nothing_happens(self):
+        self.assertIn("If you cannot ask the user, stop with `NEEDS_CONTEXT`.", section("Rules"))
+
+    def test_a_failing_ladder_counts_as_money_path(self):
+        self.assertIn(MONEY_SIGN, bullet(step(MONEY), "Promote on a money path"))
 
     def test_4_a_money_path_lesson_is_left_to_the_users_terminal(self):
         block = step(MONEY)
@@ -162,10 +233,10 @@ class CommandsAgainstTheScripts(unittest.TestCase):
     """Run the commands written in the skill, with its placeholders filled in, against bin/."""
 
     def setUp(self):
-        self.tmp = os.path.realpath(tempfile.mkdtemp())
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="sl 9 "))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.data = os.path.join(self.tmp, "data")
-        self.project = os.path.join(self.tmp, "zeta-widget")
+        self.project = os.path.join(self.tmp, "zeta widget")
         os.makedirs(self.project)
         ledger.record(self.data, "scout", "start", session="s1", run="r1")
         self.draft = self.write(os.path.join(self.data, "agents", "scout", "_drafts", "grep-first.json"), json.dumps(
@@ -186,10 +257,11 @@ class CommandsAgainstTheScripts(unittest.TestCase):
         self.write(os.path.join(self.data, "agents", "scout", "GOAL.md"), "---\nmoney_path: false\n---\n")
 
     def run_command(self, text, row="1"):
-        text = text.replace("${CLAUDE_PLUGIN_DATA}", self.data).replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN)
-        values = {"DRAFT": self.draft, "ROOT": self.project, "AGENT": "scout", "SHA256": self.sha,
-                  "REPLY": self.reply, "N": row}
-        argv = [re.sub(r"\b(%s)\b" % "|".join(values), lambda m: values[m.group(1)], a) for a in shlex.split(text)]
+        values = {"${CLAUDE_PLUGIN_DATA}": self.data, "${CLAUDE_PLUGIN_ROOT}": PLUGIN, "DRAFT": self.draft,
+                  "ROOT": self.project, "AGENT": "scout", "SHA256": self.sha, "REPLY": self.reply, "N": row}
+        # Filled in before splitting, as a shell would see it: an unquoted path with a space breaks the command.
+        argv = shlex.split(re.sub(r"\$\{\w+\}|\b(?:DRAFT|ROOT|AGENT|SHA256|REPLY|N)\b", lambda m: values[m.group(0)],
+                                  text))
         path = os.path.join(PLUGIN, "bin", os.path.basename(argv[0]))
         env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PLUGIN_DATA", "CLAUDE_PROJECT_DIR")}
         return subprocess.run(["sh", path] + argv[1:], cwd=self.tmp, env=env, stdin=subprocess.DEVNULL,
@@ -229,6 +301,57 @@ class CommandsAgainstTheScripts(unittest.TestCase):
         self.assertEqual(len(promote.approved(self.data, "scout", project=self.project)), 1)
         row = re.search(r"#(\d+)\s+\S+\s+promote\s", self.ok(command("sl-promote log"))).group(1)
         self.ok(command("sl-promote rollback"), row=row)
+        self.assertEqual(promote.approved(self.data, "scout", project=self.project), [])
+
+    def new_version(self):
+        """Replace the draft with another lesson of the same name. -> (first sha, row of the replacing promotion)."""
+        self.goal()
+        self.verify()
+        self.ok(command("sl-promote promote"))
+        first = self.sha
+        # promote removed the file from _drafts/, so this writes a new one
+        self.write(self.draft, json.dumps({"version": 1, "name": "grep-first", "agent": "scout", "level": "project",
+                                           "cites": [1], "why": "another process may have changed it",
+                                           "rule": "Read a file again before editing it after a long pause"}))
+        with open(self.draft, "rb") as fh:
+            self.sha = promote.digest(fh.read())
+        self.verify()
+        return first
+
+    def replace_and_roll_back(self):
+        self.ok(command("sl-promote promote") + " --replace")
+        rows = re.findall(r"#(\d+)\s+\S+\s+promote\s.*?\s([0-9a-f]{12})", self.ok(command("sl-promote log")))
+        self.ok(command("sl-promote rollback"), row=rows[-1][0])
+        return rows
+
+    def test_rolling_back_a_replacement_brings_the_older_lesson_back(self):
+        first = self.new_version()
+        rows = self.replace_and_roll_back()
+        self.assertEqual([sha for _, sha in rows], [first[:12], self.sha[:12]])
+        self.assertEqual([x["sha256"] for x in promote.approved(self.data, "scout", project=self.project)], [first])
+
+    def test_an_older_lesson_that_left_learned_does_not_come_back(self):
+        first = self.new_version()
+        for base, _, names in os.walk(self.project):     # as sl-curate --apply does when it archives
+            if os.path.basename(base) == "learned":
+                for name in names:
+                    os.remove(os.path.join(base, name))
+        rows = self.replace_and_roll_back()
+        self.assertEqual(rows[0][1], first[:12])        # the log still shows it
+        self.assertEqual(promote.approved(self.data, "scout", project=self.project), [])
+
+    def test_the_log_shows_what_step_2_matches_on(self):
+        self.goal()
+        self.verify()
+        self.assertRegex(self.ok(command("sl-promote log")), r"verify .* %s  verifier pass" % self.sha[:12])
+
+    def test_the_money_path_rollback_command_runs_with_no_confirmation(self):
+        self.goal()
+        self.verify()
+        self.ok(command("sl-promote promote"))
+        os.remove(os.path.join(self.data, "agents", "scout", "GOAL.md"))      # now a money path
+        row = re.search(r"#(\d+)\s+\S+\s+promote\s", self.ok(command("sl-promote log"))).group(1)
+        self.ok(command(MONEY_BACK), row=row)                   # stdin is no terminal and nothing is typed
         self.assertEqual(promote.approved(self.data, "scout", project=self.project), [])
 
     def test_the_reject_command_works(self):
