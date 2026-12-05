@@ -10,6 +10,10 @@ GOAL.md holds the brief contract (`## OBJECTIVE`, `## CONTEXT`, `## DONE-WHEN` w
 `money_path`. Only the plain value `false` means no money path; a missing or any other value means money path, and the
 agent is then marked manual-only.
 
+A money path is never lowered. Projects share <data>/agents/<id>/ by agent name, so compiling a money-path agent also
+records it there (ledger.mark_money_path), and a `money_path: false` draft is refused when that record exists or the
+project's agent file of that name may say money path.
+
 Rules: model and effort must be a pair in TIERS (a copy of the utility routing table; a test compares them). Tools
 default to READ_ONLY; others need allow_wide. A linked target, `.claude` or `.claude/agents` is refused. An existing
 file needs overwrite. The project must be an existing folder that is not the home folder, the file-system root or
@@ -17,6 +21,7 @@ inside a plugin. At most MAX_AGENTS compiled agents per project. No frontmatter 
 
 Interface:
   money_path(goal_text) -> bool
+  project_money_path(project, ident) -> bool, whether the project's agent file says or may say money path
   goal_problems(goal_text) -> [str], empty when the brief contract holds
   compile_agent(data, name, project, model, effort, description, tools=None, allow_wide=False, overwrite=False)
       -> (path, money_path)
@@ -42,7 +47,8 @@ if LIB not in sys.path:
 import ledger  # noqa: E402
 from _vendor import safefs  # noqa: E402
 
-__all__ = ["AgentError", "TIERS", "READ_ONLY", "money_path", "goal_problems", "compile_agent", "main"]
+__all__ = ["AgentError", "TIERS", "READ_ONLY", "money_path", "project_money_path", "goal_problems", "compile_agent",
+           "main"]
 
 TIERS = (("haiku", "low"), ("sonnet", "low"), ("sonnet", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"),
          ("sonnet", "max"), ("opus", "high"), ("opus", "max"))
@@ -92,6 +98,29 @@ def money_path(goal_text):
         return True
     following = lines[hits[0] + 1:hits[0] + 2]
     return bool(following) and following[0][0].isspace()     # an indented line would extend the value
+
+
+def project_money_path(project, ident):
+    """Whether .claude/agents/<ident>.md of `project` says, or may say, money path. False when there is no such file,
+    when a file sl-compile did not write never names money_path, and when it says exactly `money_path: false`. A project
+    or a file that cannot be checked counts as money path."""
+    if not (os.path.isabs(project) and os.path.isdir(project)):
+        return True
+    path = os.path.join(project, ".claude", "agents", ident + ".md")
+    try:
+        os.lstat(path)
+        text = safefs.read_text(project, path, limit=4 * DRAFT_CAP, errors="strict")
+    except FileNotFoundError:
+        return False
+    except (ValueError, OSError):
+        return True
+    front = _split(text)[0]
+    if not front:
+        return "money_path" in text
+    said = [l.strip() for l in front if "money_path" in l and not l.lstrip().startswith(("#", "description:"))]
+    if not said:
+        return CREATOR in front         # sl-compile always writes the line, so it was taken out
+    return said != ["money_path: false"]
 
 
 def goal_problems(goal_text):
@@ -226,7 +255,12 @@ def compile_agent(data, name, project, model, effort, description, tools=None, a
     if problems:
         raise AgentError("GOAL.md %s" % "; ".join(problems))
     money = money_path(goal_text)
+    if not money and (ledger.money_marked(data, ident) or project_money_path(project, ident)):
+        raise AgentError("%s is already a money path, here or in another project of the same agent name, and that is "
+                         "never lowered: keep money_path: true, or use another name" % name)
     text = _render(name, description, model, effort, tools, money, soul, _split(goal_text)[1].strip())
+    if money:
+        ledger.mark_money_path(data, name)      # before the file: a failed write leaves the stricter state
     safefs.write_text_atomic(project, path, text)
     return path, money
 
@@ -237,7 +271,8 @@ def _parser():
     ap = argparse.ArgumentParser(
         prog="sl-compile",
         description="Write <project>/.claude/agents/NAME.md from the approved SOUL.md and GOAL.md in "
-                    "<data>/agents/NAME/. A GOAL.md without `money_path: false` marks the agent manual-only.")
+                    "<data>/agents/NAME/. A GOAL.md without `money_path: false` marks the agent manual-only. A name "
+                    "once compiled as a money path is never compiled as anything else.")
     ap.add_argument("name", help="agent name: lower-case letters, digits and '-'")
     ap.add_argument("--model", required=True)
     ap.add_argument("--effort", required=True,

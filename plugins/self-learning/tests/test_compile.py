@@ -151,6 +151,74 @@ class MoneyPath(Base):
             self.assertIn("Money path: learning for this agent is manual only.", text)
 
 
+class MoneyPathIsNeverLowered(Base):
+    def flag(self):
+        return os.path.join(self.data, "agents", "digest", "money_path")
+
+    def other(self):
+        path = os.path.join(self.tmp, "beta")
+        os.makedirs(path)
+        return path
+
+    def money(self, value, **kw):
+        self.drafts("digest", goal_text=goal(value))
+        return self.compile(**kw)
+
+    def lowering_refused(self, **kw):
+        self.drafts("digest", goal_text=goal("false"))
+        self.refused("already a money path", **kw)
+
+    def test_compiling_a_money_path_agent_records_it(self):
+        for value in ("true", None, "no"):
+            self.money(value, overwrite=True)
+            self.assertTrue(os.path.isfile(self.flag()), value)
+            os.remove(self.flag())
+
+    def test_nothing_else_records_it(self):
+        self.money("false")
+        self.assertFalse(os.path.exists(self.flag()))
+        self.drafts("digest", goal_text=goal("true"))
+        self.refused("---", description="Read news --- daily", overwrite=True)      # a refused compile
+        self.refused("--overwrite")
+        self.assertFalse(os.path.exists(self.flag()))
+
+    def test_another_project_cannot_compile_the_name_as_not_money(self):
+        self.money("true")
+        beta = self.other()
+        for overwrite in (False, True):
+            self.lowering_refused(project=beta, overwrite=overwrite)
+        self.assertFalse(os.path.exists(os.path.join(beta, ".claude")))
+        self.assertTrue(self.money("true", project=beta)[1])                        # the same level is fine
+        self.assertTrue(os.path.isfile(self.flag()))
+
+    def test_overwrite_does_not_lower_the_projects_own_agent_file(self):
+        self.money("true")
+        os.remove(self.flag())                                                      # only the file says it now
+        before = self.read(self.target())
+        self.lowering_refused(overwrite=True)
+        self.assertEqual(self.read(self.target()), before)
+
+    def test_a_flag_that_cannot_be_trusted_counts_and_is_not_followed(self):
+        outside = os.path.join(self.tmp, "outside")
+        self.write(outside, "keep\n")
+        os.symlink(outside, self.flag())
+        self.lowering_refused()
+        self.drafts("digest", goal_text=goal("true"))
+        self.refused("symlink")
+        self.assertEqual(self.read(outside), "keep\n")
+        self.assertFalse(os.path.exists(self.target()))
+
+    def test_the_command_line_refusal_exits_2(self):
+        self.money("true")
+        self.drafts("digest", goal_text=goal("false"))
+        done = subprocess.run([sys.executable, "-I", SCRIPT, "digest", "--data", self.data, "--project", self.other(),
+                               "--model", "sonnet", "--effort", "medium", "--description", "Digest the news feeds."],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertIn("already a money path", done.stderr)
+        self.assertIn("another name", done.stderr)
+
+
 class Drafts(Base):
     def test_a_goal_without_the_brief_contract_is_refused(self):
         for broken in (BODY.replace("## OBJECTIVE", "## AIM"), BODY.replace("## CONTEXT", "## WHY"),

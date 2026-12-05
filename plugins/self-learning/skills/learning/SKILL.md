@@ -21,7 +21,7 @@ Show what the agents did, which lesson drafts wait and how far each agent is tru
 `ROOT` is the absolute path of the project root. `AGENT` is the agent's name (a folder `a+b` is the agent `a:b`). `DRAFT` is the absolute path of one draft.
 
 ## Steps
-1. Show the status. Run `sl-ledger show --data "${CLAUDE_PLUGIN_DATA}"`, and for each agent asked about `sl-ladder AGENT --data "${CLAUDE_PLUGIN_DATA}"`. For its past decisions, run `sl-promote log --agent AGENT --data "${CLAUDE_PLUGIN_DATA}"`.
+1. Show the status. Run `sl-ledger show --data "${CLAUDE_PLUGIN_DATA}"`, and for each agent asked about `sl-ladder AGENT --data "${CLAUDE_PLUGIN_DATA}" --project "ROOT"`. For its past decisions, run `sl-promote log --agent AGENT --data "${CLAUDE_PLUGIN_DATA}"`.
    Done when: the reply holds each agent's counts and trust level, or says no agent is recorded.
 2. Find the drafts with Glob: `${CLAUDE_PLUGIN_DATA}/agents/*/_drafts/*.json` and `ROOT/.claude/self-learning/*/_drafts/*.json`. Use a draft only when its path holds only letters, digits, `.`, `_`, `+`, `-` and `/` (spaces too in the folders above `_drafts`). Report any other and put it in no command. Drafts stay there after a decision, so check each one before you call it waiting or offer anything. After the two commands, the first state below that fits decides:
    - Run `sl-verify prompt "DRAFT" --data "${CLAUDE_PLUGIN_DATA}" --project "ROOT"`. It prints the agent and, after `Draft sha256:`, the sha. If it refuses, report the reasons; that draft is not waiting, and you do not verify or promote it.

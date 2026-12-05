@@ -112,6 +112,9 @@ def main(argv=None):
                "or data folder error.")
     ap.add_argument("agent", metavar="AGENT")
     ap.add_argument("--data", metavar="DIR", help="data folder, an absolute path (default: $CLAUDE_PLUGIN_DATA)")
+    ap.add_argument("--project", metavar="DIR",
+                    help="project root, an absolute path, whose agent file may mark a money path (default: "
+                         "$CLAUDE_PROJECT_DIR)")
     args = ap.parse_args(argv)
     try:
         data = ledger.data_dir(args.data)
@@ -125,13 +128,15 @@ def main(argv=None):
         promote._stacks(rows)           # refuses what sl-promote would: a rollback out of order
     except Exception as e:  # noqa: BLE001 - a ledger that cannot be read earns no trust
         rows, broken = [], str(e) if isinstance(e, promote.PromoteError) else type(e).__name__
-    money = promote._money_agent(data, ident)       # anything not known to be safe is a money path
+    project = args.project if args.project is not None else os.environ.get("CLAUDE_PROJECT_DIR")
+    money = promote._money_agent(data, ident, project)      # anything not known to be safe is a money path
     got = level(rows, money)
     print("agent: %s" % args.agent)
     print("level: %s" % got["level"])
     print("note: the level is %s" % NOTE)
     if money:
-        print("reason: money-path agent (no GOAL.md that says money_path: false), always manual")
+        print("reason: money-path agent (a stored record or the project's agent file says so, or no GOAL.md says "
+              "money_path: false), always manual")
     if broken:
         print("reason: the ledger cannot be read (%s)" % broken)
         return 0

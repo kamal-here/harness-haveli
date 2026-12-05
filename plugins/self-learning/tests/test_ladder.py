@@ -163,8 +163,9 @@ class MoneyPath(unittest.TestCase):
 
 class Command(Base):
     def run_ladder(self, *args):
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
         return subprocess.run(["sh", os.path.join(PLUGIN, "bin", "sl-ladder"), *args], stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, universal_newlines=True, cwd=self.tmp)
+                              stderr=subprocess.PIPE, universal_newlines=True, cwd=self.tmp, env=env)
 
     def shown(self):
         done = self.run_ladder(AGENT, "--data", self.data)
@@ -199,6 +200,25 @@ class Command(Base):
         self.assertIn("money-path", self.shown())
         os.remove(os.path.join(self.data, "agents", AGENT, "GOAL.md"))
         self.assertIn("level: manual", self.shown())
+
+    def test_the_stored_flag_or_the_projects_agent_file_is_manual(self):
+        self.decide(6)
+        agent_file = os.path.join(self.project, ".claude", "agents", AGENT + ".md")
+        os.makedirs(os.path.dirname(agent_file))
+        with open(agent_file, "w", encoding="utf-8") as fh:
+            fh.write("---\nname: scout\nmetadata:\n  money_path: true\n---\n")
+        self.assertIn("level: assisted", self.shown())                  # no project was named
+        out = self.run_ladder(AGENT, "--data", self.data, "--project", self.project).stdout
+        self.assertIn("level: manual", out)
+        self.assertIn("reason: money-path agent", out)
+        done = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "sl-ladder"), AGENT, "--data", self.data],
+                              capture_output=True, text=True, cwd=self.tmp,
+                              env=dict(os.environ, CLAUDE_PROJECT_DIR=self.project))
+        self.assertIn("reason: money-path agent", done.stdout)          # the default project
+        os.remove(agent_file)
+        with open(os.path.join(self.data, "agents", AGENT, "money_path"), "w", encoding="utf-8") as fh:
+            fh.write("x\n")
+        self.assertIn("reason: money-path agent", self.shown())
 
     def test_a_broken_ledger_is_manual(self):
         self.decide(6)

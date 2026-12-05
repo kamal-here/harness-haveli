@@ -138,7 +138,7 @@ class LearningSkill(unittest.TestCase):
 
     def test_shows_status_trust_level_and_the_exact_commands(self):
         self.assertIn("sl-ledger show", command("sl-ledger"))
-        command("sl-ladder")
+        self.assertIn('--project "ROOT"', command("sl-ladder"))     # the project's agent file counts for money paths
         ask = step("AskUserQuestion: Promote")
         self.assertIn("exact `sl-promote` command", ask)
         self.assertIn("trust level", ask)

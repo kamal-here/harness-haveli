@@ -13,6 +13,7 @@ from unittest import mock
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 
+import agentfiles  # noqa: E402
 import gate  # noqa: E402
 import ledger  # noqa: E402
 import promote  # noqa: E402
@@ -21,6 +22,8 @@ AGENT = "scout"
 RULE = "Grep the tests for a symbol before changing its signature"
 OTHER_RULE = "Read a file again before editing it after a long pause"
 WHY = "hand-written mocks keep the old shape and break later"
+GOAL_BODY = ("## OBJECTIVE\nKeep the paper order book in order.\n\n## CONTEXT\nThe user reads it daily.\n\n"
+             "## DONE-WHEN\n- [ ] `book.md` exists\n")
 
 
 def read(path):
@@ -289,6 +292,134 @@ class MoneyPath(Base):
             if tty:                             # the person sees what and where before typing
                 for part in (RULE, WHY, "grep-first", "user level: every project"):
                     self.assertIn(part, shown)
+
+
+class MoneyPathStays(Base):
+    """No file write lowers a money path: GOAL.md, the stored flag and the project's agent file each count alone."""
+
+    def setUp(self):
+        super().setUp()
+        self.beta = self.folder("beta-app")
+
+    def folder(self, name):
+        path = os.path.join(self.tmp, name)
+        os.makedirs(path)
+        return path
+
+    def compile(self, project, line, **kw):
+        """What the agent skill does for `project`: write both drafts under the shared name, then sl-compile."""
+        agent = os.path.join(self.data, "agents", AGENT)
+        write(os.path.join(agent, "SOUL.md"), b"# Soul\n\nA careful, terse helper.\n")
+        write(os.path.join(agent, "GOAL.md"), ("---\n%s\n---\n%s" % (line, GOAL_BODY)).encode())
+        return agentfiles.compile_agent(self.data, AGENT, project, "sonnet", "xhigh", "Keeps the order book", **kw)
+
+    def flag(self):
+        return os.path.join(self.data, "agents", AGENT, "money_path")
+
+    def agent_file(self):
+        return os.path.join(self.project, ".claude", "agents", AGENT + ".md")
+
+    def by_hand_only(self, path, **kw):
+        for confirm in (None, lambda d, s: False):
+            self.refused("by hand only", self.promote, path, confirm=confirm, **kw)
+
+    def test_another_project_cannot_lower_a_money_path_agent(self):
+        self.compile(self.project, "money_path: true")                      # alpha
+        self.refused("money path", self.compile, self.beta, "money_path: false")
+        self.assertFalse(os.path.exists(os.path.join(self.beta, ".claude")))
+        for level, name in (("project", "grep-first"), ("user", "reread")):     # GOAL.md now says false to everyone
+            path = self.ready(level=level, name=name)
+            self.by_hand_only(path)
+            self.by_hand_only(path, project=self.beta)
+        self.assertNothingLearned()
+
+    def test_the_stored_flag_counts_alone(self):
+        self.compile(self.project, "money_path: true")
+        os.remove(self.agent_file())
+        self.goal("money_path: false")
+        self.by_hand_only(self.ready())
+        self.assertNothingLearned()
+
+    def test_the_flag_in_any_form_counts(self):
+        path = self.ready()
+        os.makedirs(self.flag())                                            # a folder
+        self.by_hand_only(path)
+        os.rmdir(self.flag())
+        os.symlink(os.path.join(self.tmp, "nowhere"), self.flag())          # a dangling link
+        self.by_hand_only(path)
+        os.remove(self.flag())
+        write(self.flag(), b"")                                             # an empty file
+        self.by_hand_only(path)
+        self.assertNothingLearned()
+
+    def test_the_project_agent_file_counts_alone(self):
+        self.compile(self.project, "money_path: true")
+        os.remove(self.flag())
+        self.goal("money_path: false")
+        path = self.ready()
+        self.by_hand_only(path)
+        self.by_hand_only(self.ready(level="user", name="reread", rule=OTHER_RULE))
+        self.assertNothingLearned()
+
+    def test_an_agent_file_that_may_say_money_path_counts(self):
+        mark = "metadata:\n  created_by: self-learning\n"
+        texts = ["---\nname: scout\n%s  money_path: true\n---\nbody\n" % mark,
+                 "---\nname: scout\n%s  money_path: no\n---\nbody\n" % mark,
+                 "---\nname: scout\n%s---\nbody\n" % mark,                  # compiled, and the line was taken out
+                 "---\nname: scout\nmetadata:\n  money_path: true\n---\nbody\n",
+                 "---\nname: scout\nmetadata: {money_path: true}\n---\nbody\n",
+                 "---\nname: scout\n%s  money_path: false\n  money_path: true\n---\n" % mark,
+                 "---\nname: scout\nmoney_path: true\nbody\n"]              # the frontmatter is not closed
+        path = self.ready()
+        for text in texts:
+            write(self.agent_file(), text.encode())
+            self.by_hand_only(path)
+        write(self.agent_file(), b"\xff\xfe\x00")                           # cannot be read as text
+        self.by_hand_only(path)
+        os.remove(self.agent_file())
+        os.symlink(write(os.path.join(self.tmp, "elsewhere.md"), b"---\nname: scout\n---\n"), self.agent_file())
+        self.by_hand_only(path)
+        self.assertNothingLearned()
+
+    def test_a_project_folder_that_cannot_be_checked_counts(self):
+        path = self.ready(level="user")
+        with mock.patch.object(gate, "check", return_value=[]):            # whatever the gate makes of the path
+            for project in ("relative", os.path.join(self.tmp, "gone")):
+                self.by_hand_only(path, project=project)
+        self.assertNothingLearned()
+
+    def test_files_that_say_nothing_or_false_do_not_make_a_money_path(self):
+        write(self.agent_file(), b"---\nname: scout\ndescription: reads money_path flags\n---\nhand-written\n")
+        self.assertFalse(self.promote(self.ready())["money_path"])
+        self.compile(self.project, "money_path: false", overwrite=True)
+        self.assertFalse(self.promote(self.ready(name="reread", rule=OTHER_RULE))["money_path"])
+        self.assertFalse(os.path.exists(self.flag()))
+
+    def test_the_launchers_refuse_it_without_a_terminal(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_")}
+
+        def run(name, *args):
+            return subprocess.run(["sh", os.path.join(PLUGIN, "bin", name)] + list(args), env=env, cwd=self.tmp,
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+
+        def compile_in(project, line):
+            self.goal(line)
+            agent = os.path.join(self.data, "agents", AGENT)
+            write(os.path.join(agent, "SOUL.md"), b"# Soul\n\nA careful, terse helper.\n")
+            write(os.path.join(agent, "GOAL.md"), ("---\n%s\n---\n%s" % (line, GOAL_BODY)).encode())
+            return run("sl-compile", AGENT, "--data", self.data, "--project", project, "--model", "sonnet",
+                       "--effort", "xhigh", "--description", "Keeps the order book")
+
+        self.assertEqual(compile_in(self.project, "money_path: true").returncode, 0)
+        done = compile_in(self.beta, "money_path: false")
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertIn("money path", done.stderr)
+        path = self.ready()
+        done = run("sl-promote", "promote", path, "--approve", promote.digest(read(path)), "--data", self.data,
+                   "--project", self.project)
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertIn("by hand only", done.stderr)
+        self.assertNothingLearned()
 
 
 class Rollback(Base):

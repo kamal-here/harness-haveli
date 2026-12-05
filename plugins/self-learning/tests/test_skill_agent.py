@@ -93,6 +93,13 @@ class AgentSkill(unittest.TestCase):
         self.assertIn("--overwrite", block)
         self.assertIn("only after the user says yes to that", block)
 
+    def test_a_money_path_is_never_lowered_to_get_past_a_refusal(self):
+        self.assertIn("${CLAUDE_PLUGIN_DATA}/agents/NAME/money_path", step("what is already there"))
+        block = step("already a money path")
+        for needle in ("keep `money_path: true`", "another name", "the user decides",
+                       "Never delete or edit a file to get past it"):
+            self.assertIn(needle, block)
+
     def test_names_every_routing_tier(self):
         text = read(SKILL)
         for model, effort in agentfiles.TIERS:

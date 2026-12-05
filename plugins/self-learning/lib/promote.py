@@ -19,8 +19,9 @@ understood stops everything: skipping it could hide a verifier fail.
 Rules of a promotion: --approve equals the sha256 of the bytes read; gate.check passes on those same bytes (any
 exception rejects; a user-level draft needs a project folder and may hold no project content); the ledger has a
 verifier pass for them and neither a fail nor a user reject; a lesson of the same name needs --replace; a file in
-learned/ that the ledger does not know is not overwritten. A money-path agent (GOAL.md missing, unreadable or
-without `money_path: false`) also needs a person at a terminal to type the start of the hash.
+learned/ that the ledger does not know is not overwritten. A money-path agent also needs a person at a terminal to type
+the start of the hash. It is one when GOAL.md is missing, unreadable or without `money_path: false`, when sl-compile
+recorded it as one, or when the project's agent file may say so. No write by this plugin lowers it again.
 
 Anything that puts a lesson in front of an agent must read it through approved(): it returns only files whose bytes
 match a promotion in the ledger that was not rolled back whose bytes the verifier has not failed and the user has not
@@ -337,9 +338,14 @@ def verify(data, draft_path, reply_path, project=None):
 
 # ---------------------------------------------------------------- promote, reject, rollback
 
-def _money_agent(data, ident):
+def _money_agent(data, ident, project=None):
+    """Money path if the stored record, the agent file of `project` (when one is given) or GOAL.md says so. GOAL.md is
+    shared by every project and overwritten by name, so on its own it can only raise the level, never clear another
+    source."""
     try:
         _no_links(data, ("agents", ident))
+        if ledger.money_marked(data, ident) or (project and agentfiles.project_money_path(project, ident)):
+            return True
         text = safefs.read_text(data, os.path.join("agents", ident, "GOAL.md"), limit=agentfiles.DRAFT_CAP,
                                 errors="strict")
         return agentfiles.money_path(text) is not False
@@ -370,7 +376,7 @@ def promote(data, draft_path, approve, project=None, replace=False, confirm=None
     where = _project(data, project) if level == "project" else ""
     root, base = _base(data, ident, level, where)
     _require_pass(history(data, d["agent"]), sha)
-    money = _money_agent(data, ident)
+    money = _money_agent(data, ident, where or project)
     if money and (confirm is None or confirm(d, sha) is not True):
         raise PromoteError("money-path agent: promoted by hand only. The user runs this command in their own "
                            "terminal and types the confirmation")
