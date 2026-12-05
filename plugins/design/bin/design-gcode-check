@@ -1,0 +1,3 @@
+#!/bin/sh
+# design-gcode-check: find unsafe or unknown GRBL lines in a G-code file. Reads the file only; no machine access.
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/gcode_check.py" "$@"
