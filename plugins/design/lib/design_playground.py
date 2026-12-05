@@ -9,7 +9,8 @@ Contract:
     inline, the page names no external URL and its Content-Security-Policy blocks one, it follows light and dark,
     and it is one column at phone width. The skill fills the four marked regions (controls, preview,
     preview-style, render).
-    Refused: a FILE that exists (unless --force), a link (even with --force), anything that is not a regular file.
+    Refused: a FILE that exists (unless --force), a link (even with --force), anything that is not a regular file,
+    a FILE that starts with a `~` the shell did not expand.
   Exit codes: 0 done, 2 bad input, usage or a refused path (one line on stderr, nothing written).
 
 The file is written atomically through safefs.
@@ -186,6 +187,8 @@ def run_init(title, out, force):
         raise PlaygroundError("--title needs 1 to %d printable characters" % MAX_TITLE)
     if not out:
         raise PlaygroundError("--out needs a file name")
+    if out.startswith("~") and os.path.expanduser(out) != out:  # a shell leaves a quoted `~` as typed
+        raise PlaygroundError("~ is not expanded in %s; write the home folder in full" % ascii(out))
     target = _full(out)
     if os.path.islink(target):
         raise PlaygroundError("refused %s: it is a link" % ascii(target))

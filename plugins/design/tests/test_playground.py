@@ -200,6 +200,14 @@ class Target(Base):
             self.assert_refused(self.init("--force", out=out), "file name")
         self.assertEqual(os.listdir(self.tmp), [])
 
+    def test_an_unexpanded_home_is_refused(self):
+        for out in ("~", "~/play.html", "~/new/play.html"):
+            self.assert_refused(self.init(out=out), "not expanded")
+        self.assertEqual(os.listdir(self.tmp), [])
+        # no user has this name, so a shell would leave it as typed; `./` asks for a folder named `~`
+        for out in ("~no-such-user.html", "./~/play.html"):
+            self.assertEqual(self.init(out=out)[0], 0, out)
+
     def test_a_parent_that_is_a_file_is_refused(self):
         write(self.out, "mine")
         self.assert_refused(self.init(out=os.path.join(self.out, "x.html")), "cannot write")
