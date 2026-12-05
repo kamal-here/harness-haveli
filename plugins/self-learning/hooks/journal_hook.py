@@ -15,7 +15,9 @@ What may reach a subagent (a one-way door: this runs for everyone who installs t
     objective looks like a secret gives no note;
   - from the ledger: run and outcome counts, and the last outcomes, each one of ledger.OUTCOMES.
 Only a compiled agent gets a note: a plain lower-case name, with <project>/.claude/agents/<name>.md carrying the
-sl-compile marker, so an agent of the same name in another project or plugin is not given this goal.
+sl-compile marker and, in its body, the same OBJECTIVE as GOAL.md. Anyone can copy the marker (a cloned repo can ship
+it), but only a file that already holds the goal gets it, so the note tells a project nothing about the goal it did
+not have. A goal whose OBJECTIVE changed since sl-compile gives no note until the agent is compiled again.
 Nothing from a prompt, a transcript or a tool is ever printed. The transcript of a stop is read only to count; its text
 and the final message only choose one of the fixed outcome words.
 
@@ -88,16 +90,18 @@ def _project_root(event):
 
 # ---------------------------------------------------------------- the note
 
-def _compiled_here(project, name):
-    """True when this project holds the agent file sl-compile wrote for `name`."""
+def _compiled_body(project, name):
+    """The body of this project's agent file for `name` when it carries the sl-compile marker, else None."""
     text = safefs.read_text(project, os.path.join(".claude", "agents", name + ".md"), limit=4 * agentfiles.DRAFT_CAP)
-    return agentfiles.CREATOR in agentfiles._split(text)[0]
+    front, body = agentfiles._split(text)
+    return body if agentfiles.CREATOR in front else None
 
 
-def _sections(goal_text):
-    """-> {heading: lines} of the brief contract, read the way agentfiles.goal_problems reads it."""
+def _sections(body):
+    """-> {heading: lines} of the brief contract in a body (no frontmatter), read the way agentfiles.goal_problems
+    reads it. A heading that appears twice gets the lines of both."""
     found, current, fenced = {}, None, False
-    for line in agentfiles._split(goal_text)[1].split("\n"):
+    for line in body.split("\n"):
         if line.lstrip().startswith(("```", "~~~")):
             fenced = not fenced
         if not fenced and re.match(r"#{1,2}\s", line):
@@ -114,14 +118,20 @@ def _one_line(lines):
 
 def goal_note(data, project, name):
     """The note for the agent `name`, or None. Raises OSError or ValueError when a file is missing or refused."""
-    if not (project and agentfiles._NAME.fullmatch(name) and _compiled_here(project, name)):
+    if not (project and agentfiles._NAME.fullmatch(name)):
+        return None
+    body = _compiled_body(project, name)
+    if body is None:
         return None
     goal = agentfiles._draft(data, ledger.agent_id(name), "GOAL.md")
     if agentfiles.goal_problems(goal):
         return None
-    sections = _sections(goal)
+    sections = _sections(agentfiles._split(goal)[1])
     objective = _one_line(sections["OBJECTIVE"])
     if not objective or ledger._secret("\n".join(sections["OBJECTIVE"])) or ledger._secret(objective):
+        return None
+    # The marker is copyable; the goal is not. Only a file that already holds this OBJECTIVE gets it.
+    if _one_line(_sections(body).get("OBJECTIVE", ())) != objective:
         return None
     boxes = [m.group(1) for m in map(_BOX.match, sections["DONE-WHEN"]) if m]
     record = ledger.summary(data, name, limit=LAST)

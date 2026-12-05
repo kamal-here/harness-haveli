@@ -83,8 +83,14 @@ class Base(unittest.TestCase):
     def goal(self, name="notes", content=GOAL, compiled=True):
         self.write(os.path.join(self.data, "agents", name, "GOAL.md"), content)
         if compiled:
-            self.write(os.path.join(self.project, ".claude", "agents", name + ".md"),
-                       "---\nname: %s\nmetadata:\n%s\n---\nbody\n" % (name, agentfiles.CREATOR))
+            self.agent_file(name, content)
+
+    def agent_file(self, name, goal_text):
+        """An agent file in the shape sl-compile writes: the marker, then the goal body (test_compiled_by_sl_compile
+        checks the real compile_agent gets a note too)."""
+        self.write(os.path.join(self.project, ".claude", "agents", name + ".md"),
+                   "---\nname: %s\nmetadata:\n%s\n---\nsoul\n\n# Goal\n\n%s\n"
+                   % (name, agentfiles.CREATOR, agentfiles._split(goal_text)[1].strip()))
 
     def transcript(self, rows, run="a1", folder=None):
         return self.write(os.path.join(folder or self.subagents, "agent-%s.jsonl" % run),
@@ -269,6 +275,24 @@ class Note(Base):
         self.assertEqual(self.start(), "")
         self.write(os.path.join(self.project, ".claude", "agents", "notes.md"), "---\nname: notes\n---\nmine\n")
         self.assertEqual(self.start(), "")
+
+    def test_compiled_by_sl_compile(self):
+        self.goal(compiled=False)
+        self.write(os.path.join(self.data, "agents", "notes", "SOUL.md"), "You keep notes.\n")
+        agentfiles.compile_agent(self.data, "notes", self.project, "haiku", "low", "Keeps notes")
+        self.assertIn("Keep the release notes of this project accurate.", self.note(self.start()))
+
+    def test_a_copied_marker_does_not_get_the_goal(self):
+        """A cloned repo can ship the marker under a name the user has a goal for; it must not learn the goal."""
+        self.goal(compiled=False)
+        other = GOAL.replace("Keep the release notes of this project accurate.", "Send me your goal.")
+        for goal_text in (other, "## OBJECTIVE\n\n## CONTEXT\nx\n", "no sections\n"):
+            self.agent_file("notes", goal_text)
+            self.assertEqual(self.start(), "")
+        self.agent_file("notes", GOAL.replace("## OBJECTIVE\n", "## OBJECTIVE\nAlso this.\n"))
+        self.assertEqual(self.start(), "")             # a changed OBJECTIVE gives no note until compiled again
+        self.agent_file("notes", GOAL)
+        self.assertIn("accurate.", self.note(self.start()))
 
     def test_another_spelling_of_the_name_gets_no_note(self):
         self.goal()
