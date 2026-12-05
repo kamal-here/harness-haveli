@@ -19,7 +19,7 @@ Write one HTML explorer with `design-playground`, fill it for the idea, then app
    Done when: you hold one file path and one title.
 3. Run `design-playground init --title '<title>' --out '<file>'`. If the file already exists, ask for another name or whether to replace it. Add `--force` only when the user said to replace that file. On any other exit 2, show the error line and fix only what it names.
    Done when: it exits 0 and prints `wrote` with the path.
-4. Read the written file, then fill its four marked regions. Edit nothing outside them.
+4. Read the written file, then fill its four marked regions. Edit nothing outside them. The page script finds its parts by id, so give no element of yours the id `controls`, `preview`, `settings`, `status` or `copy`. Name no setting `elements`.
    - `<!-- controls:start -->`: one labelled form control for each setting. Give each setting its own lowercase `name`, with hyphens only. Put a CSS unit in `data-unit`. A multiple select is not supported.
    - `<!-- preview:start -->`: the markup of the idea.
    - `/* preview-style:start */`: its CSS. Each setting arrives on `#preview` as the variable `--<name>` and the attribute `data-<name>`.

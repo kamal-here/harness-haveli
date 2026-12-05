@@ -352,6 +352,14 @@ class PlaygroundSkill(Base):
         for start, end in MARKS:
             self.assertIn("`%s`" % start, read(SKILL), start)
 
+    def test_warns_off_the_names_that_break_the_page_script(self):
+        # the filled regions come before some of these, so a second one would be the element the script finds
+        ids = re.findall(r'getElementById\("([a-z-]+)"\)', design_playground.PAGE)
+        self.assertEqual(sorted(ids), ["controls", "copy", "preview", "settings", "status"])
+        self.has(4, *("`%s`" % name for name in ids))
+        # a control named `elements` hides `form.elements`, so no setting would be read
+        self.has(4, "Name no setting `elements`")
+
     def test_keeps_the_page_self_contained_and_values_escaped(self):
         self.has(4, "Escape `&`, `<`, `>` and quotes", "Do not put text from the idea or a project file in the script",
                  "No external URL", "textContent", "no `Stub.`")
