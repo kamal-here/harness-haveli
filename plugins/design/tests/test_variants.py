@@ -85,6 +85,7 @@ class InitTest(Base):
             self.assertIn('href="%s"' % name, index)
             self.assertIn('src="%s"' % name, index)
         self.assertEqual(sorted(set(links(index))), VARIANTS)
+        self.assertEqual(re.findall(r'<iframe [^>]*sandbox="([^"]*)"', index), ["allow-same-origin"] * 3)
 
     def test_no_page_loads_anything_from_outside_or_runs_a_script(self):
         self.init()
@@ -104,6 +105,10 @@ class InitTest(Base):
         for name in ("", "   ", "a\nb", "x" * 81):
             self.assert_refused(self.run_bin("init", "--name", name, "--out", self.out))
             self.assertFalse(os.path.exists(self.out), ascii(name))
+
+    def test_longest_name_is_taken(self):
+        self.init(name="x" * 80)
+        self.assertIn("x" * 80, self.page("index.html"))
 
     def test_folder_with_other_files_is_refused_and_untouched(self):
         for other in ("index.html", ".hidden"):
@@ -213,7 +218,8 @@ class CleanTest(Base):
             self.assertEqual(read(self.path("outside.txt")), "mine")
 
     def test_a_broken_manifest_deletes_nothing(self):
-        for text in ("not json", "[]", "[" * 4000, " " * 100000):
+        oversized = json.dumps({"version": 1, "files": PAGES}) + " " * 100000  # valid JSON: only the size is wrong
+        for text in ("not json", "[]", "[" * 4000, oversized):
             shutil.rmtree(self.out, ignore_errors=True)
             self.init()
             write(os.path.join(self.out, MANIFEST), text)
@@ -262,9 +268,8 @@ class SkillTest(unittest.TestCase):
         self.assertIn("name: ui-variants", self.parts()[0])
 
     def test_does_not_pre_approve_writes_or_deletes(self):
-        allowed = [line for line in self.parts()[0] if line.startswith("allowed-tools:")][0]
-        for tool in ("Write", "Edit", "design-variants"):
-            self.assertNotIn(tool, allowed)
+        allowed = [line for line in self.parts()[0] if line.startswith("allowed-tools:")]
+        self.assertEqual(allowed, ["allowed-tools: Read Glob AskUserQuestion"])  # exact: a bare Bash allows all
 
     def test_every_step_has_its_own_done_when(self):
         for text in self.steps():
