@@ -1,6 +1,6 @@
 {
   "name": "value-ledger",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Token use, model mix, cost and outcomes per session from Claude Code transcripts.",
   "author": {
     "name": "value-harness"

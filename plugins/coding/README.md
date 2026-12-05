@@ -1,6 +1,6 @@
 # coding
 
-Coding discipline for Claude Code: run a project's checks from one config, prove a test failed before it passed, format what Claude edits, and four skills that use them. Status: built, version 0.1.0.
+Coding discipline for Claude Code: run a project's checks from one config, prove a test failed before it passed, format what Claude edits, and four skills that use them. Status: built, version 0.2.0.
 
 ## Install
 ```sh
@@ -48,8 +48,8 @@ Known limits:
 ## Skills
 - `/coding:tdd`: build or fix one behaviour test-first. One failing test recorded with `code-redfirst red`, the smallest fix confirmed with `code-redfirst green`, then a refactor checked with `code-check`. Claude can also start it when you ask for test-first work.
 - `/coding:diagnose`: for a bug. Reproduce, shrink, test one hypothesis at a time, stop after 3 failed ones, then a failing test and a confirmed fix. Claude can start it when you report a bug.
-- `/coding:implement <slice file>`: you invoke it. Builds one slice test-first, runs `code-check`, then `wf-gate` when the workflow plugin is installed, and reports with a status line.
-- `/coding:standards-review [base branch]`: you invoke it. Reviews the branch diff tests first, names test lies, checks `CODING_STANDARDS.md`, and commits fixes only on a feature branch. It never merges or pushes.
+- `/coding:implement <slice file>`: builds one slice test-first, runs `code-check`, then `wf-gate` when the workflow plugin is installed, and reports with a status line. Claude can also start it when you ask to build a slice from a slice file.
+- `/coding:standards-review [base branch]`: reviews the branch diff tests first, names test lies, checks `CODING_STANDARDS.md`, and commits fixes only on a feature branch. It never merges or pushes. Claude can also start it when you ask for a review of a branch diff.
 
 ## Not in 0.1.0
 Perf and debt skills, the type-design-analyzer agent, SystemVerilog and C/C++ presets, a Stop-gate, and guard rules.

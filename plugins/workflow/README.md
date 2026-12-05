@@ -111,7 +111,7 @@ sh plugins/workflow/bin/wf-paths check --worktree WT --base BASE --allow 'src/**
 - Run `/workflow:afk stop` before `/utility:fresh`. The restart check of `/utility:fresh` does not look for an afk loop. A restart in the middle of an iteration leaves a slice `in-progress` and the guard on until the state says `done`. Changing utility is out of scope here.
 
 ## glossary
-`/workflow:glossary [scan|update|check]` builds and keeps `GLOSSARY.md` at the repo root, a table of the terms your project uses. The file is committed with the project. It runs on Sonnet with medium effort and only when you type it. It never renames code; a suggested name is only a row in the table.
+`/workflow:glossary [scan|update|check]` builds and keeps `GLOSSARY.md` at the repo root, a table of the terms your project uses. The file is committed with the project. It runs on Sonnet with medium effort, when you type it or when Claude starts it for a matching request. It never renames code; a suggested name is only a row in the table.
 
 - `scan` offers the most used words in a multi-select and drafts a meaning for each from the code. It writes the file after you confirm. `update` adds terms that are not in the file yet and changes no other row. `check` runs `wf-glossary check`.
 - Table header: `| Term | Meaning | Use in code as | Avoid |`. `/workflow:grill` reads this file and challenges a term that clashes with it.
@@ -138,7 +138,7 @@ Try it: run `/workflow:glossary scan`, pick 2 terms, confirm the table. Then `sh
 Try it: in a session with this plugin loaded (`claude --plugin-dir plugins/workflow`), run `/utility:work new demo`, then `/workflow:grill "a tool that prints today's date" --max 5`. Answer five questions and stop. Then check that one `grill-*.md` exists in the WORK-PLAN folder, that `brief-lint --kind plan` on it reports 0 errors, and that `util-state search grill` lists 5 or more user-sourced decisions.
 
 ## qa
-`/workflow:qa <slice-id>` walks you through a merged slice by hand and files each finding as a new slice in the plan folder. It runs on Sonnet with medium effort and only when you type it. It reads the slice's OBJECTIVE and DONE-WHEN, asks one question per check (works, bug, taste, skip), drafts each finding as a short brief and writes it only after you confirm.
+`/workflow:qa <slice-id>` walks you through a merged slice by hand and files each finding as a new slice in the plan folder. It runs on Sonnet with medium effort, when you type it or when Claude starts it for a matching request. It reads the slice's OBJECTIVE and DONE-WHEN, asks one question per check (works, bug, taste, skip), drafts each finding as a short brief and writes it only after you confirm.
 
 - A mechanical bug becomes an `AFK` slice (kind `bug`); a taste call or a design choice becomes a `HITL` slice (kind `polish`). Bugs come first.
 - The skill never edits an existing slice. New slices have `status: ready`, so the next `/workflow:run` or `/workflow:afk once` can take them.
@@ -244,7 +244,7 @@ sh plugins/workflow/bin/wf-run sync DIR                      # merge-ready -> do
 - The gate runs commands outside the command guard of `version-control`, so it is a one-way door. Run it yourself or through `/workflow:run`, never from a hook. Not covered: the content of a script the repo carries and the gate calls (`sh bin/tool`, `python3 file.py`); the sandbox and the review cover that.
 
 ## to-work-plan
-`/workflow:to-work-plan [--small] [<grill file|idea>]` turns a grill file or an idea into `WORKDIR/<work>/WORK-PLAN/{plan.md, slices/NN-slug.md, dag.json}` and shows the board for your approval. It runs on Opus with high effort and only when you type it. Slices are local files; it never opens a GitHub issue. It asks before it overwrites an existing `plan.md`.
+`/workflow:to-work-plan [--small] [<grill file|idea>]` turns a grill file or an idea into `WORKDIR/<work>/WORK-PLAN/{plan.md, slices/NN-slug.md, dag.json}` and shows the board for your approval. It runs on Opus with high effort, when you type it or when Claude starts it for a matching request. Slices are local files; it never opens a GitHub issue. It asks before it overwrites an existing `plan.md`.
 
 - Full lane: `plan.md` holds the brief header, Problem, Solution, Stories, Implementation and Testing decisions, Modules and interfaces (deep modules flagged), Out of scope and the board markers.
 - `--small`: the brief header and the board only.

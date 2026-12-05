@@ -1,6 +1,6 @@
 # docs-writing
 
-Write plain docs. This plugin lints prose, writes release notes, audits a CLAUDE.md, and has skills that rewrite or explain text. Status: built, version 0.1.0.
+Write plain docs. This plugin lints prose, writes release notes, audits a CLAUDE.md, and has skills that rewrite or explain text. Status: built, version 0.2.0.
 
 ## Install
 ```sh
@@ -9,7 +9,7 @@ claude plugin install docs-writing@value-harness
 ```
 After install, run `/reload-plugins` or start a new session.
 
-Every skill is user-invoked. It costs nothing until you run it.
+`ste`, `claude-md` and `article` are model-invoked. You can type them, and Claude can also start them for a matching request. `explain` and `release-notes` are user-invoked: only you start them, and they cost no context until you do. The descriptions of the three model-invoked skills and of the `docs-reviewer` agent are in context in every session.
 
 ## Commands
 

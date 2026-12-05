@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 - 2026-12-06
+
+### Changed
+- Made glossary, qa and to-work-plan model-invoked with new descriptions and eval cases.
+- Up to 4 slices may now run at once instead of 2: `wf-frontier` defaults to 4, `--max` takes 1 to 4, and `/workflow:run` launches up to 4 builders. The cap of 2 left ready slices with separate paths waiting.
+
 ## 0.1.2 - 2026-11-24
 
 ### Fixed
