@@ -98,6 +98,14 @@ class Agent(Rules):
         self.has(self.body(), "`new_page`", "`resize_page`", "`emulate`", "`take_screenshot`", "1280x800",
                  "320x640x1,mobile", "`colorScheme`", "Each `emulate` call replaces the earlier settings")
 
+    def test_navigate_page_only_reloads(self):
+        # navigate_page also takes initScript and back/forward; a tool list cannot block those
+        self.has(
+            self.body(),
+            "After each `emulate` call, reload with `navigate_page` `type` `reload` before `take_screenshot`.",
+            "Use `navigate_page` only with `type` `reload`. Never go `back` or `forward`.",
+        )
+
     def test_fallback_when_the_browser_tools_are_missing(self):
         self.has(
             self.body(),

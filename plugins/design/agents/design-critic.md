@@ -27,10 +27,11 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/critic-checklist.md` first. It holds the 
 2. Desktop: call `resize_page` with 1280x800. Call `emulate` with `colorScheme` `light`, then `take_screenshot`. Repeat with `dark`.
 3. Phone: call `emulate` with `viewport` `320x640x1,mobile` and `colorScheme` `light`, then `take_screenshot`. Repeat with `dark`.
 4. Each `emulate` call replaces the earlier settings, so pass every setting you want each time.
-5. Set `fullPage` when the page is longer than the window.
-6. Label the screenshots S1, S2 and so on, each with its address, size and theme.
+5. After each `emulate` call, reload with `navigate_page` `type` `reload` before `take_screenshot`. A page script can read the theme or width only at load.
+6. Set `fullPage` when the page is longer than the window.
+7. Label the screenshots S1, S2 and so on, each with its address, size and theme.
 
-Use `navigate_page` only to reload the page or to open another URL or file the caller named.
+Use `navigate_page` only with `type` `reload`. Never go `back` or `forward`. Open another URL or file the caller named with `new_page`.
 
 If the browser tools are missing or fail, review the screenshot paths from the brief with Read. Say which widths and themes they do not cover. With no browser tools and no screenshot paths, reply `NEEDS_CONTEXT`. If the tools work but the page does not load and the brief gives no screenshot, reply `BLOCKED` with the error.
 
