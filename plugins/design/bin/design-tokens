@@ -1,0 +1,3 @@
+#!/bin/sh
+# design-tokens: write light and dark design tokens (init) and check their text pairs for WCAG AA (check).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/design_tokens.py" "$@"
