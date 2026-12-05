@@ -33,7 +33,7 @@ sh plugins/workflow/bin/wf-paths check --worktree WT --base BASE --allow 'src/**
 ```
 
 - `pick` lists a slice under `refused` when its base branch (`main`, or a blocker's branch) does not exist in the repository; `start` refuses it too.
-- Pick order: kind `bug`, `infra`, `tracer`, `polish`, `refactor`, then no kind; within a kind the id, numbers counting as numbers (`B2` before `B10`). The frontier rules of `/workflow:run` apply (blockers, running work, cap of 2); refused slices take no slot.
+- Pick order: kind `bug`, `infra`, `tracer`, `polish`, `refactor`, then no kind; within a kind the id, numbers counting as numbers (`B2` before `B10`). The frontier rules of `/workflow:run` apply (blockers, running work, cap of 4); refused slices take no slot.
 - Refused, with the reasons listed: a `type: HITL` slice, `door: one-way`, and `needs: network` or `needs: secrets` (no Docker runner yet). Also refused: a slice with no `paths` (nothing to check the changes against), a path that leaves the repo, and a path that names a denied place. Anything refused is yours to do.
 - Deny list, `data/afk-paths.json`: `.git/** .github/** .claude/settings*.json **/.env* **/*.pem **/*.key **/*secret* **/*broker* **/*payment* **/auth/** plugins/*/hooks/** plugins/version-control/** shared/secretscan.py CODING_STANDARDS.md`. The list also holds these:
   - `.claude/one-way-doors`, `.claude/hooks/**`, `**/guards.json`, `**/hooks.json`, `.mcp.json`, `.gitmodules`.
@@ -203,10 +203,10 @@ The run loop, per slice, has these steps in order:
 8. Status `merge-ready`.
 9. A `vc-prbody` message and the exact `git merge --no-ff -F <file> <branch>`.
 
-At most 2 slices run at once. A `type: HITL` slice is listed, never dispatched. After you merge, `/workflow:run sync` sets `done` for each merged slice and nothing else.
+At most 4 slices run at once. A `type: HITL` slice is listed, never dispatched. After you merge, `/workflow:run sync` sets `done` for each merged slice and nothing else.
 
 ```sh
-sh plugins/workflow/bin/wf-frontier DIR [--max 2] [--json]   # who may start now, and why the rest wait
+sh plugins/workflow/bin/wf-frontier DIR [--max 4] [--json]   # who may start now, and why the rest wait
 sh plugins/workflow/bin/wf-run start DIR ID                  # in-progress + run record + the worktree command
 sh plugins/workflow/bin/wf-run brief DIR ID --role build     # the launch brief (or --role review)
 sh plugins/workflow/bin/wf-run adopt DIR ID --worktree PATH # record where the isolated builder works (checks the branch name)

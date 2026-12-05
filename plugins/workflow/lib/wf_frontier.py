@@ -6,7 +6,7 @@ which ready slices can an agent start right now, with what tier, branch, worktre
 Contract:
   wf-frontier DIR [--max N] [--json] [--main BRANCH] [--branch-prefix P] [--worktrees DIR]
     DIR              a WORK-PLAN folder; it must pass `wf-dag check` (errors print and exit 1)
-    --max N          at most N slices run at once, 1 or 2 (default 2; the cap of 2 is hard: a slice in-progress or in
+    --max N          at most N slices run at once, 1 to 4 (default 4; the cap of 4 is hard: a slice in-progress or in
                      review holds one slot)
     --main BRANCH    the branch a finished slice merges into, the base of a slice with no unmerged blocker (default main)
     --branch-prefix  `<user>/<area>` part of a branch, `<type>/<prefix>/<slug>`; default the `branch_prefix:` line in
@@ -21,7 +21,7 @@ Contract:
       folder the branch cannot be looked up and the slice is offered as before.
     - its `model:` names a build tier of data/ladder.json (none means builder),
     - its `paths` overlap no slice that is in-progress or in review, and none picked earlier in this run,
-    - a slot is free (cap 2 minus running slices).
+    - a slot is free (cap 4 minus running slices).
   The slice that unblocks the longest chain of unfinished work goes first, then file order. HITL slices that are
   free of blockers are listed, never dispatched. Every other ready slice is listed with its reason.
   --json prints {version, max, slots, active, dispatch[id,title,tier,reviewer,door,branch,worktree,base,stacked_on],
@@ -52,7 +52,7 @@ __all__ = ["FrontierError", "load_ladder", "compute", "tier_of", "branch_of", "s
 
 LADDER = os.path.join(os.path.dirname(LIB), "data", "ladder.json")
 ACTIVE = ("in-progress", "review")
-CAP = 2
+CAP = 4
 DEFAULT_PREFIX = "wf"
 DEFAULT_WORKTREES = ".claude/worktrees"
 _BRANCH_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")         # fullmatch: `$` would let a trailing newline in
@@ -367,7 +367,7 @@ def to_json(f):
 def _max(v):
     n = int(v)
     if not 1 <= n <= CAP:
-        raise argparse.ArgumentTypeError("--max must be 1 or %d (the cap of %d is hard)" % (CAP, CAP))
+        raise argparse.ArgumentTypeError("--max must be 1 to %d (the cap of %d is hard)" % (CAP, CAP))
     return n
 
 
@@ -398,7 +398,7 @@ def add_plan_options(p):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="wf-frontier", description="List the slices that may start now")
     ap.add_argument("dir", help="a WORK-PLAN folder")
-    ap.add_argument("--max", type=_max, default=CAP, help="slices running at once, 1 or 2 (default 2)")
+    ap.add_argument("--max", type=_max, default=CAP, help="slices running at once, 1 to %d (default %d)" % (CAP, CAP))
     ap.add_argument("--json", action="store_true", help="print JSON")
     add_plan_options(ap)
     a = ap.parse_args(argv)

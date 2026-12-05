@@ -41,13 +41,13 @@ class OrderTests(unittest.TestCase):
             self.assertEqual(eligible_ids(pick_json(plan)), ["B", "P"])
 
     def test_a_refused_slice_does_not_use_up_the_slots(self):
-        rows = [("H%d" % n, sl("H%d" % n, kind="bug", door="one-way", paths=["h%d/**" % n])) for n in range(3)]
+        rows = [("H%d" % n, sl("H%d" % n, kind="bug", door="one-way", paths=["h%d/**" % n])) for n in range(4)]
         rows.append(("Z", sl("Z", kind="refactor", paths=["z/**"])))
         tmp, plan = make_work(rows)
         with tmp:
             p = pick_json(plan)
             self.assertEqual(p["picked"]["id"], "Z")
-            self.assertEqual(sorted(refused(p)), ["H0", "H1", "H2"])
+            self.assertEqual(sorted(refused(p)), ["H0", "H1", "H2", "H3"])
 
     def test_overlapping_ready_slices_are_both_eligible_and_the_better_kind_wins(self):
         rows = [("P", sl("P", kind="polish", paths=["src/**"])), ("B", sl("B", kind="bug", paths=["src/x/**"]))]
@@ -65,15 +65,16 @@ class OrderTests(unittest.TestCase):
             self.assertEqual(eligible_ids(p), ["C"])
             self.assertIn("overlaps A", {w["id"]: w["reason"] for w in p["waiting"]}["B"])
 
-    def test_nothing_is_picked_when_two_slices_already_run(self):
+    def test_nothing_is_picked_when_four_slices_already_run(self):
         rows = [("A", sl("A", status="in-progress", paths=["a/**"])), ("B", sl("B", status="review", paths=["b/**"])),
+                ("D", sl("D", status="in-progress", paths=["d/**"])), ("E", sl("E", status="review", paths=["e/**"])),
                 ("C", sl("C", kind="bug", paths=["c/**"]))]
         tmp, plan = make_work(rows)
         with tmp:
             p = pick_json(plan)
             self.assertIsNone(p["picked"])
             self.assertEqual(eligible_ids(p), [])
-            self.assertIn("cap", {w["id"]: w["reason"] for w in p["waiting"]}["C"])
+            self.assertIn("cap of 4", {w["id"]: w["reason"] for w in p["waiting"]}["C"])
 
     def test_a_slice_stacked_on_a_merge_ready_blocker_carries_its_base(self):
         rows = [("A", sl("A", status="merge-ready", paths=["a/**"])), ("B", sl("B", blocked=["A"], kind="bug", paths=["b/**"]))]

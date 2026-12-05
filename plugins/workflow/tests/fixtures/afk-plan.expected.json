@@ -109,7 +109,7 @@
       "worktree": ".claude/worktrees/n1"
     }
   ],
-  "max": 2,
+  "max": 4,
   "picked": {
     "base": "main",
     "branch": "fix/demo/afk/b2",
@@ -159,7 +159,7 @@
       "reason": "door: one-way: the user does it"
     }
   ],
-  "slots": 1,
+  "slots": 3,
   "version": 1,
   "waiting": [
     {

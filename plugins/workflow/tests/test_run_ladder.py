@@ -243,15 +243,15 @@ class StartTests(unittest.TestCase):
             self.assertIn("blocked by A", out + err)
             self.assertEqual(status_of(plan, "B"), "ready")
 
-    def test_start_refuses_a_third_running_slice(self):
-        tmp, plan = make_work([("A", sl("A", paths=["a/**"])), ("B", sl("B", paths=["b/**"])), ("C", sl("C", paths=["c/**"]))])
+    def test_start_refuses_a_fifth_running_slice(self):
+        tmp, plan = make_work([(i, sl(i, paths=["%s/**" % i.lower()])) for i in "ABCDE"])
         with tmp:
-            self.assertEqual(wf_run("start", plan, "A")[0], 0)
-            self.assertEqual(wf_run("start", plan, "B")[0], 0)
-            rc, out, err = wf_run("start", plan, "C")
+            for sid in "ABCD":
+                self.assertEqual(wf_run("start", plan, sid)[0], 0, sid)
+            rc, out, err = wf_run("start", plan, "E")
             self.assertEqual(rc, 1)
-            self.assertIn("cap of 2", out + err)
-            self.assertEqual(status_of(plan, "C"), "ready")
+            self.assertIn("cap of 4", out + err)
+            self.assertEqual(status_of(plan, "E"), "ready")
 
     def test_start_refuses_overlapping_slices(self):
         tmp, plan = make_work([("A", sl("A", paths=["a/**"])), ("B", sl("B", paths=["a/x/**"]))])

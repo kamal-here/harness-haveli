@@ -22,6 +22,28 @@
       "tier": "builder",
       "title": "api-fix",
       "worktree": ".claude/worktrees/api-fix"
+    },
+    {
+      "base": "main",
+      "branch": "chore/demo/tool/docs",
+      "door": "two-way",
+      "id": "F8",
+      "reviewer": "sonnet",
+      "stacked_on": null,
+      "tier": "mechanic",
+      "title": "docs",
+      "worktree": ".claude/worktrees/docs"
+    },
+    {
+      "base": "main",
+      "branch": "feat/demo/tool/cli",
+      "door": "two-way",
+      "id": "F10",
+      "reviewer": "sonnet",
+      "stacked_on": null,
+      "tier": "builder",
+      "title": "cli",
+      "worktree": ".claude/worktrees/cli"
     }
   ],
   "hitl": [
@@ -30,14 +52,14 @@
       "title": "walk"
     }
   ],
-  "max": 2,
+  "max": 4,
   "merge_ready": [
     {
       "branch": "feat/demo/tool/api",
       "id": "F2"
     }
   ],
-  "slots": 2,
+  "slots": 4,
   "version": 1,
   "waiting": [
     {
@@ -49,8 +71,8 @@
       "reason": "blocked by F4 (ready)"
     },
     {
-      "id": "F8",
-      "reason": "cap of 2 running at once is reached"
+      "id": "F11",
+      "reason": "cap of 4 running at once is reached"
     }
   ]
 }

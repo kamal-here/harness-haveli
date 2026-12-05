@@ -27,11 +27,11 @@ Pick the mode from the first word of `$ARGUMENTS`: `gate` is mode gate, `sync` i
 2. Run `wf-frontier DIR` and show the table unchanged. With `--dry-run`, stop here: no worktree, brief, agent or status changes.
    Done when: the output shows the sections `dispatch`, `hitl`, `waiting` and `merge-ready` that apply.
 3. With nothing under `dispatch`, list the `hitl` slices for the user to do, do step 8 for the `merge-ready` slices, then steps 9 and 10, and stop.
-4. For each slice under `dispatch`, in order, at most 2:
+4. For each slice under `dispatch`, in order, at most 4:
    1. Run `wf-run start DIR <id>`. On exit 1 print the reason and skip the slice. Do not run the `create:` line it prints: a sandboxed session cannot commit in a worktree it did not create, so the builder gets its own (step 5).
    2. Run `wf-run brief DIR <id> --role build --isolated --out <work>/reports/briefs/<id>-r1-build.md`, then `brief-lint --kind agent <that file>` as the only command. `<work>` is the folder above `DIR`.
    Done when: the lint reports 0 errors for each brief.
-5. Launch one `Agent` per slice with `subagent_type: utility:<tier>`, `isolation: "worktree"` and the text of its brief file as the prompt. Launch both in one message so they run in parallel. A slice already running counts toward the cap of 2. The brief tells the builder to rename its branch first and, for a stacked slice, to fast-forward to the blocker's branch.
+5. Launch one `Agent` per slice with `subagent_type: utility:<tier>`, `isolation: "worktree"` and the text of its brief file as the prompt. Launch them all in one message so they run in parallel. A slice already running counts toward the cap of 4. The brief tells the builder to rename its branch first and, for a stacked slice, to fast-forward to the blocker's branch.
    Done when: each agent returned a report that ends in a status line.
 6. Treat each report as unverified. The report starts with `worktree: <path>`. Run `wf-run adopt DIR <id> --worktree <path>`; it checks that the checkout is on the slice's branch and records the path. On exit 1 (no path, or the branch was not renamed) the round failed: run `wf-run next DIR <id> --gate fail` and go to step 7. Otherwise run `wf-gate <slice file> --cwd <path>` with the `slice:` value `wf-run start` printed. Then run `wf-run next DIR <id> --gate pass` when the gate exited 0, `--gate manual` when it exited 3 (never retry), else `--gate fail`.
    Done when: `wf-run next` printed one action line.
