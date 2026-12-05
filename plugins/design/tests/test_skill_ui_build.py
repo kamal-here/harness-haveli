@@ -91,6 +91,11 @@ class UiBuildSkill(unittest.TestCase):
     def test_a_token_file_that_fails_the_check_is_not_trusted_or_changed(self):
         self.has(2, "On exit 1, use only its passing pairs", "On exit 2, leave it unchanged and ask")
 
+    def test_asks_when_the_token_files_are_unclear(self):
+        self.has(2, "Ask if more than one fits", "On exit 0, use it", "Ask too if `tokens.css` is not beside it",
+                 "Use the folder that holds the project's styles, or ask",
+                 "If it exits 2, fix only what the error line names")
+
     def test_never_replaces_token_files(self):
         self.has(2, "only in a folder that holds neither `tokens.json` nor `tokens.css`")
 
@@ -132,7 +137,9 @@ class UiBuildSkill(unittest.TestCase):
                  "stays listed as a defect")
 
     def test_report_is_honest(self):
-        self.has(5, "the critique", "did not see the page rendered", "`DONE` only when no defect is open")
+        self.has(5, "Report the files, the token folder, the contrast results, the critique, "
+                    "the values that are not tokens and the notes",
+                 "did not see the page rendered", "`DONE` only when no defect is open")
         for word in ("`DONE`", "DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT"):
             self.assertIn(word, steps()[-1])
 
