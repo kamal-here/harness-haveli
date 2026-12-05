@@ -14,6 +14,7 @@ Layout, per agent, under DIR/agents/<id>/ (<id> = the agent name in lower case, 
   state.json     {"v":1, "agent", "next_n", "starts", "runs", "turns", "tool_calls", "outcomes", "updated"}
   usage.json     {"v":1, "tools": {name: calls}}
   .lock          held while the three files above are changed
+  money_path     present: the agent was compiled, verified, promoted or rolled back as a money path. Nothing removes it.
 Keys this module does not know in state.json and usage.json are kept when it rewrites them.
 
 Counting: `turns` and `tools` of a stop are the totals of that run so far. When the same (session, run) stops again (a
@@ -31,6 +32,8 @@ Interface:
   data_dir(arg=None, environ=None) -> real path
   agent_id(name) -> folder id
   locked(data, name, wait=LOCK_WAIT)      context manager; take it to change any file in the agent's folder
+  mark_money_path(data, name)             record that the agent is a money path
+  money_marked(data, ident) -> bool       False only when it is sure that no such record exists
   record(data, name, event, session="", run="", outcome=None, turns=0, tools=None, wait=LOCK_WAIT) -> row
   read_journal(data, name) -> rows, oldest first (rows that are not valid are left out)
   last_outcomes(data, name, limit=5) -> stop rows, newest first, one per run
@@ -66,8 +69,8 @@ if LIB not in sys.path:
 
 from _vendor import safefs, secretscan  # noqa: E402
 
-__all__ = ["LedgerError", "OUTCOMES", "data_dir", "agent_id", "locked", "record", "read_journal", "last_outcomes",
-           "summary", "agents", "main"]
+__all__ = ["LedgerError", "OUTCOMES", "data_dir", "agent_id", "locked", "mark_money_path", "money_marked", "record",
+           "read_journal", "last_outcomes", "summary", "agents", "main"]
 
 EVENTS = ("start", "stop")
 OUTCOMES = ("done", "done_with_concerns", "blocked", "needs_context", "error", "unknown")
@@ -79,6 +82,7 @@ MAX_COUNT = 10 ** 9
 LOCK_WAIT = 2.0             # seconds
 OTHER = "other"
 JOURNAL, STATE, USAGE, LOCK = "journal.jsonl", "state.json", "usage.json", ".lock"
+MONEY = "money_path"
 COUNTERS = ("starts", "runs", "turns", "tool_calls")
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?::[A-Za-z0-9][A-Za-z0-9._-]*)*")
@@ -213,6 +217,26 @@ def locked(data, name, wait=LOCK_WAIT):
         yield folder
     finally:
         os.close(fd)
+
+
+# ---------------------------------------------------------------- the money-path record
+
+def mark_money_path(data, name):
+    """Record that the agent is a money path. Several projects share the agent's folder; this outlives their drafts."""
+    with locked(data, name) as folder:
+        safefs.write_text_atomic(data, os.path.join(folder, MONEY), "money path, recorded by self-learning\n")
+
+
+def money_marked(data, ident):
+    """Whether the record is there, for the folder id `ident`. A link, a folder or an error counts as there."""
+    try:
+        _folder(data, ident)
+        os.lstat(os.path.join(data, "agents", ident, MONEY))
+    except FileNotFoundError:
+        return False
+    except (ValueError, OSError):
+        pass
+    return True
 
 
 # ---------------------------------------------------------------- reading

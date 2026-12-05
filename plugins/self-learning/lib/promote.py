@@ -19,8 +19,13 @@ understood stops everything: skipping it could hide a verifier fail.
 Rules of a promotion: --approve equals the sha256 of the bytes read; gate.check passes on those same bytes (any
 exception rejects; a user-level draft needs a project folder and may hold no project content); the ledger has a
 verifier pass for them and neither a fail nor a user reject; a lesson of the same name needs --replace; a file in
-learned/ that the ledger does not know is not overwritten. A money-path agent (GOAL.md missing, unreadable or
-without `money_path: false`) also needs a person at a terminal to type the start of the hash.
+learned/ that the ledger does not know is not overwritten. A money-path agent also needs a person at a terminal to type
+the start of the hash. It is one when GOAL.md is missing, unreadable or without `money_path: false`, when it was
+recorded as one, or when the project's agent file may say so. sl-compile records it, and so do verify, promote and
+rollback when GOAL.md says money path. No write by this plugin lowers it again.
+
+A rollback of a money-path agent, or of a promotion made as one, asks at a terminal too, after showing what it removes
+and brings back; if either changed while the person was asked, nothing is rolled back.
 
 Anything that puts a lesson in front of an agent must read it through approved(): it returns only files whose bytes
 match a promotion in the ledger that was not rolled back whose bytes the verifier has not failed and the user has not
@@ -28,9 +33,12 @@ rejected since. A file merely present in learned/ is not a lesson.
 
 Known limits: no script can tell who typed a command or wrote a reply file. Whoever can run these commands can write
 a "pass" reply and pass --approve; the terminal check for money paths can be faked with a pseudo terminal; whoever can
-write the data folder can forge the ledger. The approval is only real while the caller asks the user first. The
-project-content rule sees the project folder it is given, not necessarily the one the lesson came from. A verifier
-fail and a user reject bind to the bytes: an edited draft is a new draft that needs a new pass and a new approval.
+write the data folder can forge the ledger or delete the money-path record. A GOAL.md that says money path is
+recorded only once the plugin acts on it, so one that is replaced before any compile, verify, promote or rollback is
+lowered; so is an agent with no GOAL.md when one that says `money_path: false` is written. The approval is only real
+while the caller asks the user first. The project-content rule sees the project folder it is given, not necessarily
+the one the lesson came from. A verifier fail and a user reject bind to the bytes: an edited draft is a new draft that
+needs a new pass and a new approval.
 
 Interface (`data` is a value returned by ledger.data_dir()):
   prompt(data, draft_path, project=None) -> (verifier prompt, sha256)
@@ -38,7 +46,8 @@ Interface (`data` is a value returned by ledger.data_dir()):
   promote(data, draft_path, approve, project=None, replace=False, confirm=None) -> ledger row
       confirm(lesson, sha256) is asked for a money-path agent only and must return True
   reject(data, draft_path) -> ledger row
-  rollback(data, agent, n, project=None) -> ledger row    only the newest promotion of that lesson
+  rollback(data, agent, n, project=None, confirm=None) -> ledger row    only the newest promotion of that lesson
+      confirm(change, sha256) is asked for a money path only and must return True
   history(data, agent) -> ledger rows, oldest first
   approved(data, agent, project=None) -> [{"name", "level", "rule", "why", "sha256"}]
 Refusals raise PromoteError, ledger.LedgerError, agentfiles.AgentError or safefs.SafeFsError (all ValueError); file
@@ -330,6 +339,7 @@ def verify(data, draft_path, reply_path, project=None):
         raise PromoteError("the reply is not exactly one JSON object with draft, verdict and reason")
     if reply["draft"] != sha:
         raise PromoteError("the reply is for another draft (its sha256 differs)")
+    _money_agent(data, ledger.agent_id(d["agent"]), record=d["agent"])     # outside the lock, which it takes
     with ledger.locked(data, d["agent"]) as folder:
         return _append(data, folder, history(data, d["agent"]), action="verify", verdict=reply["verdict"],
                        draft=sha, name=d["name"], level=d["level"], project="")
@@ -337,14 +347,23 @@ def verify(data, draft_path, reply_path, project=None):
 
 # ---------------------------------------------------------------- promote, reject, rollback
 
-def _money_agent(data, ident):
+def _money_agent(data, ident, project=None, record=None):
+    """Money path if the stored record, the agent file of `project` (when one is given) or GOAL.md says so. GOAL.md is
+    shared by every project and overwritten by name, so on its own it can only raise the level, never clear another
+    source. With `record` (the agent's name), a GOAL.md that says money path is recorded too, so that a later GOAL.md
+    cannot lower an agent the plugin has acted on as one. A missing GOAL.md is a money path but records nothing."""
     try:
         _no_links(data, ("agents", ident))
+        if ledger.money_marked(data, ident) or (project and agentfiles.project_money_path(project, ident)):
+            return True
         text = safefs.read_text(data, os.path.join("agents", ident, "GOAL.md"), limit=agentfiles.DRAFT_CAP,
                                 errors="strict")
-        return agentfiles.money_path(text) is not False
+        money = agentfiles.money_path(text) is not False
     except Exception:  # noqa: BLE001 - not known to be safe means money path
         return True
+    if money and record is not None:
+        ledger.mark_money_path(data, record)        # an error here refuses the caller: fail closed
+    return money
 
 
 def _drop_draft(draft_path, sha, folders):
@@ -370,7 +389,7 @@ def promote(data, draft_path, approve, project=None, replace=False, confirm=None
     where = _project(data, project) if level == "project" else ""
     root, base = _base(data, ident, level, where)
     _require_pass(history(data, d["agent"]), sha)
-    money = _money_agent(data, ident)
+    money = _money_agent(data, ident, where or project, record=d["agent"])
     if money and (confirm is None or confirm(d, sha) is not True):
         raise PromoteError("money-path agent: promoted by hand only. The user runs this command in their own "
                            "terminal and types the confirmation")
@@ -420,28 +439,65 @@ def reject(data, draft_path):
                        level=d["level"], project="")
 
 
-def rollback(data, agent, n, project=None):
-    """Undo promotion row `n`: learned/ goes back to what it held just before it."""
+def _undo(data, agent, n, project):
+    """What rolling back promotion row `n` works on as things stand, after every check that can refuse it."""
+    rows = history(data, agent)
+    row = next((r for r in rows if r["n"] == n and r["action"] == "promote"), None)
+    if row is None:
+        raise PromoteError("the ledger has no promotion #%d" % n)
+    level, name = row["level"], row["name"]
+    stack = _stacks(rows).get((level, row["project"], name), [])
+    if not stack or stack[-1]["n"] != n:
+        raise PromoteError("#%d is already rolled back, or a newer promotion of %s must be rolled back first"
+                           % (n, name))
+    if level == "project" and _project(data, project) != row["project"]:
+        raise PromoteError("#%d belongs to another project: %s" % (n, ascii(row["project"])))
+    root, base = _base(data, ledger.agent_id(agent), level, row["project"])
+    now = _current(root, base, name)
+    held = None if now is None else digest(now)
+    before = row["before"]
+    if held not in (row["draft"], before):
+        raise PromoteError("learned/%s.json was changed or removed outside sl-promote; nothing was rolled back"
+                           % name)
+    old = None if before is None or held == before else _kept(root, base, before)
+    return {"rows": rows, "row": row, "root": root, "base": base, "now": now, "held": held, "old": old}
+
+
+def _change(agent, undo):
+    """What a person is shown before a rollback: the lesson it takes out of use and the one it brings back."""
+    row = undo["row"]
+    removed = undo["now"] if undo["held"] == row["draft"] else None
+    # Without the promoted bytes in learned/ (a promotion cut short), what is there is what comes back into use.
+    restored = undo["old"] if removed is not None else undo["now"]
+    unused = None
+    if restored is not None:
+        try:
+            _require_pass(undo["rows"], row["before"])
+        except PromoteError as e:
+            unused = str(e)
+    shown = [None if raw is None else {k: _lesson(raw)[k] for k in ("rule", "why")} for raw in (removed, restored)]
+    return {"agent": agent, "name": row["name"], "level": row["level"], "n": row["n"], "removed": shown[0],
+            "restored": shown[1], "unused": unused}
+
+
+def rollback(data, agent, n, project=None, confirm=None):
+    """Undo promotion row `n`: learned/ goes back to what it held just before it. For a money-path agent, or a promotion
+    that was made as one, confirm(change, sha256 of that promotion) is asked first and must return True."""
+    undo = _undo(data, agent, n, project)
+    row = undo["row"]
+    asked = None
+    if _money_agent(data, ledger.agent_id(agent), row["project"] or project, record=agent) or row["money_path"]:
+        asked = _change(agent, undo)
+        if confirm is None or confirm(asked, row["draft"]) is not True:
+            raise PromoteError("money-path agent: rolled back by hand only. The user runs this command in their own "
+                               "terminal and types the confirmation")
     with ledger.locked(data, agent) as folder:
-        rows = history(data, agent)
-        row = next((r for r in rows if r["n"] == n and r["action"] == "promote"), None)
-        if row is None:
-            raise PromoteError("the ledger has no promotion #%d" % n)
-        level, name = row["level"], row["name"]
-        stack = _stacks(rows).get((level, row["project"], name), [])
-        if not stack or stack[-1]["n"] != n:
-            raise PromoteError("#%d is already rolled back, or a newer promotion of %s must be rolled back first"
-                               % (n, name))
-        if level == "project" and _project(data, project) != row["project"]:
-            raise PromoteError("#%d belongs to another project: %s" % (n, ascii(row["project"])))
-        root, base = _base(data, ledger.agent_id(agent), level, row["project"])
-        now = _current(root, base, name)
-        held = None if now is None else digest(now)
-        before = row["before"]
-        if held not in (row["draft"], before):
-            raise PromoteError("learned/%s.json was changed or removed outside sl-promote; nothing was rolled back"
-                               % name)
-        old = None if before is None or held == before else _kept(root, base, before)
+        undo = _undo(data, agent, n, project)
+        if asked is not None and _change(agent, undo) != asked:
+            raise PromoteError("the lessons of #%d changed while you were asked; nothing was rolled back" % n)
+        rows, row, root, base, now, held, old = (undo[k] for k in ("rows", "row", "root", "base", "now", "held",
+                                                                   "old"))
+        level, name, before = row["level"], row["name"], row["before"]
         if held == row["draft"] and now is not None:
             _keep(root, base, now)
         done = _append(data, folder, rows, action="rollback", target=n, draft=row["draft"], before=before,
@@ -478,17 +534,39 @@ def approved(data, agent, project=None):
 
 # ---------------------------------------------------------------- CLI
 
-def _terminal_confirm(lesson, sha):
+def _typed(shown, task, sha):
+    """True only when a person at a terminal types the start of `sha` after being shown `shown`."""
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return False
-    where = "user level: every project of this agent" if lesson["level"] == "user" else "project level"
-    print("money-path agent %s, lesson %s (%s)\n  rule: %s\n  why: %s"
-          % (lesson["agent"], lesson["name"], where, lesson["rule"], lesson["why"]))
+    print(shown)
     try:
-        answer = input("type %s to promote this lesson: " % sha[:8])
+        answer = input("type %s to %s: " % (sha[:8], task))
     except (EOFError, KeyboardInterrupt):
         return False
     return answer.strip() == sha[:8]
+
+
+def _heading(lesson):
+    where = "user level: every project of this agent" if lesson["level"] == "user" else "project level"
+    return "money-path agent %s, lesson %s (%s)" % (lesson["agent"], lesson["name"], where)
+
+
+def _terminal_confirm(lesson, sha):
+    return _typed("%s\n  rule: %s\n  why: %s" % (_heading(lesson), lesson["rule"], lesson["why"]),
+                  "promote this lesson", sha)
+
+
+def _terminal_confirm_rollback(change, sha):
+    lines = ["%s: rollback of promotion #%d" % (_heading(change), change["n"])]
+    for title, lesson, none in (("removes", change["removed"], "nothing; learned/ does not hold what was promoted"),
+                                ("brings back", change["restored"], "nothing; no lesson of this name stays")):
+        if lesson is None:
+            lines.append("%s: %s" % (title, none))
+        else:
+            lines += ["%s:" % title, "  rule: %s" % lesson["rule"], "  why: %s" % lesson["why"]]
+    if change["unused"]:
+        lines.append("  (the agent is not given it: %s, so it is not used)" % change["unused"])
+    return _typed("\n".join(lines), "roll back", sha)
 
 
 def _parser(tool):
@@ -516,8 +594,8 @@ def _parser(tool):
         prog="sl-promote", allow_abbrev=False,
         description="Move a verified lesson draft to learned/ after the user approved those exact bytes, record a "
                     "rejection, or roll a promotion back. Run promote only when the user said yes to this draft.",
-        epilog="A money-path agent is promoted by hand only, at a terminal. Exit codes: 0 done, 2 refused, usage or "
-               "file error.")
+        epilog="A money-path agent is promoted and rolled back by hand only, at a terminal. Exit codes: 0 done, 2 "
+               "refused, usage or file error.")
     sub = ap.add_subparsers(dest="command", required=True, metavar="{promote,reject,rollback,log}")
     move = sub.add_parser("promote", parents=[common, project], allow_abbrev=False,
                           help="store an approved draft in learned/")
@@ -560,7 +638,7 @@ def _promote_command(args, data, project):
         row = reject(data, args.draft)
         print("recorded #%d: rejected %s" % (row["n"], row["name"]))
     else:
-        row = rollback(data, args.agent, args.row, project=project)
+        row = rollback(data, args.agent, args.row, project=project, confirm=_terminal_confirm_rollback)
         print("recorded #%d: rolled back #%d (%s)" % (row["n"], row["target"], row["name"]))
     return 0
 

@@ -138,7 +138,7 @@ class LearningSkill(unittest.TestCase):
 
     def test_shows_status_trust_level_and_the_exact_commands(self):
         self.assertIn("sl-ledger show", command("sl-ledger"))
-        command("sl-ladder")
+        self.assertIn('--project "ROOT"', command("sl-ladder"))     # the project's agent file counts for money paths
         ask = step("AskUserQuestion: Promote")
         self.assertIn("exact `sl-promote` command", ask)
         self.assertIn("trust level", ask)
@@ -187,9 +187,10 @@ class ApprovalRequirements(unittest.TestCase):
     def test_a_money_path_rollback_is_left_to_the_users_terminal(self):
         back = bullet(section("Replace and roll back"), "Rollback on a money path")
         for needle in (MONEY_SIGN, "never run it yourself", "own terminal, outside Claude Code", MONEY_BACK,
-                       "asks for no typed confirmation on rollback",
+                       "shows what it removes and brings back", "asks them to type the start of a sha",
                        "never through `script` or a pseudo terminal"):
             self.assertIn(needle, back)
+        self.assertNotIn("no typed confirmation", read(SKILL))
 
     def test_reject_needs_the_users_own_no(self):
         self.assertIn("only after the user's own no to this draft", bullet(step(MONEY), "Reject"))
@@ -215,7 +216,8 @@ class ApprovalRequirements(unittest.TestCase):
     def test_4_a_money_path_lesson_is_left_to_the_users_terminal(self):
         block = step(MONEY)
         for needle in ("money path", "Never run it yourself", "own terminal, outside Claude Code",
-                       "never through `script` or a pseudo terminal"):
+                       "never through `script` or a pseudo terminal", "refuses as by hand only",
+                       "Never edit `GOAL.md` or remove a `money_path` file to get past it."):
             self.assertIn(needle, block)
 
     def test_5_no_promote_call_is_preapproved_and_an_ask_rule_is_advised(self):
@@ -345,14 +347,18 @@ class CommandsAgainstTheScripts(unittest.TestCase):
         self.verify()
         self.assertRegex(self.ok(command("sl-promote log")), r"verify .* %s  verifier pass" % self.sha[:12])
 
-    def test_the_money_path_rollback_command_runs_with_no_confirmation(self):
+    def test_a_money_path_rollback_is_refused_without_a_terminal(self):
         self.goal()
         self.verify()
         self.ok(command("sl-promote promote"))
         os.remove(os.path.join(self.data, "agents", "scout", "GOAL.md"))      # now a money path
         row = re.search(r"#(\d+)\s+\S+\s+promote\s", self.ok(command("sl-promote log"))).group(1)
-        self.ok(command(MONEY_BACK), row=row)                   # stdin is no terminal and nothing is typed
-        self.assertEqual(promote.approved(self.data, "scout", project=self.project), [])
+        for text in (command("sl-promote rollback"), command(MONEY_BACK)):  # stdin is no terminal
+            done = self.run_command(text, row=row)
+            self.assertEqual(done.returncode, 2, done.stdout)
+            self.assertIn("by hand only", done.stderr)
+        self.assertEqual(len(promote.approved(self.data, "scout", project=self.project)), 1)
+        self.assertNotIn("rollback", [r["action"] for r in promote.history(self.data, "scout")])
 
     def test_the_reject_command_works(self):
         self.ok(command("sl-promote reject"))
