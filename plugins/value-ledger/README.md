@@ -1,6 +1,6 @@
 # value-ledger
 
-Token use, model mix, cost and outcomes per session, read from your Claude Code transcripts. It all stays on your machine. Version 0.1.0. Python 3.9 stdlib only.
+Token use, model mix, cost and outcomes per session, read from your Claude Code transcripts. It all stays on your machine. Version 0.2.0. Python 3.9 stdlib only.
 
 ## Install
 ```sh
