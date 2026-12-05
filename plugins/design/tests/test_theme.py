@@ -196,11 +196,19 @@ class MissingBlock(Base):
     def test_decoy_styles_are_not_the_first_style(self):
         decoys = (b"<!-- <style></style> -->", b"<script>'<style></style>'</script>",
                   b"<textarea><style></style></textarea>", b'<div data-x="<style></style>"></div>',
-                  b"<template><style></style></template>")
+                  b"<template><style></style></template>",
+                  # a quote inside an unquoted value opens nothing, so the comment after it stays a comment
+                  b'<a href=?q="x>l</a><!-- "> <style></style> -->')
         for decoy in decoys:
             new = self.added(decoy + b"<style></style>")
             self.assertTrue(new.startswith(decoy + b"<style>"), decoy)
             self.assertLess(new.index(decoy) + len(decoy), new.index(START))
+
+    def test_a_tag_that_never_ends_is_read_once(self):
+        # in a child process with a time limit: a parser that backtracks here takes minutes
+        write(self.page, b"<style></style><a" + b"x" * 200000)
+        done = subprocess.run(["sh", BIN, "apply", self.tokens, self.page], capture_output=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_says_when_the_first_style_is_limited(self):
         write(self.page, b'<style media="print">p{}</style>')

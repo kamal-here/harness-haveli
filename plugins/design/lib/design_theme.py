@@ -42,9 +42,11 @@ START, END = "/* design-tokens:start */", "/* design-tokens:end */"
 LIMIT = 8 * 1024 * 1024
 ENCODING = "latin-1"  # one character per byte, so what is not rewritten comes back exactly
 
-# a comment, a declaration, a whole tag, or (last) a tag that never ends
+# a comment, a declaration, a whole tag, or (last) a tag that never ends. An unquoted value is taken whole, so a quote
+# inside it opens nothing. The two (?!...) after the name and that value stop backtracking into them.
 _TAG = re.compile(r"""<!--(?:-?>|.*?(?:--!?>|\Z))|<[!?][^>]*>?|</(?![A-Za-z])[^>]*>?"""
-                  r"""|<(/?)([A-Za-z][^\s/>]*)((?:=\s*"[^"]*"|=\s*'[^']*'|=(?!\s*["'])|[^>=])*)>"""
+                  r"""|<(/?)([A-Za-z][^\s/>]*)(?![^\s/>])"""
+                  r"""((?:=\s*"[^"]*"|=\s*'[^']*'|=(?!\s*["'])\s*(?!\s)[^\s>]*(?![^\s>])|[^>=])*)>"""
                   r"""|(</?[A-Za-z])""", re.S | re.A)
 _RAW = ("style", "script", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript")
 _SPACE = " \t\r\n\f"
