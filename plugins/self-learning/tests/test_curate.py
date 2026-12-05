@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(PLUGIN, "lib"))
@@ -93,6 +94,16 @@ class Base(unittest.TestCase):
                 out[path] = (os.lstat(path).st_mtime_ns, held)
         return out
 
+    def age(self, days):
+        """Date every ledger row `days` ago."""
+        path = os.path.join(self.data, "agents", AGENT, "ledger.jsonl")
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * DAY))
+        rows = [dict(json.loads(line), ts=ts) for line in read(path).decode().splitlines()]
+        write(path, "".join(json.dumps(r) + "\n" for r in rows).encode())
+
+    def newest_promotion(self):
+        return max(r["n"] for r in promote.history(self.data, AGENT) if r["action"] == "promote")
+
     def states(self, report):
         return {(i["level"], i["name"]): i["state"] for i in report["lessons"]}
 
@@ -153,6 +164,21 @@ class Ages(Base):
         self.assertEqual(self.states(self.run_at(30, apply=False)), {("project", "grep-first"): "due"})
         self.assertEqual(self.states(self.run_at(30)), {("project", "grep-first"): "archived"})
         self.assertEqual(read(self.archived(raw)), raw)
+
+    def test_age_counts_from_the_newest_promotion(self):
+        self.add()
+        self.age(40)
+        self.add(rule=OTHER_RULE, replace=True)             # today
+        report = curate.curate(self.data, project=self.project, apply=True)
+        self.assertEqual(self.states(report), {("project", "grep-first"): "active"})
+
+    def test_age_counts_from_a_newer_rollback(self):
+        self.add()
+        self.add(rule=OTHER_RULE, replace=True)
+        self.age(40)
+        promote.rollback(self.data, AGENT, self.newest_promotion(), project=self.project)    # today
+        report = curate.curate(self.data, project=self.project, apply=True)
+        self.assertEqual(self.states(report), {("project", "grep-first"): "active"})
 
     def test_other_projects_are_not_touched(self):
         self.add()
@@ -241,6 +267,25 @@ class Safety(Base):
         self.assertEqual(read(self.archived(raw)), b"something else")
         self.assertEqual(read(self.learned()), raw)
 
+    def test_a_failed_copy_leaves_the_lesson_in_learned(self):
+        raw = self.add()
+        for how in (mock.Mock(side_effect=OSError("disk full")), mock.Mock()):      # raises, or writes nothing
+            with mock.patch.object(curate.safefs, "write_text_atomic", how):
+                report = self.run_at(40)
+            how.assert_called_once()
+            self.assertEqual((report["lessons"], len(report["problems"])), ([], 1))
+            self.assertEqual(read(self.learned()), raw)
+
+    def test_a_run_cut_before_the_removal_is_finished_by_the_next(self):
+        raw = self.add()
+        with mock.patch.object(curate.safefs, "remove_file", side_effect=OSError("cut")):
+            report = self.run_at(40)
+        self.assertEqual((report["lessons"], len(report["problems"])), ([], 1))
+        self.assertEqual((read(self.learned()), read(self.archived(raw))), (raw, raw))
+        self.assertEqual(self.states(self.run_at(40)), {("project", "grep-first"): "archived"})
+        self.assertFalse(os.path.exists(self.learned()))
+        self.assertEqual(read(self.archived(raw)), raw)
+
     def test_broken_ledger_moves_nothing(self):
         self.add()
         with open(os.path.join(self.data, "agents", AGENT, "ledger.jsonl"), "ab") as fh:
@@ -286,13 +331,6 @@ class Cli(Base):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = curate.main(list(argv) + ["--data", self.data, "--project", self.project])
         return code, out.getvalue(), err.getvalue()
-
-    def age(self, days):
-        """Date every ledger row `days` ago."""
-        path = os.path.join(self.data, "agents", AGENT, "ledger.jsonl")
-        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * DAY))
-        rows = [dict(json.loads(line), ts=ts) for line in read(path).decode().splitlines()]
-        write(path, "".join(json.dumps(r) + "\n" for r in rows).encode())
 
     def test_output_says_what_archiving_costs(self):
         raw = self.add()
