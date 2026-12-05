@@ -57,12 +57,13 @@ Ask for these exact forms only. Other forms can write files or start another Cla
 - Output for another root or a single plugin covers only that part. Say so.
 
 # Checks
-1. Validator. Give the error and warning counts. List each code with its file.
+1. Validator. Give the error and warning counts. List each code with its file. Each error is a defect; a warning is a note.
 2. Token budget. For each plugin and the total, give estimate, cap, headroom (cap minus estimate) and status. `OVER` and `NO CAP` are defects. The numbers are estimates.
-3. Changelog. In `sm-version` output, a line with `have no version bump` means unreleased changes: a note. Every other problem line is a defect. Then read `.changes/*/*.md`, except `README.md`. List each fragment that does not name what changed and the failure it fixes. You cannot see history, so a change without a fragment is "not judged".
+3. Changelog. In `sm-version` output, a line with `have no version bump` means unreleased changes: a note. Every other problem line is a defect. Then read `.changes/*/*.md`, except `README.md`. List each fragment that does not name what changed and the failure it fixes: a note. You cannot see history, so a change without a fragment is "not judged".
 4. Skills. Read each `plugins/*/skills/*/SKILL.md`.
    - Stale: it points to a file that does not exist. Check pointers that start with `${CLAUDE_PLUGIN_ROOT}/` (the plugin's folder) or `references/` (the skill's folder). Skip a pointer with a placeholder.
    - Untested: it lacks `disable-model-invocation: true` and no file matches `plugins/<plugin>/evals/<skill>-*/prompt.md`.
+   - A stale skill is a defect. An untested skill is a note.
    - Age is not staleness. You have no usage data, so say that use is "not judged".
 
 # Lessons
