@@ -58,12 +58,24 @@ Object.defineProperty(global, "navigator", {value: mode === "none" ? {} : {clipb
 
 AFTER = r"""
 var prevented = false;
+function snap() {
+  return {text: byId.settings.value, spacing: byId.preview.styles["--spacing"], status: byId.status.textContent,
+          rendered: byId.preview.attributes["data-rendered"]};
+}
+var spacing = byId.controls.elements[1], live = [snap()];
+["input", "change"].forEach(function (type, i) {
+  spacing.value = String(20 + i);
+  byId.status.textContent = "Copied.";
+  handlers["controls:" + type]();
+  live.push(snap());
+});
+spacing.value = "16";
 handlers["controls:submit"]({preventDefault: function () { prevented = true; }});
 handlers["copy:click"]();
 setImmediate(function () {
   console.log(JSON.stringify({text: byId.settings.value, copied: copied, status: byId.status.textContent,
                               selected: byId.settings.selected, styles: byId.preview.styles,
-                              attributes: byId.preview.attributes, prevented: prevented}));
+                              attributes: byId.preview.attributes, prevented: prevented, live: live}));
 });
 """
 
@@ -260,6 +272,10 @@ class CommandLine(Base):
 class Script(Base):
     def drive(self, mode):
         script = self.page().split("<script>", 1)[1].split("</script>", 1)[0]
+        stub = "function render(settings, preview) {}"  # the region the skill fills
+        self.assertIn(stub, script)
+        script = script.replace(stub, "function render(settings, preview) "
+                                      "{ preview.setAttribute('data-rendered', settings.spacing); }")
         harness = os.path.join(self.tmp, "harness.js")
         write(harness, FAKE_DOM + script + AFTER)
         p = subprocess.run([NODE, harness, mode], capture_output=True, text=True, cwd=self.tmp, timeout=60)
@@ -273,6 +289,13 @@ class Script(Base):
         self.assertEqual(got["styles"]["--spacing"], "16px")
         self.assertEqual(got["attributes"]["data-layout"], "grid")
         self.assertTrue(got["prevented"])
+
+    def test_the_preview_and_text_follow_each_change(self):
+        live = self.drive("ok")["live"]  # on load, after `input`, after `change`
+        for step, value in zip(live, ("16px", "20px", "21px")):
+            self.assertEqual((step["spacing"], step["rendered"]), (value, value))
+            self.assertIn("- spacing: %s\n" % value, step["text"])
+        self.assertEqual([step["status"] for step in live], ["", "", ""])
 
     def test_selects_the_text_when_the_clipboard_is_missing_or_refuses(self):
         for mode in ("none", "refused"):
