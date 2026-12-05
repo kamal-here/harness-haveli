@@ -4,7 +4,7 @@
 
 ### Changed
 - Trimmed the descriptions of delegate, skill-manager and the 10 tier agents to the new token targets, and made `which` and `work` model-invoked with trigger-first descriptions and eval cases. state keeps its previous description.
-- Refitted sm-budget to real /context figures on both the before and after fixtures, set the final plugin caps, and made the agent template scaffold a short description.
+- Refitted sm-budget to real /context figures on both the before and after fixtures, set the final plugin caps (design, research and self-learning keep provisional caps), and made the agent template scaffold a short description.
 - sm-budget now labels the claude plugin details number as a reference.
 
 ### Fixed
