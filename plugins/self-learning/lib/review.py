@@ -9,8 +9,9 @@ a review changes nothing; their drafts are still promoted only by hand at a term
 
 What the reviewer gets: for up to MAX_RUNS stopped runs of the agent whose transcript belongs to this project, the
 journal counts, the brief, failed tool results and the final report, each cut to a cap and to one line. All of it is
-untrusted data. It goes in on stdin between <evidence> lines it cannot close (no angle brackets). A piece that looks
-like a secret is left out whole.
+untrusted data. It goes in on stdin between <evidence> lines it cannot close (no angle brackets). Each piece is
+scanned whole before it is cut, so a cut cannot leave part of a secret behind: a piece that looks like a secret, or is
+over SCAN_CAP and so not scanned, is left out whole.
 
 What comes back is untrusted too. The reviewer chooses only a name, a rule, a why and the cited rows; the agent is the
 one named on the command line, the level is always "project", a cited row must be one it was shown, and the bytes must
@@ -21,7 +22,8 @@ which is where promote.py and the learning skill look. An existing draft is neve
 Spawning: spawn() is the only call of `claude`, with the flags of command(), the environment of review_env(), an empty
 temporary folder as working directory and a time limit. Limits: DAY_CAP reviews in any 24 hours and GAP seconds between
 two starts, counted over all agents and projects in DATA/review.json when claude is started, so a failed review counts.
-A file DATA/PAUSE stops every review, also one already running (its reply is discarded).
+A file DATA/PAUSE stops every review, also one already running: claude and what it started are killed within PAUSE_POLL
+seconds and nothing of its reply is used.
 
 Known limits: transcripts are found by Claude Code's folder naming (non-alphanumeric characters of the session's folder
 become "-"), so sessions started in a subfolder or a worktree, or with a very long path, are not seen. The caps live in
@@ -48,6 +50,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 LIB = os.path.dirname(os.path.abspath(__file__))
@@ -66,6 +69,7 @@ PLUGIN = os.path.dirname(LIB)
 MODEL, EFFORT = "haiku", "low"      # never Opus: the model is not an option of this tool
 MAX_TURNS = 6
 TIMEOUT = 300                       # seconds
+PAUSE_POLL = 0.5                    # seconds between two looks for PAUSE while claude runs
 DAY_CAP = 3                         # reviews in any 24 hours
 GAP = 120 * 60                      # seconds between two starts
 DAY = 24 * 60 * 60
@@ -74,7 +78,7 @@ MAX_RUNS = 5
 LOOK_BACK = 50                      # stop rows searched for a transcript
 EVIDENCE_CAP = 24000                # characters
 BRIEF_CAP, ERROR_CAP, REPORT_CAP, ERRORS = 1200, 300, 2000, 5
-SCAN_CAP = 20000                    # characters of one piece that are scanned for secrets; the rest is dropped
+SCAN_CAP = 100000                   # a longer piece is left out: some scan rules take time that grows with its square
 TRANSCRIPT_CAP = 8 * 1024 * 1024
 REPLY_CAP = 1024 * 1024
 STATE, LOCK, PAUSE, LOG = "review.json", "review.lock", "PAUSE", "review.log"
@@ -213,8 +217,9 @@ def _pieces(raw):
 
 def _clean(value, cap, tail=False):
     """One line of untrusted text: no secret, no angle bracket (it cannot close the evidence block), no line break (it
-    cannot pass for a row header), at most `cap` characters."""
-    value = value[:SCAN_CAP]
+    cannot pass for a row header), at most `cap` characters. The scan sees the whole piece: nothing is cut before it."""
+    if len(value) > SCAN_CAP:
+        return "[left out: too long to check for secrets]"
     if gate._secrets(value):
         return "[left out: it looked like a secret]"
     value = "".join(c if c.isprintable() else " " for c in value).replace("<", "[").replace(">", "]")
@@ -300,19 +305,44 @@ def _kill(proc):
         pass
 
 
-def spawn(claude, evidence):
-    """The only call of claude. -> (exit code, stdout bytes, stderr bytes)."""
+def _feed(pipe, raw):
+    """Write claude's input from a thread: a communicate() that timed out cannot be relied on to go on writing."""
+    try:
+        with pipe:
+            pipe.write(raw)
+    except OSError:
+        pass                                            # claude ended, or was stopped, without reading all of it
+
+
+def spawn(claude, evidence, data):
+    """The only call of claude. -> (exit code, stdout bytes, stderr bytes). A PAUSE file in `data` or the time limit
+    stops it and whatever it started."""
     with tempfile.TemporaryDirectory(prefix="sl-review-") as empty:
         proc = subprocess.Popen(command(claude), cwd=empty, env=review_env(), stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        pipe, proc.stdin = proc.stdin, None             # communicate() only reads from here on
+        done = False
         try:
-            out, err = proc.communicate(evidence.encode("utf-8", "replace"), timeout=TIMEOUT)
-        except subprocess.TimeoutExpired:
-            raise ReviewError("claude did not finish in %d seconds and was stopped" % TIMEOUT)
+            threading.Thread(target=_feed, args=(pipe, evidence.encode("utf-8", "replace")), daemon=True).start()
+            end = time.monotonic() + TIMEOUT
+            while not done:
+                if _paused(data):
+                    raise Skipped("reviews were paused while this one ran; claude was stopped and its reply discarded")
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise ReviewError("claude did not finish in %d seconds and was stopped" % TIMEOUT)
+                try:
+                    out, err = proc.communicate(timeout=min(PAUSE_POLL, left))
+                    done = True
+                except subprocess.TimeoutExpired:
+                    pass
         finally:
-            if proc.poll() is None:
+            if not done:                                # even when claude itself has ended: its group may live on
                 _kill(proc)
-                proc.communicate()
+                try:
+                    proc.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass                                # something left the group and still holds a pipe
     return proc.returncode, out, err
 
 
@@ -322,8 +352,9 @@ def _proposals(code, out, err):
     reply = reply if isinstance(reply, dict) else {}
     if code != 0 or reply.get("is_error"):
         said = err.decode("utf-8", "replace").strip() or (reply.get("is_error") and str(reply.get("result", ""))) or ""
-        said = said[-500:]
-        detail = "" if not said or gate._secrets(said) else ": " + ascii(said)[1:-1]
+        detail = ""
+        if said and len(said) <= SCAN_CAP and not gate._secrets(said):  # scanned whole, then cut
+            detail = ": " + ascii(said[-500:])[1:-1]
         raise ReviewError("claude failed (exit %d)%s" % (code, detail))
     answer = reply.get("structured_output")
     if not (isinstance(answer, dict) and isinstance(answer.get("drafts"), list)):
@@ -401,7 +432,7 @@ def review(data, project, agent, now=None):
     now = int(time.time() if now is None else now)
     claude, evidence, shown = _prepare(data, project, agent, now)
     _reserve(data, now)
-    proposals = _proposals(*spawn(claude, evidence))
+    proposals = _proposals(*spawn(claude, evidence, data))
     if _paused(data):
         raise Skipped("reviews were paused while this one ran; its reply was discarded")
     out = {"drafts": [], "rejected": [], "money_path": promote._money_agent(data, ledger.agent_id(agent))}

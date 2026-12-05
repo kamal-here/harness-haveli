@@ -35,17 +35,20 @@ WHY = "hand-written mocks keep the old shape and break later"
 NOW = 1_800_000_000
 
 STUB = """#!%s -I
-import json, os, sys, time
+import json, os, subprocess, sys, time
 here = os.path.dirname(os.path.abspath(__file__))
-given = sys.stdin.buffer.read().decode("utf-8")
 with open(os.path.join(here, "plan.json")) as fh:
     plan = json.load(fh)
+time.sleep(plan.get("read_after", 0))
+given = "" if plan.get("ignore_stdin") else sys.stdin.buffer.read().decode("utf-8")
 with open(os.path.join(here, "calls.jsonl"), "a") as fh:
     fh.write(json.dumps({"argv": sys.argv, "env": dict(os.environ), "stdin": given, "cwd": os.getcwd(),
                          "files": os.listdir(".")}) + "\\n")
-time.sleep(plan.get("sleep", 0))
+if plan.get("child"):                   # something claude started: it leaves a mark unless it is stopped too
+    subprocess.Popen(["/bin/sh", "-c", 'sleep 3; : > "$1"', "sh", plan["child"]])
 if plan.get("pause"):
     open(plan["pause"], "w").close()
+time.sleep(plan.get("sleep", 0))
 sys.stdout.write(plan["stdout"])
 sys.stderr.write(plan.get("stderr", ""))
 sys.exit(plan.get("code", 0))
@@ -233,6 +236,40 @@ class Spawn(Base):
         self.assertLess(time.monotonic() - started, 15)
         self.assertEqual(self.waiting(), [])
 
+    def test_a_pause_stops_the_running_reviewer_and_what_it_started(self):
+        self.ready()
+        mark = os.path.join(self.tmp, "mark")
+        self.plan(answer(proposal()), sleep=20, child=mark, pause=os.path.join(self.data, review.PAUSE))
+        started = time.monotonic()
+        with self.assertRaisesRegex(review.Skipped, "discarded"):
+            self.review()
+        self.assertLess(time.monotonic() - started, 10)
+        time.sleep(max(0, started + 5 - time.monotonic()))
+        self.assertFalse(os.path.exists(mark), "the process group must be stopped")
+        self.assertEqual((len(self.calls()), self.waiting()), (1, []))
+
+    def test_input_larger_than_a_pipe_arrives_whole_when_read_late(self):
+        self.ready()
+        big = "x" * (1024 * 1024)
+        self.plan(answer(proposal()), read_after=1.5)
+        with mock.patch.object(review, "_evidence", return_value=(big, {2})):
+            self.assertEqual(len(self.review()["drafts"]), 1)
+        self.assertEqual(len(self.calls()[0]["stdin"]), len(big))
+
+    def test_a_reviewer_that_does_not_read_its_input_is_handled(self):
+        self.ready()
+        big = "x" * (1024 * 1024)
+        self.plan(answer(proposal()), ignore_stdin=True)
+        with mock.patch.object(review, "_evidence", return_value=(big, {2})):
+            self.assertEqual(len(self.review()["drafts"]), 1)
+        self.plan(answer(proposal()), ignore_stdin=True, sleep=30)
+        started = time.monotonic()
+        with mock.patch.object(review, "_evidence", return_value=(big, {2})), \
+                mock.patch.object(review, "TIMEOUT", 1), \
+                self.assertRaisesRegex(review.ReviewError, "did not finish"):
+            self.review(now=NOW + review.GAP)
+        self.assertLess(time.monotonic() - started, 15)
+
 
 class Evidence(Base):
     def test_it_goes_in_on_stdin_with_the_cited_row_numbers(self):
@@ -276,6 +313,36 @@ class Evidence(Base):
         self.assertNotIn("journal row 6", given)
         self.assertEqual(got["drafts"], [])
         self.assertIn("not shown", got["rejected"][0])
+
+    def given_for(self, **pieces):
+        self.ran(**pieces)
+        self.goal()
+        self.review()
+        return self.calls()[0]["stdin"]
+
+    def test_a_secret_far_into_a_long_piece_is_not_sent_in_part(self):
+        token = "ghp_" + "a1B2c3D4e5F6" * 3             # secretscan: allow
+        filler = "a " * 9990                            # the 40 character token starts at 19980
+        given = self.given_for(brief="short", error=filler + token, report=filler + token + " tail" * 100)
+        self.assertNotIn(token[:8], given)
+        self.assertEqual(given.count("left out: it looked like a secret"), 2)
+
+    def test_a_secret_across_the_final_cut_is_not_sent_in_part(self):
+        token = "ghp_" + "a1B2c3D4e5F6" * 3             # secretscan: allow
+        brief = "a " * ((review.BRIEF_CAP - 20) // 2) + token
+        report = token + " b" * ((review.REPORT_CAP - 20) // 2)
+        given = self.given_for(brief=brief, report=report)
+        self.assertNotIn(token[:8], given)
+        self.assertNotIn(token[-8:], given)
+
+    def test_a_long_report_is_cut_to_its_real_end(self):
+        given = self.given_for(report="word " * 6000 + "THE-REAL-END")
+        self.assertIn("word word THE-REAL-END", given)
+
+    def test_a_piece_too_long_to_check_is_left_out_whole(self):
+        given = self.given_for(report="word " * (review.SCAN_CAP // 5) + "THE-REAL-END")
+        self.assertIn("final report: [left out: too long to check for secrets]", given)
+        self.assertNotIn("word word", given)
 
     def test_size_stays_capped(self):
         for i in range(12):
@@ -379,6 +446,14 @@ class Drafts(Base):
         self.plan(json.dumps({"is_error": True, "result": "Not logged in \x1b[2J"}), code=1)
         with self.assertRaisesRegex(review.ReviewError, r"exit 1\): Not logged in \\x1b"):
             self.review()
+
+    def test_a_secret_in_an_error_message_is_not_logged_in_part(self):
+        self.ready()
+        token = "ghp_" + "a1B2c3D4e5F6" * 3             # secretscan: allow
+        self.plan("", code=1, stderr=token + " x" * 240)    # the last 500 characters start inside the token
+        with self.assertRaises(review.ReviewError) as caught:
+            self.review()
+        self.assertNotIn(token[-8:], str(caught.exception))
 
 
 class NothingIsPromoted(Base):
