@@ -132,4 +132,4 @@ A `PreToolUse` hook on `Agent` and `Task` judges calls made by `research:researc
 - It does not count launches. It never allows or asks; it only denies or stays silent.
 - It does not judge other agents. It judges a main session only if that session runs as `research:research-lead`.
 - It fails open. With no Python, a broken install or a timeout, only the lead's prompt holds it back.
-- Not tried live: whether a real event from the lead carries the agent type the hook looks for, and whether a real launch carries an extra input, which the hook would deny.
+- Not tried live: whether a real event from the lead carries the agent type the hook looks for. Also not tried: whether a real launch carries an extra input, which the hook would deny.
