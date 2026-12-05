@@ -325,7 +325,7 @@ class Evidence(Base):
         filler = "a " * 9990                            # the 40 character token starts at 19980
         given = self.given_for(brief="short", error=filler + token, report=filler + token + " tail" * 100)
         self.assertNotIn(token[:8], given)
-        self.assertEqual(given.count("left out: it looked like a secret"), 2)
+        self.assertEqual(given.count("left out: it looked like a secret"), 1)
 
     def test_a_secret_across_the_final_cut_is_not_sent_in_part(self):
         token = "ghp_" + "a1B2c3D4e5F6" * 3             # secretscan: allow
@@ -339,10 +339,23 @@ class Evidence(Base):
         given = self.given_for(report="word " * 6000 + "THE-REAL-END")
         self.assertIn("word word THE-REAL-END", given)
 
-    def test_a_piece_too_long_to_check_is_left_out_whole(self):
-        given = self.given_for(report="word " * (review.SCAN_CAP // 5) + "THE-REAL-END")
-        self.assertIn("final report: [left out: too long to check for secrets]", given)
-        self.assertNotIn("word word", given)
+    def test_a_long_piece_is_scanned_in_a_window_and_not_dropped(self):
+        long = "word " * review.SCAN_CAP
+        with mock.patch.object(gate, "_secrets", wraps=gate._secrets) as scan:
+            given = self.given_for(brief="THE-REAL-START " + long, error="FIRST-ERROR " + long,
+                                   report=long + "THE-REAL-END")
+        for part in ("brief: THE-REAL-START word", "failed call of Bash: FIRST-ERROR word", "word THE-REAL-END"):
+            self.assertIn(part, given)
+        lengths = [len(c.args[0]) for c in scan.call_args_list]
+        self.assertEqual(lengths.count(review.SCAN_CAP), 3)
+        self.assertLessEqual(max(lengths), review.SCAN_CAP)
+
+    def test_padding_cannot_bring_the_window_edge_into_what_is_sent(self):
+        token = "ghp_" + "a1B2c3D4e5F6" * 3             # secretscan: allow
+        pad = " " * (review.SCAN_CAP - 10)              # the window edge falls 10 characters into the token
+        given = self.given_for(brief="short", error=pad + token, report=token + pad)
+        self.assertNotIn(token[:8], given)
+        self.assertNotIn(token[-8:], given)
 
     def test_size_stays_capped(self):
         for i in range(12):
@@ -454,6 +467,14 @@ class Drafts(Base):
         with self.assertRaises(review.ReviewError) as caught:
             self.review()
         self.assertNotIn(token[-8:], str(caught.exception))
+
+    def test_a_long_error_message_is_scanned_in_a_window_and_its_end_shown(self):
+        self.ready()
+        self.plan("", code=1, stderr="x " * review.SCAN_CAP + "THE-REAL-END")
+        with mock.patch.object(gate, "_secrets", wraps=gate._secrets) as scan:
+            with self.assertRaisesRegex(review.ReviewError, "x x THE-REAL-END$"):
+                self.review()
+        self.assertLessEqual(max(len(c.args[0]) for c in scan.call_args_list), review.SCAN_CAP)
 
 
 class NothingIsPromoted(Base):
