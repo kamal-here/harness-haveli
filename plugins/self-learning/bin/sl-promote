@@ -1,0 +1,3 @@
+#!/bin/sh
+# sl-promote: move an approved lesson to learned/, reject one or roll one back (see lib/promote.py).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/promote.py" promote "$@"
