@@ -14,6 +14,7 @@ All text and code here is written for value-harness. Where an idea or structure 
 | [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) | Apache-2.0 | hookify rule-file idea; skill-creator eval method; frontend-design anti-defaults; pr-review-toolkit agents; `code-review` and `feature-dev` reviewer (behind `/coding:standards-review`); commit-commands; ralph-loop (stop-hook loop, behind `/workflow:afk loop`); security-guidance hook shape; claude-md-management rubric | utility, coding, version-control, design, docs-writing, workflow (see `NOTICE`) |
 | [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) `session-report` (`analyze-sessions.mjs`) and `receipts` (`mine-transcripts.mjs`) | Apache-2.0 | transcript fields, per-request usage counting and the self-contained local HTML page idea; code rewritten in Python 3.9 stdlib | value-ledger |
 | [dietrichgebert/ponytail](https://github.com/dietrichgebert/ponytail) band idea | MIT | cost and token totals per session shown on a local page that stays on your machine | value-ledger |
+| [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) grounded-citations tool | MIT | the idea of a source ledger whose quotes are checked against the fetched text; code written new | research (`research-sources`) |
 | [Nimbleway/agent-skills](https://github.com/Nimbleway/agent-skills) | MIT | read-only researcher agent shape; agent memory example | research, self-learning |
 
 ## Studied, not copied

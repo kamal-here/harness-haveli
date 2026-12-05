@@ -12,7 +12,7 @@ A personal Claude Code plugin marketplace. Each plugin is judged by what it save
 | `value-ledger` | built | Per-session and per-subagent tokens, model mix and cost from transcripts, outcomes you log, payoff report, HTML page, hooks keep it current. |
 | `design` | planned | UI build with taste, three-variant prototypes, diagrams, design critic. |
 | `docs-writing` | built | Output ladder (text → diagram → HTML → video), STE-style rewrite, doc lint. |
-| `research` | planned | Tiered research agents with verified citations. |
+| `research` | built | `ask` reports with quotes checked against saved pages, four tiered research agents, `note`, `intake`, `watch` (a scheduled reminder) and the `research-sources` ledger. Not yet run live. |
 | `self-learning` | planned | Agents with their own persona, goal and draft-first learning loop. |
 
 ## Install (local development)
