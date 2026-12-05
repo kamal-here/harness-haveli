@@ -35,6 +35,7 @@ Build the page or component from design tokens, then critique your own work in w
    - Run `design-contrast FG BG` on each pair, with colours written without `#`.
    - A text pair passes when the command exits 0. Large text (24px, or 18.66px bold) passes when the output holds `AA large pass`. So does a focus ring or a border that alone marks a control.
    - Mark a pair with transparency, a gradient or an image behind it as `not checked`.
+   - `design-contrast` reads only hex colours. Its exit 2 means bad input, not a verdict. If a colour has no exact hex form you know, such as `oklch()`, do not estimate one. Mark the pair `not checked`.
    - For each row of `anti-defaults.md`, write `ok`, `defect` or `not checked`, with a file and line or a command result.
    - Fix each defect and failing pair, then run this step again. A fix that needs the user's decision stays listed as a defect.
 

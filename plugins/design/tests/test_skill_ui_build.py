@@ -1,4 +1,6 @@
 """D4: the ui-build skill, its anti-default list and its eval cases keep their key rules."""
+import contextlib
+import io
 import os
 import re
 import sys
@@ -7,6 +9,7 @@ import unittest
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 
+import design_contrast  # noqa: E402
 import design_tokens  # noqa: E402
 
 SKILL = os.path.join(PLUGIN, "skills", "ui-build", "SKILL.md")
@@ -115,6 +118,13 @@ class UiBuildSkill(unittest.TestCase):
         self.has(4, "A text pair passes when the command exits 0", "`AA large pass`",
                  "Include hover, focus and placeholder states", "a focus ring or a border that alone marks a control",
                  "image behind it as `not checked`")
+
+    def test_a_colour_the_script_cannot_read_is_never_estimated(self):
+        # the rule rests on the script: a colour that is not hex ends in exit 2
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            design_contrast.main(["oklch(0 0 0)", "fff"])
+        self.assertEqual(stop.exception.code, 2)
+        self.has(4, "exit 2 means bad input, not a verdict", "do not estimate one. Mark the pair `not checked`")
 
     def test_writes_a_verdict_for_each_default_and_fixes_defects(self):
         self.has(4, "Critique the build in writing", "For each row of `anti-defaults.md`",
