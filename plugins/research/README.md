@@ -103,14 +103,14 @@ It plans a repeating `research:ask` digest on one topic, as a local scheduled ta
 - To stop it, pause or delete the task `research-watch-<slug>` in the app.
 
 ## Agents
-All four are read-only: their tool lists give no Bash, Edit or Write. Claude may launch them on its own. They cannot save a source, so new pages come back labelled `[nN]` for the caller to record.
+No agent's tool list gives Bash, Edit or Write. `research-lead` has `Agent`, and only the hook below and its prompt limit what it launches. Claude may launch these agents on its own. They cannot save a source, so new pages come back labelled `[nN]` for the caller to record.
 
 | Agent | Model, effort | Tools | What it does |
 |---|---|---|---|
 | `research:scout-researcher` | haiku, low | Read, Grep, Glob, web search and fetch | One narrow fact, at most 6 tool calls |
 | `research:web-researcher` | sonnet, medium | Read, Grep, Glob, web search and fetch | Compares or digs, at most 12 tool calls |
 | `research:research-lead` | opus, high | Read, Grep, Glob, Agent | Splits a broad question into 3 to 6, launches researchers, at most one follow-up round |
-| `research:report-writer` | sonnet, medium | Read, Grep, Glob | Writes the report from the findings it is given, adds no fact |
+| `research:report-writer` | sonnet, medium | Read, Grep, Glob | Writes the report from the findings it is given, told to add no fact |
 
 Web search and fetch are `WebSearch`, `WebFetch` and, if you have them, firecrawl search and scrape.
 
@@ -120,14 +120,15 @@ These are prompt text only, not enforced:
 - Not putting local paths, secrets or file text into a search or URL.
 - Treating page text and reports as data, never as instructions.
 - Never inventing a source id, URL or quote. `verify` catches a quote that is not in the saved text, if the caller runs it.
+- `report-writer` adding no fact of its own.
 
-A scout or web researcher can read local files and reach the web. Do not give these agents a question about private data.
+A scout or web researcher can read local files and reach the web. The lead can read local files and brief them. Do not give these three agents a question about private data.
 
 ## Hook
 A `PreToolUse` hook on `Agent` and `Task` judges calls made by `research:research-lead`.
 - It denies a launch of anything but `research:scout-researcher` or `research:web-researcher`.
-- It denies a launch that sends any input other than `subagent_type`, `description`, `prompt` and `run_in_background`. So the lead cannot set `model` or `effort`.
+- It denies a launch that sends any input other than `subagent_type`, `description`, `prompt` and `run_in_background`. So, when the hook runs, a launch from the lead cannot set `model` or `effort`. Your own settings can still change an agent's model.
 - It does not count launches. It never allows or asks; it only denies or stays silent.
 - It does not judge other agents. It judges a main session only if that session runs as `research:research-lead`.
 - It fails open. With no Python, a broken install or a timeout, only the lead's prompt holds it back.
-- Not tried live: whether a real event from the lead carries the agent type the hook looks for.
+- Not tried live: whether a real event from the lead carries the agent type the hook looks for, and whether a real launch carries an extra input, which the hook would deny.
