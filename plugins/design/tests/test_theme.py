@@ -284,6 +284,24 @@ class LinkRefused(Base):
         self.assertEqual((read(self.page), read(victim)), (PAGE, b"keep"))
         self.assertFalse(os.path.exists(self.path("nowhere")))
 
+    def test_dot_dot_after_a_linked_folder_names_the_file_the_system_would(self):
+        os.makedirs(self.path("a/b"))
+        os.symlink(self.path("a/b"), self.path("hop"))
+        named = self.path("a/page.html")
+        write(named, PAGE)
+        self.assertEqual(self.apply("--in-place", page=self.path("hop/../page.html"))[0], 0)
+        self.assertEqual(read(self.page), PAGE)
+        self.assertNotEqual(read(named), PAGE)
+        self.assertEqual(self.apply("--out", self.path("hop/../new.html"))[0], 0)
+        self.assertTrue(os.path.isfile(self.path("a/new.html")))
+        self.assertFalse(os.path.exists(self.path("new.html")))
+
+    def test_a_trailing_slash_never_becomes_a_file(self):
+        self.assert_refused(self.apply("--out", self.path("newdir") + "/"), "not a file name")
+        self.assertFalse(os.path.exists(self.path("newdir")))
+        self.assert_refused(self.apply("--in-place", page=self.page + "/"))
+        self.assertEqual(read(self.page), PAGE)
+
     def test_folder_as_page_or_out(self):
         os.mkdir(self.path("dir"))
         self.assert_refused(self.apply(page=self.path("dir")))

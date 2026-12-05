@@ -207,8 +207,15 @@ def diff_lines(old, new):
 
 # ---------------------------------------------------------------- command line
 
+def _full(path):
+    """`path` made absolute as the system reads it: abspath would drop a `link/..` or a trailing slash, and so name
+    another file."""
+    head, name = os.path.split(os.path.join(os.getcwd(), path))
+    return os.path.join(os.path.realpath(head), name)
+
+
 def _load_tokens(path):
-    text = design_tokens._read(path)
+    text = design_tokens._read(_full(path))
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
@@ -218,7 +225,7 @@ def _load_tokens(path):
 
 
 def _read_page(path):
-    full = os.path.abspath(path)
+    full = _full(path)
     try:
         return safefs.read_bytes(os.path.dirname(full), full, LIMIT).decode(ENCODING)
     except (OSError, safefs.SafeFsError) as exc:
@@ -228,9 +235,9 @@ def _read_page(path):
 def _target(page, out, in_place):
     """The absolute path to write. Without in_place it must not exist yet, so no file is ever replaced."""
     if in_place:
-        return os.path.abspath(page)
+        return _full(page)
     stem, extension = os.path.splitext(page)
-    target = os.path.abspath(stem + ".themed" + extension if out is None else out)
+    target = _full(stem + ".themed" + extension if out is None else out)
     if os.path.islink(target):
         raise ThemeError("refused %s: it is a link" % ascii(target))
     if os.path.exists(target):
