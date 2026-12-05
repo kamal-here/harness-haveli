@@ -45,6 +45,7 @@ research-note check NOTE [--dir DIR]
 - `new` writes `YYYY-MM-DD-<title>.md` in the research folder. It never overwrites a note.
 - VERDICT is `adapt`, `study-only` or `reject`. HASH is 7 to 64 hex digits, or `none`. Each source id must be in the ledger.
 - A license outside its known SPDX list forces the verdict to `study-only`, even when you asked for `reject`.
+- The license and commit are what you pass. The script does not check them against the source.
 - `check` reads a note in the research folder. It re-checks the header and runs `verify` on each quote.
 - A quote is one line, `> exact words [s1]`, followed by a blank line or another quote. A note needs at least one.
 - `check` refuses some other quote forms, such as two or more words in double quotes. It does not detect single quotes or italics.
