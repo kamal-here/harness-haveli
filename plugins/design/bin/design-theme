@@ -1,0 +1,3 @@
+#!/bin/sh
+# design-theme: put a token set into the marked design-tokens block of an existing page (apply).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/design_theme.py" "$@"
