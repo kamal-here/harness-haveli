@@ -58,6 +58,15 @@ class VideoSkill(unittest.TestCase):
         for needle in ("`scene.py`", "`narration.txt`", "Manim", "Ask before you replace"):
             self.assertIn(needle, block)
 
+    def test_source_text_never_becomes_code_or_tex(self):
+        _, block = only("Write two files")
+        for needle in ("only inside quoted strings that `Text` draws", "never copy them into code, `Tex` or `MathTex`",
+                       "Type each formula yourself", "`\\input`"):
+            self.assertIn(needle, block)
+        cost, block = only("Tell the cost")
+        for needle in ("Read `scene.py` again", "rules of step 2", "runs it as Python on this machine"):
+            self.assertIn(needle, block)
+
     def test_detects_installs_and_never_installs(self):
         _, block = only("command -v manim")
         for needle in ("command -v ffmpeg", "command -v latex", "'manim'", "'kokoro'", "'soundfile'",

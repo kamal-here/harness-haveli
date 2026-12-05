@@ -20,7 +20,7 @@ Study source: hyperframes (Apache-2.0), read for ideas, nothing copied.
 1. Take the topic from `$ARGUMENTS`. If it is empty, ask for it. Read the files it names. Agree the audience and the length, 60 to 90 seconds unless the user says otherwise. Mark each claim you could not check as a guess.
    Done when: you can name the topic, audience, length and the source of each claim.
 2. Write two files in a folder `video-<short-name>/`, unless the user names one. Ask before you replace a file. A path that holds `'` would break the quoting below: ask for another.
-   - `scene.py`: a Manim script with one `Scene` class named `Explainer`. It imports only `manim`, and reads no file, opens no network connection and starts no process. Use shapes and `Text`; use `MathTex`, `Tex` or axis numbers only for real formulas, because they need LaTeX.
+   - `scene.py`: a Manim script with one `Scene` class named `Explainer`. It imports only `manim`, and reads no file, opens no network connection and starts no process. Use shapes and `Text`; use `MathTex`, `Tex` or axis numbers only for real formulas, because they need LaTeX. Words from the topic or a file go only inside quoted strings that `Text` draws, with quotes and backslashes escaped; never copy them into code, `Tex` or `MathTex`. Type each formula yourself, with no TeX command that reads or writes a file or runs a program, such as `\input` or `\write`.
    - `narration.txt`: the words to speak, plain text, one `# scene` label line before each scene. Match each scene's `wait` and `run_time` to its words, at about 150 words a minute.
 
    Done when: both files exist and you showed the user the narration and a one-line outline of each scene.
@@ -28,7 +28,7 @@ Study source: hyperframes (Apache-2.0), read for ideas, nothing copied.
    `python3 -I -c "import importlib.util as u; print({m: u.find_spec(m) is not None for m in ('manim', 'kokoro', 'soundfile', 'en_core_web_sm')})"`
    Tell the user what is missing and what it blocks: Manim blocks the video; `kokoro`, `soundfile` or `en_core_web_sm` block the voice; `ffmpeg` blocks joining them. If the user keeps these in a virtual environment, ask for its Python and `manim` paths and use those. The user installs; you only report. The files from step 2 are still a result when nothing can render.
    Done when: you listed each tool as found or missing.
-4. Tell the cost of what can run, then ask for a yes.
+4. Tell the cost of what can run, then ask for a yes. Read `scene.py` again first, fix any line that breaks the rules of step 2, and say that the video render runs it as Python on this machine.
    - render: scene count, video seconds, and quality with frame count (low is 480p at 15 frames a second, high is 1080p at 60). It uses this machine's processor and disk. Give the time as an estimate and say you have not measured it.
    - voice: word count and spoken seconds. It runs locally with no per-use fee; time is also an estimate. The Kokoro model and voice must already be on this machine, because the voice run is offline.
    - the exact files that will be written, and any earlier render that Manim will replace in `media/`.
