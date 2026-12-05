@@ -1,0 +1,3 @@
+#!/bin/sh
+# sl-ladder: show an agent's trust level from the user's decisions; information only (see lib/ladder.py).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/ladder.py" "$@"
