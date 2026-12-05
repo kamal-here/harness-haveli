@@ -154,6 +154,11 @@ class CadModelTemplate(unittest.TestCase):
         self.stops(LENGTH=14.0)
         self.stops(WIDTH=16.5)   # the holes just touch
 
+    def test_exports_nothing_when_the_model_is_not_one_valid_solid(self):
+        self.stops(solids=0)
+        self.stops(solids=2)
+        self.stops(valid=False)
+
     def test_parses_and_imports_only_cadquery_and_os(self):
         tree = ast.parse(template())
         names = sorted(a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names)
