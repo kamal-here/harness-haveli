@@ -91,7 +91,12 @@ class Agent(Rules):
             "Save no screenshot to a path the caller did not name.",
             # parameters that a tool list cannot block
             "Never pass `initScript` or `extraHttpHeaders`.",
-            "Pass `filePath` only for a path the caller named.",
+            # a caller also names screenshots and source files to read; never write over them
+            "Pass `filePath` only for a path the caller named as the place to save screenshots.",
+            "Never pass a path to a file that exists; check with Glob first.",
+            # a redirect to a login page must not be reviewed as the named page
+            "After each load, compare the page address with the named one.",
+            "take no screenshot there. Report the address it reached.",
         )
 
     def test_takes_its_own_screenshots_in_both_widths_and_themes(self):
