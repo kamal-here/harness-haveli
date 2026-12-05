@@ -188,11 +188,15 @@ class Target(Base):
             self.assertFalse(os.path.exists(os.path.join(self.tmp, "gone.html")))
             os.remove(self.out)
 
-    def test_a_folder_is_refused_even_with_force(self):
-        os.mkdir(self.out)
-        self.assert_refused(self.init())
-        self.assert_refused(self.init("--force"), "cannot write")
-        self.assertEqual(os.listdir(self.out), [])
+    def test_a_folder_or_a_pipe_is_refused_without_an_offer_to_force(self):
+        for make in (os.mkdir, os.mkfifo):
+            make(self.out)
+            for extra in ((), ("--force",)):
+                result = self.init(*extra)
+                self.assert_refused(result, "not a regular file")
+                self.assertNotIn("--force", result[2])
+            self.assertEqual(os.listdir(self.tmp), ["play.html"])
+            (os.rmdir if os.path.isdir(self.out) else os.remove)(self.out)
 
     def test_a_name_that_is_not_a_file_is_refused(self):
         sub = os.path.join(self.tmp, "sub")

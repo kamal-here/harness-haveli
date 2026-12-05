@@ -193,6 +193,8 @@ def run_init(title, out, force):
     if os.path.islink(target):
         raise PlaygroundError("refused %s: it is a link" % ascii(target))
     existed = os.path.exists(target)
+    if existed and not os.path.isfile(target):
+        raise PlaygroundError("refused %s: it is not a regular file" % ascii(target))
     if existed and not force:
         raise PlaygroundError("%s already exists; name another file, or pass --force to replace it" % ascii(target))
     try:
