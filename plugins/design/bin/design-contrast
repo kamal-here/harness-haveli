@@ -1,0 +1,3 @@
+#!/bin/sh
+# design-contrast: WCAG 2.x contrast ratio and AA/AAA verdicts for two hex colours. Changes nothing.
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/design_contrast.py" "$@"
