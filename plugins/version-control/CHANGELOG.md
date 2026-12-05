@@ -3,7 +3,7 @@
 ## 0.2.0 - 2026-12-06
 
 ### Changed
-- Commit and pr descriptions are trimmed to fit the token targets; merge-conflict keeps its previous description. Branch and worktree are now model-invoked, so asking for a branch or a worktree runs them without typing the command. Both ask for missing input and confirm before creating anything.
+- Commit and pr descriptions are trimmed to fit the token targets; merge-conflict keeps its previous description. Branch and worktree are now model-invoked, so asking for a branch or a worktree runs them without typing the command. Both ask for missing input and confirm before creating anything. `worktree` also confirms the path before it removes a worktree.
 
 ## 0.1.2 - 2026-11-24
 
