@@ -76,6 +76,14 @@ class VideoSkill(unittest.TestCase):
         self.assertIn("Only after a yes", steps()[cost + 1])
         self.assertIn("Run no `manim`, voice or `ffmpeg` render before the yes", read(SKILL))
 
+    def test_a_second_render_does_not_stop_on_the_first_ones_files(self):
+        _, run = only("ffmpeg -n")
+        for needle in ("Never delete or replace an output yourself", "narration has not changed, reuse `voice.wav`",
+                       "skip the voice run", "`voice-2.wav`", "`explainer-low-2.mp4`"):
+            self.assertIn(needle, run)
+        cost, block = only("Tell the cost")
+        self.assertIn("earlier render that Manim will replace", block)
+
     def test_code_rendered_only(self):
         self.assertIn("no image API", read(SKILL))
         self.assertNotRegex(read(SKILL), r"hyperframes (tts|auth|render)|HEYGEN|ELEVENLABS")

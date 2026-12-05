@@ -31,7 +31,7 @@ Study source: hyperframes (Apache-2.0), read for ideas, nothing copied.
 4. Tell the cost of what can run, then ask for a yes.
    - render: scene count, video seconds, and quality with frame count (low is 480p at 15 frames a second, high is 1080p at 60). It uses this machine's processor and disk. Give the time as an estimate and say you have not measured it.
    - voice: word count and spoken seconds. It runs locally with no per-use fee; time is also an estimate. The Kokoro model and voice must already be on this machine, because the voice run is offline.
-   - the exact files that will be written.
+   - the exact files that will be written, and any earlier render that Manim will replace in `media/`.
 
    Offer: low-quality preview, high quality, video without voice, or stop. No answer or an unclear one is a no.
    Done when: the user answered.
@@ -39,6 +39,8 @@ Study source: hyperframes (Apache-2.0), read for ideas, nothing copied.
    - video: `manim -ql --media_dir '<folder>/media' '<folder>/scene.py' Explainer`
    - voice: `python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/video-explainer/scripts/voice.py" '<folder>/narration.txt' '<folder>/voice.wav'`
    - join: `ffmpeg -n -i '<video path that manim printed>' -i '<folder>/voice.wav' -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac '<folder>/explainer-low.mp4'` (name it for the quality)
+
+   Never delete or replace an output yourself; the voice and join commands refuse a file that is there. On a later run, if the narration has not changed, reuse `voice.wav` and skip the voice run. If it has changed, speak into `voice-2.wav` and join that. If the joined name is taken, add a number, such as `explainer-low-2.mp4`. Count up from there, and put the new names in the cost line.
 
    On an error, show it and stop: install nothing and fetch nothing to get past it. A higher quality, or another render after a change, needs a new cost line and a new yes. If the user said stop, run nothing.
    Done when: each agreed output exists, or you showed the error, or the user said no.
