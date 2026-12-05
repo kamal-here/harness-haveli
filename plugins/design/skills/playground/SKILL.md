@@ -25,7 +25,7 @@ Write one HTML explorer with `design-playground`, fill it for the idea, then app
    - `/* preview-style:start */`: its CSS. Each setting arrives on `#preview` as the variable `--<name>` and the attribute `data-<name>`.
    - `/* render:start */`: the body of `render`, only for what CSS cannot do. Write text with `textContent`.
 
-   Escape `&`, `<`, `>` and quotes in any text you put in the HTML. Do not put text from the idea or a project file in the script. No external URL: no remote font, image, style or script.
+   Escape `&`, `<`, `>` and quotes in any text you put in the HTML. Escaping does not work in the style region: copy a project value there only when it is a plain colour, length or font name, with no `<`. Copy no `<script>`, `<meta>` or `on...` attribute from a project. Do not put text from the idea or a project file in the script. No external URL: no remote font, image, style or script. Add no outside link, refresh or navigation: the page's policy does not stop those.
    Done when: the file has no `Stub.`, and each control changes something in the preview.
 5. Give the user the file path to open in a browser. Ask them to set the controls, press `Copy settings` and paste the text back.
    Done when: the user pasted the settings or said to stop. If they stop, go to the report in step 6 and apply nothing.

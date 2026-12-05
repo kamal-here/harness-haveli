@@ -6,9 +6,9 @@ Contract:
   design-playground init --title T --out FILE [--force]
     T is 1 to 80 printable characters, HTML-escaped into the page; the page script reads it from the heading.
     Writes FILE: a controls panel, a preview and a "Copy settings" button that copies plain text. CSS and JS are
-    inline, the page names no external URL and its Content-Security-Policy blocks one, it follows light and dark,
-    and it is one column at phone width. The skill fills the four marked regions (controls, preview,
-    preview-style, render).
+    inline, the page names no external URL, it follows light and dark, and it is one column at phone width. Its
+    Content-Security-Policy stops it loading an outside resource, but not a link, a refresh or a script from
+    leaving the page. The skill fills the four marked regions (controls, preview, preview-style, render).
     Refused: a FILE that exists (unless --force), a link (even with --force), anything that is not a regular file,
     a FILE that starts with a `~` the shell did not expand.
   Exit codes: 0 done, 2 bad input, usage or a refused path (one line on stderr, nothing written).

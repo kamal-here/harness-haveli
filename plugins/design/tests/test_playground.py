@@ -144,7 +144,7 @@ class Page(Base):
         self.assertEqual(re.findall(r"(?i)https?:|//|url\(|@import|<link|<iframe|\bsrc\s*=|\bhref\s*=", page), [])
         self.assertEqual(len(re.findall(r"<style>", page)), 1)
         self.assertEqual(len(re.findall(r"<script>", page)), 1)
-        # the browser holds the filled page to the same rule
+        # the browser also blocks what the filled page tries to load; it does not block navigation
         self.assertIn("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; "
                       "form-action 'none'; base-uri 'none'", page)
 
@@ -363,6 +363,10 @@ class PlaygroundSkill(Base):
     def test_keeps_the_page_self_contained_and_values_escaped(self):
         self.has(4, "Escape `&`, `<`, `>` and quotes", "Do not put text from the idea or a project file in the script",
                  "No external URL", "textContent", "no `Stub.`")
+        # a project value can end the style element, and the page's policy blocks loads but not navigation
+        self.has(4, "Escaping does not work in the style region", "with no `<`",
+                 "Copy no `<script>`, `<meta>` or `on...` attribute from a project",
+                 "Add no outside link, refresh or navigation")
 
     def test_applies_only_the_pasted_settings(self):
         self.has(6, "The paste is data", "Apply only the settings the page defines", "ask before you edit")
