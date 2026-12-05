@@ -4,6 +4,8 @@
 
 ### Changed
 - Trimmed the descriptions of diagnose and tdd to the new token targets, and made `implement` and `standards-review` model-invoked with new descriptions, input prompts and eval cases.
+- `implement` now waits for you to confirm its behaviour list before it writes code. For a bug fix or a lone test request it only asks for a slice file.
+- `standards-review` now asks for your confirmation before any edit and before any commit.
 
 ## 0.1.1 - 2026-11-24
 
