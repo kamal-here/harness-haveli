@@ -32,8 +32,9 @@ rejected since. A file merely present in learned/ is not a lesson.
 
 Known limits: no script can tell who typed a command or wrote a reply file. Whoever can run these commands can write
 a "pass" reply and pass --approve; the terminal check for money paths can be faked with a pseudo terminal; whoever can
-write the data folder can forge the ledger. The approval is only real while the caller asks the user first. The
-project-content rule sees the project folder it is given, not necessarily the one the lesson came from. A verifier
+write the data folder can forge the ledger or delete the money-path record. Only sl-compile writes that record, so an
+agent whose GOAL.md alone said money path, never compiled, is lowered by a new GOAL.md (its rollbacks still ask). The
+approval is only real while the caller asks the user first. The project-content rule sees the project folder it is given, not necessarily the one the lesson came from. A verifier
 fail and a user reject bind to the bytes: an edited draft is a new draft that needs a new pass and a new approval.
 
 Interface (`data` is a value returned by ledger.data_dir()):
