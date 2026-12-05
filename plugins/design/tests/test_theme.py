@@ -218,6 +218,13 @@ class MissingBlock(Base):
         for css in (b"p {", b"/* open", b"a { content: 'open }", b"@import 'a.css'", b"p { width: calc(1px }"):
             self.refuse_page(b"<style>" + css + b"</style>", "<style>")
 
+    def test_script_that_may_run_past_its_end_tag_is_refused(self):
+        # after `<!--` and `<script`, a browser does not end the script at the next </script>
+        self.refuse_page(b"<script><!--w('<script></script><style></style>')--></script><style></style>", "<script>")
+        for script in (b"<script><!-- x(); --></script>", b"<script>w('<script>')</script>",
+                       b"<script><!-- x --> w('<script>')</script>"):
+            self.added(script + b"<style></style>")
+
     def test_broken_or_repeated_markers_are_refused(self):
         s, e = START, END
         for css in (s, e, e + s, s + e + s + e, s + b"</style><style>" + e, b":root{" + s + e + b"}",

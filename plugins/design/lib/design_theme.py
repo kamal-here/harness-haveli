@@ -13,7 +13,8 @@ Contract:
     replaced. --in-place replaces PAGE itself, and writes nothing when it already holds the block.
     --dry-run prints the diff of the block and writes nothing.
     Refused: no closed <style> element, a first <style> that would swallow an added block, markers that are not
-    one top-level pair in one <style>, a linked or non-regular file, bad tokens.
+    one top-level pair in one <style>, a <script> with `<!--` then `<script` (its end is unclear), a linked or
+    non-regular file, bad tokens.
   Exit codes: 0 done, 1 a token pair is under AA normal text (4.5), 2 bad input, usage or a refused file or page
   (one line on stderr). Nothing is written on 1 or 2.
 
@@ -50,10 +51,21 @@ _TAG = re.compile(r"""<!--(?:-?>|.*?(?:--!?>|\Z))|<[!?][^>]*>?|</(?![A-Za-z])[^>
                   r"""|(</?[A-Za-z])""", re.S | re.A)
 _RAW = ("style", "script", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript")
 _SPACE = " \t\r\n\f"
+_SCRIPT_MARK = re.compile(r"<!--|-->|<script(?=[\s/>])", re.I | re.A)
 
 
 class ThemeError(ValueError):
     """A refused page or file: one line on stderr, exit 2."""
+
+
+def _check_script(script):
+    """ThemeError when `<script` follows an open `<!--`: a browser may then read on past this script's </script>."""
+    escaped = False
+    for mark in _SCRIPT_MARK.findall(script):
+        if mark in ("<!--", "-->"):
+            escaped = mark == "<!--"
+        elif escaped:
+            raise ThemeError("a <script> holds `<!--` then `<script`, so where it ends is unclear")
 
 
 def styles(page):
@@ -75,6 +87,8 @@ def styles(page):
             close = re.compile(r"</%s(?=[\s/>])" % name, re.I | re.A).search(page, pos)
             if not close:
                 return found
+            if name == "script":
+                _check_script(page[pos:close.start()])
             if name == "style" and not templates:
                 found.append((tag.group(3), pos, close.start()))
             pos = close.start()
