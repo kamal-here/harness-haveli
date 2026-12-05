@@ -13,8 +13,9 @@ Levels, replayed over the rows in order:
   manual     the start. A money-path agent and a ledger that cannot be read stay here.
   assisted   at least 6 decisions since the last rollback, with 90 percent agreement on the last 10 of them.
   automatic  10 more promotions while assisted, with no disagreement and no rollback among them.
-Agreement under 90 percent gives manual again. It is measured on the last 10 decisions since the last rollback once
-there are 6 of those, else on the last 10 of all. Each rollback drops one level and restarts both counts.
+Any disagreement drops automatic to assisted. Agreement under 90 percent gives manual again. It is measured on the last
+10 decisions since the last rollback once there are 6 of those, else on the last 10 of all. Each rollback drops one
+level and restarts both counts.
 
 Interface:
   level(rows, money_path) -> {"level", "decisions", "agreed", "window", "promotions", "rollbacks"}
@@ -86,7 +87,7 @@ def level(rows, money_path):
             shas.append(sha)
         window = recent()
         if not said:
-            clean = 0
+            rank, clean = min(rank, 1), 0
         if sum(window) * 100 < PERCENT * len(window):
             rank = clean = 0
         elif rank == 0 and len(since) >= MIN_DECISIONS:
@@ -106,8 +107,9 @@ def main(argv=None):
         description="Show an agent's trust level (manual, assisted or automatic) from your promote and reject history. "
                     "The level is %s." % NOTE,
         epilog="assisted: at least 6 decisions and 90 percent agreement with the verifier on the last 10, with no "
-               "rollback among them. automatic: 10 more clean promotions. Each rollback drops one level. A money-path "
-               "agent is always manual. Exit codes: 0 level printed, 2 usage or data folder error.")
+               "rollback among them. automatic: 10 more clean promotions. Each rollback, and a disagreement while "
+               "automatic, drops one level. A money-path agent is always manual. Exit codes: 0 level printed, 2 usage "
+               "or data folder error.")
     ap.add_argument("agent", metavar="AGENT")
     ap.add_argument("--data", metavar="DIR", help="data folder, an absolute path (default: $CLAUDE_PLUGIN_DATA)")
     args = ap.parse_args(argv)

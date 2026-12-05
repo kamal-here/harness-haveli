@@ -113,6 +113,15 @@ class Automatic(unittest.TestCase):
         self.assertEqual(r.yes(9).level(), "assisted")
         self.assertEqual(r.yes().level(), "automatic")
 
+    def test_a_disagreement_drops_automatic_to_assisted(self):
+        r = Rows().yes(16).no()
+        self.assertEqual(r.level(), "assisted")                         # 9 of 10 is still enough for assisted
+        self.assertEqual(r.yes(9).level(), "assisted")
+        self.assertEqual(r.yes().level(), "automatic")
+
+    def test_a_later_verifier_fail_drops_automatic_to_assisted(self):
+        self.assertEqual(Rows().yes(16).add("verify", 16, verdict="fail").level(), "assisted")
+
     def test_promoting_the_same_bytes_again_does_not_count(self):
         self.assertEqual(Rows().yes(15).yes(5, draft=1).level(), "assisted")
 
