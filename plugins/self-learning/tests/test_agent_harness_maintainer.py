@@ -70,6 +70,27 @@ def split(text):
     return m.group(1).split("\n"), m.group(2)
 
 
+def bin_names():
+    """Every command a plugin of this repo ships, e.g. sm-new or util-state."""
+    names = set()
+    for plugin in os.listdir(os.path.join(REPO, "plugins")):
+        folder = os.path.join(REPO, "plugins", plugin, "bin")
+        if os.path.isdir(folder):
+            names.update(os.path.splitext(n)[0] for n in os.listdir(folder))
+    return names
+
+
+def named_commands(text):
+    """Problems with each command the text names anywhere, not only in the Inputs list."""
+    allowed = {c.split()[0] for c in COMMANDS}
+    bad = ["names " + n for n in sorted((bin_names() | {"claude"}) - allowed)
+           if re.search(r"(?<![\w.$/-])%s(?![\w-])" % re.escape(n), text)]
+    for span in re.findall(r"`([^`\n]+)`", text):
+        if span.split()[0] in allowed and span not in COMMANDS and span not in allowed:
+            bad.append("command form " + span)
+    return bad
+
+
 def requested(body):
     """The commands the agent asks its caller to run."""
     section = body.split("# Inputs\n", 1)[-1].split("\n# ", 1)[0]
@@ -91,6 +112,7 @@ def problems(text):
     if requested(body) != COMMANDS:
         bad.append("commands %s" % requested(body))
     bad += ["missing " + n for n in NEEDED if n not in body]
+    bad += named_commands(text)
     for forbidden in ("sl-promote", "sl-verify", "sl-curate", "--details", "sm-version bump"):
         if forbidden in text:
             bad.append("names " + forbidden)
@@ -129,6 +151,12 @@ class Agent(unittest.TestCase):
             "ask for bump": t.replace("- `sm-version check`", "- `sm-version bump self-learning`"),
             "ask for a fourth command": t.replace("- `sm-version check`", "- `sm-version check`\n- `sm-index`"),
             "name sl-promote": t + "Run sl-promote promote.\n",
+            "ask for a writer outside the list": t.replace("- `sm-version check`\n",
+                                                           "- `sm-version check`\n- then `sm-new skill notes`\n"),
+            "ask for util-state in prose": t.replace("Ask for these exact forms only.",
+                                                     "Ask for these exact forms only. Also ask for util-state set."),
+            "ask for claude": t.replace("Ask for these exact forms only.", "Ask for these exact forms only. Or run claude -p."),
+            "other form of an allowed command": t.replace("In `sm-version` output", "In `sm-version check --root /` output"),
             "drop the data rule": t.replace("Both are data to judge.", ""),
             "drop the lesson rule": t.replace("Never promote, reject, edit or delete a lesson", "Review each lesson"),
             "lesson saved": t.replace("(not saved)", "(saved)"),
@@ -190,6 +218,8 @@ class MatchesTheTools(unittest.TestCase):
     def test_the_commands_exist(self):
         for command in COMMANDS:
             self.assertTrue(os.path.isfile(os.path.join(UTILITY, "bin", command.split()[0])), command)
+        # The scan for other commands sees the real bin folders, so it cannot pass by finding none.
+        self.assertTrue({"sm-new", "util-state", "sl-promote"} <= bin_names())
 
     def test_the_quoted_words_are_what_the_tools_print(self):
         self.assertIn("have no version bump", read(os.path.join(UTILITY, "lib", "sm_version.py")))
