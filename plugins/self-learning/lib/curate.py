@@ -1,12 +1,13 @@
-"""sl-curate: mark old promoted lessons stale and move older ones to .archive/ (stdlib only, Python 3.9).
+"""sl-curate: report old promoted lessons and, with --apply, move them to .archive/ (stdlib only, Python 3.9).
 
 Purpose: lessons must not pile up for ever. Deterministic, no model call; run it by hand or on a weekly schedule.
 
 A lesson's age counts from the newest promotion or rollback of it in the agent's ledger. Nothing records when a lesson
 is used, so age is the only measure. Under STALE_DAYS it is "active" and left alone; from STALE_DAYS it is "stale"
-(reported only, nothing changes); from ARCHIVE_DAYS it moves to .archive/<name>.<sha256>.json next to learned/. A
-pinned lesson is never stale or archived. Pins are in DATA/agents/<id>/pins.json; one that cannot be read stops that
-agent.
+(reported only); from ARCHIVE_DAYS it is "due" for archive. A plain run only reports and moves nothing; with apply
+(--apply) a due lesson moves to .archive/<name>.<sha256>.json next to learned/ and is "archived". Money-path agents
+follow the same rule. A pinned lesson is never stale or due. Pins are in DATA/agents/<id>/pins.json; one that cannot
+be read stops that agent.
 
 Nothing is deleted and no link is followed: the copy in .archive/ is written and read back before the file leaves
 learned/, an existing file there with other bytes is not overwritten, and a file in learned/ that is not the bytes the
@@ -18,8 +19,9 @@ bring it back (it is refused when the lesson had replaced an earlier version); p
 --replace does.
 
 Interface (`data` is a value returned by ledger.data_dir()):
-  curate(data, project=None, dry_run=False, now=None) -> {"lessons", "problems", "elsewhere"}
-      lessons: [{"agent", "level", "name", "state", "days", "sha256", "path"}]; path is the archive file, else None
+  curate(data, project=None, apply=False, now=None) -> {"lessons", "problems", "elsewhere"}
+      lessons: [{"agent", "level", "name", "state", "days", "sha256", "path"}]
+      path is the archive file of a due or archived lesson, else None
   pin(data, agent, name, project=None), unpin(data, agent, name, project=None) -> levels changed
 
 CLI: see --help. Exit codes: 0 done, 2 refused, usage or file error, or a lesson that could not be curated.
@@ -124,7 +126,7 @@ def _read(root, path):
         return None
 
 
-def _lesson(data, ident, key, rows, sha, pins, now, dry_run):
+def _lesson(data, ident, key, rows, sha, pins, now, apply):
     """Curate one promoted lesson. -> its report item, or None when it is already in the archive."""
     level, where, name = key
     root, base = promote._base(data, ident, level, where)
@@ -140,24 +142,25 @@ def _lesson(data, ident, key, rows, sha, pins, now, dry_run):
     if promote.digest(raw) != sha:
         raise promote.PromoteError("learned/ was changed outside sl-promote; left in place")
     days = _age_days(rows, key, now)
-    state = ("pinned" if key in pins else "archived" if days >= ARCHIVE_DAYS else
+    state = ("pinned" if key in pins else "due" if days >= ARCHIVE_DAYS else
              "stale" if days >= STALE_DAYS else "active")
     path = None
-    if state == "archived":
+    if state == "due":
         path = os.path.join(root, target)
         kept = _read(root, target)
         if kept is not None and kept != raw:
             raise promote.PromoteError("%s/ holds other bytes under this name; left in place" % ARCHIVE)
-        if not dry_run:
+        if apply:
             if kept is None:
                 safefs.write_text_atomic(root, target, raw.decode("utf-8"))
             if _read(root, target) != raw:
                 raise promote.PromoteError("the archive copy does not match; left in place")
             safefs.remove_file(root, source)            # the same bytes are in the archive now
+            state = "archived"
     return {"level": level, "name": name, "state": state, "days": int(days), "sha256": sha, "path": path}
 
 
-def curate(data, project=None, dry_run=False, now=None):
+def curate(data, project=None, apply=False, now=None):
     real = promote._project(data, project) if project else None
     now = time.time() if now is None else now
     report = {"lessons": [], "problems": [], "elsewhere": 0}
@@ -176,7 +179,7 @@ def curate(data, project=None, dry_run=False, now=None):
                         report["elsewhere"] += 1
                         continue
                     try:
-                        item = _lesson(data, ident, key, rows, stack[-1]["draft"], pins, now, dry_run)
+                        item = _lesson(data, ident, key, rows, stack[-1]["draft"], pins, now, apply)
                     except (ValueError, OSError) as e:  # one bad lesson does not hide the others
                         report["problems"].append("%s %s (%s level): %s" % (agent, key[2], key[0], e))
                         continue
@@ -197,14 +200,15 @@ def _parser():
                         help="project root, an absolute path (default: $CLAUDE_PROJECT_DIR)")
     ap = argparse.ArgumentParser(
         prog="sl-curate", parents=[common], allow_abbrev=False,
-        description="Mark promoted lessons stale after %d days and move them to %s/ after %d days, counted from their "
-                    "newest promotion or rollback. Nothing is deleted. Pinned lessons are left alone. With no command, "
-                    "sl-curate curates the user-level lessons and those of the project."
-                    % (STALE_DAYS, ARCHIVE, ARCHIVE_DAYS),
+        description="Report which promoted lessons are stale (%d days) or due for archive (%d days), counted from "
+                    "their newest promotion or rollback. Without --apply nothing is moved. Nothing is ever deleted. "
+                    "Pinned lessons are left alone. With no command, sl-curate looks at the user-level lessons and "
+                    "those of the project." % (STALE_DAYS, ARCHIVE_DAYS),
         epilog="An archived lesson no longer reaches its agent, and sl-promote rollback does not bring it back; "
                "promote the archived file again with --replace. Exit codes: 0 done, 2 refused, usage or file error, "
                "or a lesson that could not be curated.")
-    ap.add_argument("--dry-run", action="store_true", help="say what would happen and move nothing")
+    ap.add_argument("--apply", action="store_true",
+                    help="move the lessons that are due to %s/ (default: report only)" % ARCHIVE)
     sub = ap.add_subparsers(dest="command", metavar="{pin,unpin}")
     for command, text in (("pin", "keep a lesson from going stale or being archived"), ("unpin", "undo pin")):
         one = sub.add_parser(command, parents=[common], allow_abbrev=False, help=text)
@@ -213,26 +217,30 @@ def _parser():
     return ap
 
 
-def _print(report, dry_run):
-    archived = 0
+def _print(report):
+    count = {"due": 0, "archived": 0}
     for item in report["lessons"]:
         state = item["state"]
-        if state == "archived":
-            archived += 1
-            state = "would archive" if dry_run else "archived"
-        print("%s  %s  %s (%s level)  %d days" % (state, item["agent"], item["name"], item["level"], item["days"]))
+        if state in count:
+            count[state] += 1
+        print("%s  %s  %s (%s level)  %d days" % ("due for archive" if state == "due" else state, item["agent"],
+                                                  item["name"], item["level"], item["days"]))
         if item["path"]:
-            print("  %s %s" % ("to" if dry_run else "now in", ascii(item["path"])))
+            print("  %s %s" % ("would go to" if state == "due" else "now in", ascii(item["path"])))
             print("  sha256 %s" % item["sha256"])
     if not report["lessons"]:
         print("no lessons to curate")
     if report["elsewhere"]:
         print("not looked at: %d lesson(s) of other projects (see --project)" % report["elsewhere"])
-    if archived:
-        print("%s. An archived lesson no longer reaches its agent, and sl-promote rollback does not bring it back (it "
-              "is refused for a lesson that had replaced an earlier version). To restore one: sl-promote promote "
-              "ARCHIVE_FILE --approve SHA256 --replace"
-              % ("dry run, nothing was moved" if dry_run else "files were moved, nothing was deleted"))
+    if count["due"]:
+        print("nothing was moved. To move what is due, run again with --apply, or keep a lesson with: sl-curate pin "
+              "NAME --agent AGENT")
+    if count["archived"]:
+        print("files were moved, nothing was deleted")
+    if count["due"] or count["archived"]:
+        print("An archived lesson no longer reaches its agent, and sl-promote rollback does not bring it back (it is "
+              "refused for a lesson that had replaced an earlier version). To restore one: sl-promote promote "
+              "ARCHIVE_FILE --approve SHA256 --replace")
     for problem in report["problems"]:
         print("sl-curate: %s" % problem, file=sys.stderr)
 
@@ -240,8 +248,8 @@ def _print(report, dry_run):
 def main(argv=None):
     ap = _parser()
     args = ap.parse_args(argv)
-    if args.command and args.dry_run:
-        ap.error("--dry-run does not go with %s" % args.command)
+    if args.command and args.apply:
+        ap.error("--apply does not go with %s" % args.command)
     try:
         data = ledger.data_dir(getattr(args, "data", None))
         project = getattr(args, "project", None)
@@ -252,8 +260,8 @@ def main(argv=None):
             levels = run(data, args.agent, args.name, project=project)
             print("%sned %s (%s level)" % (args.command, args.name, ", ".join(levels)))
             return 0
-        report = curate(data, project=project, dry_run=args.dry_run)
-        _print(report, args.dry_run)
+        report = curate(data, project=project, apply=args.apply)
+        _print(report)
         return 2 if report["problems"] else 0
     except (ValueError, OSError) as e:
         print("sl-curate: refused: %s" % e, file=sys.stderr)

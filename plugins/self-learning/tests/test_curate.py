@@ -1,4 +1,4 @@
-"""sl-curate: old lessons are marked stale, then moved to .archive/; nothing is lost and no link is followed."""
+"""sl-curate: old lessons are reported, and moved to .archive/ only with --apply; nothing is lost, no link followed."""
 from __future__ import annotations
 
 import calendar
@@ -80,7 +80,18 @@ class Base(unittest.TestCase):
         newest = max(r["ts"] for r in promote.history(self.data, AGENT))
         now = calendar.timegm(time.strptime(newest, "%Y-%m-%dT%H:%M:%SZ")) + days * DAY
         kw.setdefault("project", self.project)
+        kw.setdefault("apply", True)
         return curate.curate(self.data, now=now, **kw)
+
+    def tree(self):
+        """Every file and link under the temporary folder: path -> (modified, bytes or link target)."""
+        out = {}
+        for folder, dirs, files in os.walk(self.tmp):
+            for name in dirs + files:
+                path = os.path.join(folder, name)
+                held = (os.readlink(path) if os.path.islink(path) else None if os.path.isdir(path) else read(path))
+                out[path] = (os.lstat(path).st_mtime_ns, held)
+        return out
 
     def states(self, report):
         return {(i["level"], i["name"]): i["state"] for i in report["lessons"]}
@@ -125,12 +136,23 @@ class Ages(Base):
         self.assertEqual((report["lessons"], report["problems"]), ([], []))
         self.assertEqual(read(self.archived(raw)), raw)
 
-    def test_dry_run_moves_nothing(self):
-        self.add()
-        report = self.run_at(31, dry_run=True)
-        self.assertEqual(self.states(report), {("project", "grep-first"): "archived"})
-        self.assertTrue(os.path.isfile(self.learned()))
-        self.assertFalse(os.path.exists(os.path.join(self.base(), ".archive")))
+    def test_a_plain_run_reports_and_changes_no_file(self):
+        raw = self.add()
+        self.add(name="reread", level="user", rule=OTHER_RULE)
+        before = self.tree()
+        report = self.run_at(31, apply=False)
+        self.assertEqual(self.states(report), {("project", "grep-first"): "due", ("user", "reread"): "due"})
+        self.assertIn(self.archived(raw), [item["path"] for item in report["lessons"]])
+        self.assertEqual(self.tree(), before)
+        curate.curate(self.data, project=self.project, now=time.time() + 400 * DAY)      # the default moves nothing
+        self.assertEqual(self.tree(), before)
+
+    def test_money_path_lessons_follow_the_same_rule(self):
+        raw = self.add()
+        write(os.path.join(self.data, "agents", AGENT, "GOAL.md"), b"---\nmoney_path: true\n---\n")
+        self.assertEqual(self.states(self.run_at(30, apply=False)), {("project", "grep-first"): "due"})
+        self.assertEqual(self.states(self.run_at(30)), {("project", "grep-first"): "archived"})
+        self.assertEqual(read(self.archived(raw)), raw)
 
     def test_other_projects_are_not_touched(self):
         self.add()
@@ -275,7 +297,7 @@ class Cli(Base):
     def test_output_says_what_archiving_costs(self):
         raw = self.add()
         self.age(31)
-        code, out, _ = self.run_main()
+        code, out, _ = self.run_main("--apply")
         self.assertEqual(code, 0)
         self.assertIn("archived", out)
         self.assertIn("grep-first", out)
@@ -285,22 +307,29 @@ class Cli(Base):
         self.assertIn("--replace", out)
         self.assertIn("nothing was deleted", out)
 
-    def test_dry_run_says_nothing_moved(self):
+    def test_plain_run_says_nothing_moved(self):
         self.add()
         self.age(31)
-        code, out, _ = self.run_main("--dry-run")
+        before = self.tree()
+        code, out, _ = self.run_main()
         self.assertEqual(code, 0)
-        self.assertIn("would archive", out)
-        self.assertTrue(os.path.isfile(self.learned()))
+        self.assertIn("due for archive", out)
+        self.assertIn("nothing was moved", out)
+        self.assertIn("--apply", out)
+        self.assertNotIn("files were moved", out)
+        self.assertEqual(self.tree(), before)
 
     def test_pin_and_unpin(self):
         self.add()
         self.age(31)
         self.assertEqual(self.run_main("pin", "grep-first", "--agent", AGENT)[0], 0)
-        self.assertIn("pinned", self.run_main()[1])
+        self.assertIn("pinned", self.run_main("--apply")[1])
         self.assertTrue(os.path.isfile(self.learned()))
         self.assertEqual(self.run_main("unpin", "grep-first", "--agent", AGENT)[0], 0)
-        self.assertIn("archived", self.run_main()[1])
+        self.assertIn("due for archive", self.run_main()[1])
+        self.assertTrue(os.path.isfile(self.learned()))
+        self.assertIn("archived", self.run_main("--apply")[1])
+        self.assertFalse(os.path.exists(self.learned()))
 
     def test_a_problem_exits_2(self):
         self.add()
