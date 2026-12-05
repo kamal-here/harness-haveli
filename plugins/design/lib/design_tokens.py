@@ -184,6 +184,10 @@ def declarations(css):
             i = n if end < 0 else end + 2
             buf.append(" ")
             continue
+        if char == "\\":  # an escaped quote or brace in a selector opens nothing
+            buf.append(css[i:i + 2])
+            i += 2
+            continue
         if char in "'\"":
             j = i + 1
             while j < n and css[j] not in (char, "\n"):

@@ -217,6 +217,15 @@ class FromCssTest(Base):
         self.assertEqual(colour["bg"], {"light": "#fefefe", "dark": "#020202"})
         self.assertEqual(colour["text"]["dark"], "#fafafa")
 
+    def test_escapes_in_selectors_do_not_hide_later_rules(self):
+        for escaped in (r".a\:b-\[\'\']", r'.a\"', r".a\{b", r".a\}b"):
+            code, out, err = self.from_css(
+                ':root{--color-bg:#fefefe}%s{x:y}:root{--color-text:#010101}.dark{--color-bg:#020202}' % escaped)
+            self.assertEqual((code, err), (0, ""), (escaped, out))
+            colour = self.tokens()["colour"]
+            self.assertEqual(colour["text"]["light"], "#010101", escaped)
+            self.assertEqual(colour["bg"], {"light": "#fefefe", "dark": "#020202"}, escaped)
+
     def test_own_output_reads_back_the_same(self):
         self.init("--look", "warm")
         again = self.path("again")
