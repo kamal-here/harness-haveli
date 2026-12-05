@@ -15,7 +15,7 @@ Describe one part as a CadQuery script with named dimensions and a STEP export, 
 ## Steps
 1. Take the part from `$ARGUMENTS`. If it is empty, ask for it. Read the files the user names.
    Done when: you can say what the part is for and list each of its features.
-2. Settle the numbers. Work in millimetres and degrees. Convert inches by 25.4 and say so. Ask for every dimension that decides fit or strength: do not guess it. Choose the origin and the axis directions, and a general tolerance plus any tighter one for a mating feature. Mark each value the user did not give as an assumption.
+2. Settle the numbers. Work in millimetres and degrees. If a number has no unit and the user has not said which one they use, ask which unit it is. For inches, multiply by 25.4 and say so. Ask for every dimension that decides fit or strength: do not guess it. Choose the origin and the axis directions, and a general tolerance plus any tighter one for a mating feature. Mark each value the user did not give as an assumption.
    Done when: every feature has its size and position, and you hold the units, the origin, the tolerances and the list of assumptions.
 3. Pick `<name>.py` and `<name>.step` in one folder, with a short lowercase name. Look for both with Glob. If either exists, ask before you replace either: the export overwrites a file without a warning.
    Done when: both names are new, or the user agreed to replace the ones that exist.

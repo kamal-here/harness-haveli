@@ -109,6 +109,9 @@ class CadModelSkill(unittest.TestCase):
     def test_settles_units_origin_and_tolerances_and_names_assumptions(self):
         self.has(2, "millimetres", "25.4", "origin", "tolerance", "assumption")
 
+    def test_asks_for_the_unit_instead_of_reading_a_bare_number_as_millimetres(self):
+        self.has(2, "no unit", "ask which unit", "multiply by 25.4")
+
     def test_asks_before_replacing_either_file(self):
         # the export call overwrites a STEP file without a word
         self.has(3, "`<name>.py`", "`<name>.step`", "ask before you replace either")
