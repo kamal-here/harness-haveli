@@ -1,7 +1,7 @@
 {
   "name": "design",
   "version": "0.1.0",
-  "description": "Design checks for Claude Code: the WCAG contrast ratio of two colours with AA and AAA verdicts.",
+  "description": "Design for Claude Code: contrast-checked tokens, UI builds, three layout variants, themes, playgrounds, diagrams and a screenshot critic.",
   "author": {
     "name": "value-harness"
   },
@@ -9,6 +9,8 @@
   "keywords": [
     "design",
     "accessibility",
-    "contrast"
+    "contrast",
+    "tokens",
+    "diagram"
   ]
 }

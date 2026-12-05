@@ -10,7 +10,7 @@ A personal Claude Code plugin marketplace. Each plugin is judged by what it save
 | `workflow` | built | grill, glossary, to-work-plan, run (gate and fresh review), afk (once or loop, with edit guard), qa, retro, on local WORK-PLAN files. |
 | `coding` | built | `code-check` and `code-redfirst`, a format-on-edit hook for Python and TS/JS, and skills tdd, diagnose, implement, standards-review. |
 | `value-ledger` | built | Per-session and per-subagent tokens, model mix and cost from transcripts, outcomes you log, payoff report, HTML page, hooks keep it current. |
-| `design` | planned | UI build with taste, three-variant prototypes, diagrams, design critic. |
+| `design` | built | Contrast-checked tokens, `ui-build`, `diagram`, three layout variants, `theme`, `playground` and the read-only `design-critic` agent. Not yet run live. |
 | `docs-writing` | built | Output ladder (text → diagram → HTML → video), STE-style rewrite, doc lint. |
 | `research` | built | `ask` reports with quotes checked against saved pages, four tiered research agents, `note`, `intake`, `watch` (a scheduled reminder) and the `research-sources` ledger. Not yet run live. |
 | `self-learning` | planned | Agents with their own persona, goal and draft-first learning loop. |
