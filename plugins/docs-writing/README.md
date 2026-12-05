@@ -9,7 +9,7 @@ claude plugin install docs-writing@value-harness
 ```
 After install, run `/reload-plugins` or start a new session.
 
-Every skill is user-invoked. It costs nothing until you run it.
+`ste`, `claude-md` and `article` are model-invoked. You can type them, and Claude can also start them for a matching request. `explain` and `release-notes` are user-invoked: only you start them, and they cost no context until you do. The descriptions of the three model-invoked skills and of the `docs-reviewer` agent are in context in every session.
 
 ## Commands
 
