@@ -20,8 +20,9 @@ Rules of a promotion: --approve equals the sha256 of the bytes read; gate.check 
 exception rejects; a user-level draft needs a project folder and may hold no project content); the ledger has a
 verifier pass for them and neither a fail nor a user reject; a lesson of the same name needs --replace; a file in
 learned/ that the ledger does not know is not overwritten. A money-path agent also needs a person at a terminal to type
-the start of the hash. It is one when GOAL.md is missing, unreadable or without `money_path: false`, when sl-compile
-recorded it as one, or when the project's agent file may say so. No write by this plugin lowers it again.
+the start of the hash. It is one when GOAL.md is missing, unreadable or without `money_path: false`, when it was
+recorded as one, or when the project's agent file may say so. sl-compile records it, and so do verify, promote and
+rollback when GOAL.md says money path. No write by this plugin lowers it again.
 
 A rollback of a money-path agent, or of a promotion made as one, asks at a terminal too, after showing what it removes
 and brings back; if either changed while the person was asked, nothing is rolled back.
@@ -32,10 +33,12 @@ rejected since. A file merely present in learned/ is not a lesson.
 
 Known limits: no script can tell who typed a command or wrote a reply file. Whoever can run these commands can write
 a "pass" reply and pass --approve; the terminal check for money paths can be faked with a pseudo terminal; whoever can
-write the data folder can forge the ledger or delete the money-path record. Only sl-compile writes that record, so an
-agent whose GOAL.md alone said money path, never compiled, is lowered by a new GOAL.md (its rollbacks still ask). The
-approval is only real while the caller asks the user first. The project-content rule sees the project folder it is given, not necessarily the one the lesson came from. A verifier
-fail and a user reject bind to the bytes: an edited draft is a new draft that needs a new pass and a new approval.
+write the data folder can forge the ledger or delete the money-path record. A GOAL.md that says money path is
+recorded only once the plugin acts on it, so one that is replaced before any compile, verify, promote or rollback is
+lowered; so is an agent with no GOAL.md when one that says `money_path: false` is written. The approval is only real
+while the caller asks the user first. The project-content rule sees the project folder it is given, not necessarily
+the one the lesson came from. A verifier fail and a user reject bind to the bytes: an edited draft is a new draft that
+needs a new pass and a new approval.
 
 Interface (`data` is a value returned by ledger.data_dir()):
   prompt(data, draft_path, project=None) -> (verifier prompt, sha256)
@@ -336,6 +339,7 @@ def verify(data, draft_path, reply_path, project=None):
         raise PromoteError("the reply is not exactly one JSON object with draft, verdict and reason")
     if reply["draft"] != sha:
         raise PromoteError("the reply is for another draft (its sha256 differs)")
+    _money_agent(data, ledger.agent_id(d["agent"]), record=d["agent"])     # outside the lock, which it takes
     with ledger.locked(data, d["agent"]) as folder:
         return _append(data, folder, history(data, d["agent"]), action="verify", verdict=reply["verdict"],
                        draft=sha, name=d["name"], level=d["level"], project="")
@@ -343,19 +347,23 @@ def verify(data, draft_path, reply_path, project=None):
 
 # ---------------------------------------------------------------- promote, reject, rollback
 
-def _money_agent(data, ident, project=None):
+def _money_agent(data, ident, project=None, record=None):
     """Money path if the stored record, the agent file of `project` (when one is given) or GOAL.md says so. GOAL.md is
     shared by every project and overwritten by name, so on its own it can only raise the level, never clear another
-    source."""
+    source. With `record` (the agent's name), a GOAL.md that says money path is recorded too, so that a later GOAL.md
+    cannot lower an agent the plugin has acted on as one. A missing GOAL.md is a money path but records nothing."""
     try:
         _no_links(data, ("agents", ident))
         if ledger.money_marked(data, ident) or (project and agentfiles.project_money_path(project, ident)):
             return True
         text = safefs.read_text(data, os.path.join("agents", ident, "GOAL.md"), limit=agentfiles.DRAFT_CAP,
                                 errors="strict")
-        return agentfiles.money_path(text) is not False
+        money = agentfiles.money_path(text) is not False
     except Exception:  # noqa: BLE001 - not known to be safe means money path
         return True
+    if money and record is not None:
+        ledger.mark_money_path(data, record)        # an error here refuses the caller: fail closed
+    return money
 
 
 def _drop_draft(draft_path, sha, folders):
@@ -381,7 +389,7 @@ def promote(data, draft_path, approve, project=None, replace=False, confirm=None
     where = _project(data, project) if level == "project" else ""
     root, base = _base(data, ident, level, where)
     _require_pass(history(data, d["agent"]), sha)
-    money = _money_agent(data, ident, where or project)
+    money = _money_agent(data, ident, where or project, record=d["agent"])
     if money and (confirm is None or confirm(d, sha) is not True):
         raise PromoteError("money-path agent: promoted by hand only. The user runs this command in their own "
                            "terminal and types the confirmation")
@@ -478,7 +486,7 @@ def rollback(data, agent, n, project=None, confirm=None):
     undo = _undo(data, agent, n, project)
     row = undo["row"]
     asked = None
-    if row["money_path"] or _money_agent(data, ledger.agent_id(agent), row["project"] or project):
+    if _money_agent(data, ledger.agent_id(agent), row["project"] or project, record=agent) or row["money_path"]:
         asked = _change(agent, undo)
         if confirm is None or confirm(asked, row["draft"]) is not True:
             raise PromoteError("money-path agent: rolled back by hand only. The user runs this command in their own "

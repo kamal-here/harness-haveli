@@ -388,6 +388,35 @@ class MoneyPathStays(Base):
                 self.by_hand_only(path, project=project)
         self.assertNothingLearned()
 
+    def test_a_goal_md_that_says_money_path_is_recorded_by_verify_promote_and_rollback(self):
+        # Never compiled: GOAL.md is the only source until the plugin acts on it, then the record keeps it.
+        for line, act in (("money_path: true", lambda: self.ready()),
+                          ("other: 1", lambda: self.refused("by hand only", self.promote, self.ready_first)),
+                          ("money_path: yes", lambda: self.refused("by hand only", promote.rollback, self.data, AGENT,
+                                                                   self.row["n"], project=self.project))):
+            self.goal("money_path: false")
+            self.ready_first = self.ready()
+            self.row = self.promote(self.ready(level="user", name="reread", rule=OTHER_RULE))
+            self.goal(line)
+            act()
+            self.assertTrue(os.path.isfile(self.flag()), line)
+            self.goal("money_path: false")                                  # a later write does not lower it
+            self.by_hand_only(self.ready(name="third", rule=RULE + " first"))
+            self.refused("already a money path", self.compile, self.project, "money_path: false")
+            os.remove(self.flag())
+            promote.rollback(self.data, AGENT, self.row["n"], project=self.project)
+        self.assertEqual(self.approved(), [])
+
+    def test_no_goal_md_or_a_false_one_records_nothing(self):
+        path = self.ready()
+        row = self.promote(self.ready(name="reread", rule=OTHER_RULE))
+        self.assertFalse(os.path.lexists(self.flag()))
+        os.remove(os.path.join(self.data, "agents", AGENT, "GOAL.md"))      # money path, but not stated: not recorded
+        self.by_hand_only(self.ready(name="third", rule=RULE + " first"))
+        self.by_hand_only(path)
+        self.refused("by hand only", promote.rollback, self.data, AGENT, row["n"], project=self.project)
+        self.assertFalse(os.path.lexists(self.flag()))
+
     def test_files_that_say_nothing_or_false_do_not_make_a_money_path(self):
         write(self.agent_file(), b"---\nname: scout\ndescription: reads money_path flags\n---\nhand-written\n")
         self.assertFalse(self.promote(self.ready())["money_path"])
