@@ -3,7 +3,9 @@ import contextlib
 import io
 import os
 import re
+import shlex
 import sys
+import tempfile
 import unittest
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -109,6 +111,35 @@ class UiBuildSkill(unittest.TestCase):
         self.has(2, "design-tokens init --out '<folder>' --look <look>")
         for look in design_tokens.LOOKS:
             self.assertIn("`%s`" % look, steps()[1])
+
+    def test_the_commands_as_written_run(self):
+        # run what the skill prints, so a renamed flag or subcommand fails here
+        written = {}
+        for start in ("design-tokens init", "design-tokens check", "--from-css"):
+            found = re.search(r"`(%s [^`]*)`" % start, read(SKILL))
+            self.assertTrue(found, start)
+            written[start] = found.group(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = os.path.join(os.path.realpath(tmp), "styles")
+            os.mkdir(folder)
+            sheet = os.path.join(tmp, "site.css")
+            with open(sheet, "w", encoding="utf-8") as fh:
+                fh.write(":root { --space-md: 2rem; }\n")
+
+            def run(command, look="neutral"):
+                words = [w.replace("<folder>", folder).replace("<look>", look).replace("<file>", sheet)
+                         for w in shlex.split(command)]
+                with contextlib.redirect_stdout(io.StringIO()):
+                    return design_tokens.main([w for w in words if w != "design-tokens"])
+
+            init = written["design-tokens init"]
+            for look in design_tokens.LOOKS:
+                self.assertEqual(run(init, look), 0, look)
+                self.assertEqual(run(written["design-tokens check"]), 0, look)
+            self.assertEqual(run("%s %s" % (init, written["--from-css"])), 0)
+        # the verdict the skill looks for is the one design-contrast prints
+        self.assertIn("AA large pass", design_contrast.report(3.0))
+        self.assertNotIn("AA large pass", design_contrast.report(2.99))
 
     def test_builds_from_the_tokens_with_the_list_read_first(self):
         self.has(3, "First read `${CLAUDE_PLUGIN_ROOT}/references/anti-defaults.md`", "Load `tokens.css`",
