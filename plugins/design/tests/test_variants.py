@@ -281,6 +281,14 @@ class SkillTest(unittest.TestCase):
             "util-state add --kind decision", "design-variants clean")]
         self.assertEqual(order, sorted(set(order)))
 
+    def test_a_quote_never_reaches_a_command(self):
+        steps = self.steps()
+        paths = self.step("path that holds `'`")
+        self.assertLess(paths, self.step("design-variants init"))
+        self.assertIn("do not put it in a command", steps[paths])
+        for needle in ("design-variants init", "util-state add --kind decision"):
+            self.assertIn("Leave `'` out", steps[self.step(needle)])
+
     def test_layouts_are_not_colour_swaps_and_stay_static(self):
         body = self.parts()[1]
         self.assertIn("not a colour swap", body)

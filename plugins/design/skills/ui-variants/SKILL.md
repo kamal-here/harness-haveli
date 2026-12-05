@@ -15,7 +15,7 @@ Scaffold three static variants of one screen, compare them, record the pick, the
 ## Steps
 1. Take the screen name from `$ARGUMENTS`. If it is empty, ask for it. Read what the project says about the screen.
    Done when: you can name the screen, its content and its main action.
-2. Pick the out folder, `design-variants-out/` unless the user names one. It must be missing or empty. Look for the project's `tokens.css` with Glob `**/tokens.css`. If there are several, ask which one.
+2. Pick the out folder, `design-variants-out/` unless the user names one. It must be missing or empty. Look for the project's `tokens.css` with Glob `**/tokens.css`. If there are several, ask which one. A folder or `tokens.css` path that holds `'` would break the quoting below: do not put it in a command, say so and ask for another path.
    Done when: you hold one new or empty folder, and one `tokens.css` path or none.
 3. Run `design-variants init --name '<screen>' --out '<folder>'`. Add `--tokens '<file>'` when you hold a path. Leave `'` out of the screen name. On exit 2, show the error line and fix only what it names.
    Done when: it exits 0 and prints the written paths.
