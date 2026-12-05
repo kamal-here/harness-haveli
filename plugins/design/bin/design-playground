@@ -1,0 +1,3 @@
+#!/bin/sh
+# design-playground: write one self-contained HTML explorer with controls, a live preview and a copy button (init).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/design_playground.py" "$@"
