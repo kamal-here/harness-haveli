@@ -25,8 +25,13 @@ class Rows:
         return self
 
     def yes(self, count=1, draft=None):
+        """Promote bytes the verifier passed, as sl-promote requires."""
         for _ in range(count):
-            self.add("promote", draft)
+            sha = draft
+            if sha is None:
+                self.next += 1
+                sha = self.next
+            self.add("verify", sha, verdict="pass").add("promote", sha)
         return self
 
     def no(self, count=1, verdict="pass", draft=None):
@@ -84,6 +89,11 @@ class Assisted(unittest.TestCase):
     def test_a_reject_of_earlier_promoted_bytes_replaces_that_decision(self):
         got = ladder.level(Rows().yes(6).no(draft=1).rows, False)
         self.assertEqual((got["level"], got["decisions"], got["agreed"], got["window"]), ("manual", 6, 5, 6))
+
+    def test_a_promotion_the_verifier_did_not_pass_first_is_a_disagreement(self):
+        self.assertEqual(Rows().yes(5).add("promote").level(), "manual")                      # 5 of 6
+        got = ladder.level(Rows().yes(5).add("promote", 50).add("verify", 50, verdict="pass").rows, False)
+        self.assertEqual((got["level"], got["decisions"], got["agreed"]), ("manual", 6, 5))
 
     def test_a_disagreement_is_never_taken_back(self):
         got = ladder.level(Rows().no(draft=1).yes(draft=1).no(verdict="fail", draft=1).rows, False)

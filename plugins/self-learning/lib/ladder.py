@@ -5,9 +5,9 @@ this module writes nothing, and nothing is promoted or injected because of it. A
 and the user's approval (see promote.py).
 
 Decisions are the promote and reject rows. The user agrees with the verifier when they promote bytes it passed or reject
-bytes it failed; rejecting bytes it passed is a disagreement. A reject with no verdict has nothing to compare and is not
-counted. Each draft's bytes count once: a disagreement (a later verifier fail of promoted bytes included) replaces an
-earlier agreement and is never taken back.
+bytes it failed; rejecting bytes it passed, or promoting bytes it did not pass before, is a disagreement. A reject with
+no verdict has nothing to compare and is not counted. Each draft's bytes count once: a disagreement (a later verifier
+fail of promoted bytes included) replaces an earlier agreement and is never taken back.
 
 Levels, replayed over the rows in order:
   manual     the start. A money-path agent and a ledger that cannot be read stay here.
@@ -47,14 +47,16 @@ NOTE = ("information only: nothing is promoted or injected by itself; every less
         "your approval")
 
 
-def _decision(row, failed, counted):
+def _decision(row, passed, failed, counted):
     """-> did the user and the verifier agree, or None when the row decides nothing."""
     action, sha = row["action"], row["draft"]
     if action == "promote":
-        return sha not in failed
+        return sha in passed and sha not in failed
     if action == "reject":
         return {"pass": False, "fail": True}.get(row.get("verdict"))
-    if action == "verify" and row.get("verdict") == "fail":
+    if action == "verify" and row.get("verdict") == "pass":
+        passed.add(sha)
+    elif action == "verify" and row.get("verdict") == "fail":
         failed.add(sha)
         if sha in counted and counted[sha][1] == "promote":
             return False
@@ -63,7 +65,7 @@ def _decision(row, failed, counted):
 
 def level(rows, money_path):
     rank = clean = rollbacks = 0
-    failed, counted = set(), {}         # counted: sha -> (agreed, action of the row that counted)
+    passed, failed, counted = set(), set(), {}  # counted: sha -> (agreed, action of the row that counted)
     every, since = [], []               # the shas decided: all, and since the last rollback
 
     def recent():
@@ -74,7 +76,7 @@ def level(rows, money_path):
             rank, clean, since = max(0, rank - 1), 0, []
             rollbacks += 1
             continue
-        said, sha = _decision(row, failed, counted), row["draft"]
+        said, sha = _decision(row, passed, failed, counted), row["draft"]
         if said is None or (sha in counted and (said or not counted[sha][0])):
             continue                    # nothing decided, a repeat, or a disagreement that stays
         counted[sha] = (said, row["action"])
