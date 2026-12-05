@@ -322,10 +322,10 @@ class Evidence(Base):
 
     def test_a_secret_far_into_a_long_piece_is_not_sent_in_part(self):
         token = "ghp_" + "a1B2c3D4e5F6" * 3             # secretscan: allow
-        filler = "a " * 9990                            # the 40 character token starts at 19980
+        filler = "a " * 9700                            # the token starts at 19400, both pieces stay under the cap
         given = self.given_for(brief="short", error=filler + token, report=filler + token + " tail" * 100)
         self.assertNotIn(token[:8], given)
-        self.assertEqual(given.count("left out: it looked like a secret"), 1)
+        self.assertEqual(given.count("left out: it looked like a secret"), 2)
 
     def test_a_secret_across_the_final_cut_is_not_sent_in_part(self):
         token = "ghp_" + "a1B2c3D4e5F6" * 3             # secretscan: allow
@@ -336,30 +336,20 @@ class Evidence(Base):
         self.assertNotIn(token[-8:], given)
 
     def test_a_long_report_is_cut_to_its_real_end(self):
-        given = self.given_for(report="word " * 6000 + "THE-REAL-END")
+        given = self.given_for(report="word " * 3000 + "THE-REAL-END")
         self.assertIn("word word THE-REAL-END", given)
 
-    def test_a_long_piece_is_scanned_in_a_window_and_not_dropped(self):
-        long = "word " * review.SCAN_CAP
+    def test_a_piece_over_20000_characters_is_neither_scanned_nor_sent(self):
+        long = "word " * 4000 + "x"                     # 20001 characters, written out so a raised SCAN_CAP fails here
         with mock.patch.object(gate, "_secrets", wraps=gate._secrets) as scan:
-            given = self.given_for(brief="THE-REAL-START " + long, error="FIRST-ERROR " + long,
-                                   report=long + "THE-REAL-END")
-        for part in ("brief: THE-REAL-START word", "failed call of Bash: FIRST-ERROR word", "word THE-REAL-END"):
-            self.assertIn(part, given)
-        lengths = [len(c.args[0]) for c in scan.call_args_list]
-        self.assertEqual(lengths.count(review.SCAN_CAP), 3)
-        self.assertLessEqual(max(lengths), review.SCAN_CAP)
-
-    def test_padding_cannot_bring_the_window_edge_into_what_is_sent(self):
-        token = "ghp_" + "a1B2c3D4e5F6" * 3             # secretscan: allow
-        pad = " " * (review.SCAN_CAP - 10)              # the window edge falls 10 characters into the token
-        given = self.given_for(brief="short", error=pad + token, report=token + pad)
-        self.assertNotIn(token[:8], given)
-        self.assertNotIn(token[-8:], given)
+            given = self.given_for(brief=long, error=long, report=long)
+        self.assertEqual(given.count("[left out: too long to check for secrets]"), 3)
+        self.assertNotIn("word", given)
+        self.assertTrue(all(len(c.args[0]) <= 20000 for c in scan.call_args_list))
 
     def test_size_stays_capped(self):
         for i in range(12):
-            self.ran("r%d" % i, brief="word " * 5000, error="oops " * 5000, report="text " * 5000)
+            self.ran("r%d" % i, brief="word " * 3000, error="oops " * 3000, report="text " * 3000)
         self.goal()
         self.review()
         given = self.calls()[0]["stdin"]
@@ -468,13 +458,13 @@ class Drafts(Base):
             self.review()
         self.assertNotIn(token[-8:], str(caught.exception))
 
-    def test_a_long_error_message_is_scanned_in_a_window_and_its_end_shown(self):
+    def test_an_error_message_over_20000_characters_is_neither_scanned_nor_shown(self):
         self.ready()
-        self.plan("", code=1, stderr="x " * review.SCAN_CAP + "THE-REAL-END")
+        self.plan("", code=1, stderr="x " * 10000 + "y")    # 20001 characters
         with mock.patch.object(gate, "_secrets", wraps=gate._secrets) as scan:
-            with self.assertRaisesRegex(review.ReviewError, "x x THE-REAL-END$"):
+            with self.assertRaisesRegex(review.ReviewError, r"^claude failed \(exit 1\)$"):
                 self.review()
-        self.assertLessEqual(max(len(c.args[0]) for c in scan.call_args_list), review.SCAN_CAP)
+        self.assertTrue(all(len(c.args[0]) <= 20000 for c in scan.call_args_list))
 
 
 class NothingIsPromoted(Base):

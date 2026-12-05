@@ -10,9 +10,8 @@ a review changes nothing; their drafts are still promoted only by hand at a term
 What the reviewer gets: for up to MAX_RUNS stopped runs of the agent whose transcript belongs to this project, the
 journal counts, the brief, failed tool results and the final report, each cut to a cap and to one line. All of it is
 untrusted data. It goes in on stdin between <evidence> lines it cannot close (no angle brackets). Each piece is
-scanned before it is cut, so a cut cannot leave part of a secret behind: a piece that looks like a secret is left out
-whole. Of a piece over SCAN_CAP only a window of SCAN_CAP on the kept side (head, or tail for the final report) is
-scanned, and only the outer half of that window can be sent, so the window's edge is never near what is sent.
+scanned whole before it is cut, so a cut cannot leave part of a secret behind: a piece that looks like a secret, or is
+over SCAN_CAP and so not scanned, is left out whole.
 
 What comes back is untrusted too. The reviewer chooses only a name, a rule, a why and the cited rows; the agent is the
 one named on the command line, the level is always "project", a cited row must be one it was shown, and the bytes must
@@ -26,11 +25,9 @@ two starts, counted over all agents and projects in DATA/review.json when claude
 A file DATA/PAUSE stops every review, also one already running: claude and what it started are killed within PAUSE_POLL
 seconds and nothing of its reply is used.
 
-Known limits: a secret outside the window of a long piece is not seen, so one that reaches from there into the half
-that can be sent (over SCAN_CAP / 2 characters) can pass. Transcripts are found by Claude Code's folder naming
-(non-alphanumeric characters of the session's folder become "-"), so sessions started in a subfolder or a worktree, or
-with a very long path, are not seen. The caps live in the data folder: whoever can write it can reset them. The flags
-have not been tried against a live `claude`.
+Known limits: transcripts are found by Claude Code's folder naming (non-alphanumeric characters of the session's folder
+become "-"), so sessions started in a subfolder or a worktree, or with a very long path, are not seen. The caps live in
+the data folder: whoever can write it can reset them. The flags have not been tried against a live `claude`.
 
 Interface (`data` from ledger.data_dir(), `project` from promote._project()):
   review(data, project, agent, now=None) -> {"drafts": [path], "rejected": [reason], "money_path": bool}
@@ -81,7 +78,7 @@ MAX_RUNS = 5
 LOOK_BACK = 50                      # stop rows searched for a transcript
 EVIDENCE_CAP = 24000                # characters
 BRIEF_CAP, ERROR_CAP, REPORT_CAP, ERRORS = 1200, 300, 2000, 5
-SCAN_CAP = 20000                    # most characters scanned at once: some scan rules take quadratic time
+SCAN_CAP = 20000                    # a longer piece is left out: some scan rules take time that grows with its square
 TRANSCRIPT_CAP = 8 * 1024 * 1024
 REPLY_CAP = 1024 * 1024
 STATE, LOCK, PAUSE, LOG = "review.json", "review.lock", "PAUSE", "review.log"
@@ -220,19 +217,14 @@ def _pieces(raw):
 
 def _clean(value, cap, tail=False):
     """One line of untrusted text: no secret, no angle bracket (it cannot close the evidence block), no line break (it
-    cannot pass for a row header), at most `cap` characters, from the start or with `tail` from the end. The scan comes
-    before every cut but the window of a long piece, whose inner half is dropped after it: cleaning closes up blanks, so
-    padding could otherwise bring the window's edge, and part of a secret, into what is sent."""
-    long = len(value) > SCAN_CAP
-    if long:
-        value = value[-SCAN_CAP:] if tail else value[:SCAN_CAP]
+    cannot pass for a row header), at most `cap` characters. The scan sees the whole piece: nothing is cut before it."""
+    if len(value) > SCAN_CAP:
+        return "[left out: too long to check for secrets]"
     if gate._secrets(value):
         return "[left out: it looked like a secret]"
-    if long:
-        value = value[-SCAN_CAP // 2:] if tail else value[:SCAN_CAP // 2]
     value = "".join(c if c.isprintable() else " " for c in value).replace("<", "[").replace(">", "]")
     value = " ".join(value.split())
-    if not long and len(value) <= cap:
+    if len(value) <= cap:
         return value
     return "... " + value[-cap:] if tail else value[:cap] + " ..."
 
@@ -361,7 +353,7 @@ def _proposals(code, out, err):
     if code != 0 or reply.get("is_error"):
         said = err.decode("utf-8", "replace").strip() or (reply.get("is_error") and str(reply.get("result", ""))) or ""
         detail = ""
-        if said and not gate._secrets(said[-SCAN_CAP:]):    # scanned far past what is shown, then cut
+        if said and len(said) <= SCAN_CAP and not gate._secrets(said):  # scanned whole, then cut
             detail = ": " + ascii(said[-500:])[1:-1]
         raise ReviewError("claude failed (exit %d)%s" % (code, detail))
     answer = reply.get("structured_output")
