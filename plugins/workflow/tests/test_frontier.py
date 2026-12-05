@@ -1,4 +1,4 @@
-"""wf-frontier: which ready slices may start now (blocked, overlap, cap 2, stacked base, HITL)."""
+"""wf-frontier: which ready slices may start now (blocked, overlap, cap 4, stacked base, HITL)."""
 import json
 import os
 import shutil
@@ -135,42 +135,45 @@ class CapTests(unittest.TestCase):
             rows.append((sid, sl(sid, status=status, paths=["p%d/**" % n])))
         return make_work(rows)
 
-    def test_three_ready_slices_start_two(self):
-        tmp, plan = self.plan(["ready", "ready", "ready"])
+    def test_five_ready_slices_start_four(self):
+        tmp, plan = self.plan(["ready"] * 5)
         with tmp:
             f = frontier_json(plan)
-            self.assertEqual(ids(f["dispatch"]), ["S0", "S1"])
-            self.assertEqual(f["slots"], 2)
-            self.assertIn("cap of 2", waiting(f)["S2"])
+            self.assertEqual(ids(f["dispatch"]), ["S0", "S1", "S2", "S3"])
+            self.assertEqual((f["max"], f["slots"]), (4, 4))
+            self.assertIn("cap of 4", waiting(f)["S4"])
 
     def test_a_running_slice_uses_a_slot(self):
-        tmp, plan = self.plan(["in-progress", "ready", "ready"])
+        tmp, plan = self.plan(["in-progress"] + ["ready"] * 4)
         with tmp:
             f = frontier_json(plan)
-            self.assertEqual(ids(f["dispatch"]), ["S1"])
-            self.assertEqual(f["slots"], 1)
+            self.assertEqual(ids(f["dispatch"]), ["S1", "S2", "S3"])
+            self.assertEqual(f["slots"], 3)
             self.assertEqual(f["active"], ["S0"])
 
-    def test_two_running_slices_leave_no_slot(self):
-        tmp, plan = self.plan(["in-progress", "review", "ready"])
+    def test_four_running_slices_leave_no_slot(self):
+        tmp, plan = self.plan(["in-progress", "review", "in-progress", "review", "ready"])
         with tmp:
             f = frontier_json(plan)
             self.assertEqual(f["dispatch"], [])
             self.assertEqual(f["slots"], 0)
-            self.assertIn("cap of 2", waiting(f)["S2"])
+            self.assertIn("cap of 4", waiting(f)["S4"])
 
     def test_max_can_lower_but_never_raise_the_cap(self):
-        tmp, plan = self.plan(["ready", "ready"])
+        tmp, plan = self.plan(["ready"] * 4)
         with tmp:
             self.assertEqual(ids(frontier_json(plan, "--max", "1")["dispatch"]), ["S0"])
-            self.assertEqual(wf_frontier(plan, "--max", "3")[0], 2)
-            self.assertEqual(wf_frontier(plan, "--max", "0")[0], 2)
+            self.assertEqual(ids(frontier_json(plan, "--max", "4")["dispatch"]), ["S0", "S1", "S2", "S3"])
+            for bad in ("5", "0"):
+                rc, out, err = wf_frontier(plan, "--max", bad)
+                self.assertEqual(rc, 2, bad)
+                self.assertIn("--max must be 1 to 4 (the cap of 4 is hard)", err)
 
     def test_the_slice_that_unblocks_most_work_goes_first(self):
         tmp, plan = make_work([("A", sl("A", paths=["a/**"])), ("B", sl("B", paths=["b/**"])),
                                ("C", sl("C", paths=["c/**"])), ("D", sl("D", blocked=["C"], paths=["d/**"]))])
         with tmp:
-            self.assertEqual(ids(frontier_json(plan)["dispatch"]), ["C", "A"])
+            self.assertEqual(ids(frontier_json(plan)["dispatch"]), ["C", "A", "B"])
 
 
 class StackedTests(unittest.TestCase):
@@ -294,7 +297,7 @@ class OutputTests(unittest.TestCase):
 
     def test_fixture_sorts_every_kind(self):
         f = json.loads(read(EXPECTED))
-        self.assertEqual(ids(f["dispatch"]), ["F4", "F3"])
+        self.assertEqual(ids(f["dispatch"]), ["F4", "F3", "F8", "F10"])
         self.assertEqual(f["dispatch"][1]["branch"], "fix/demo/tool/api-fix")
         self.assertEqual(f["dispatch"][1]["base"], "feat/demo/tool/api")
         self.assertEqual(ids(f["hitl"]), ["F7"])
@@ -302,7 +305,7 @@ class OutputTests(unittest.TestCase):
         w = waiting(f)
         self.assertIn("blocked by F4", w["F6"])
         self.assertIn("overlaps F4", w["F5"])
-        self.assertIn("cap of 2", w["F8"])
+        self.assertIn("cap of 4", w["F11"])
 
     def test_text_output_lists_the_sections(self):
         rc, out, err = wf_frontier(FRONTIER_PLAN)

@@ -12,7 +12,7 @@ Contract:
       The first is `picked`. A slice is REFUSED, with every reason listed, when it is HITL, `door: one-way`,
       `needs: network` or `needs: secrets`, has no `paths` (no allow list to check), or has a path that leaves the repo
       or names a place on the deny list (data/afk-paths.json, `.claude/one-way-doors` of --root or of the repo that holds
-      DIR, --deny). Refused slices take no slot of the cap of 2. Writes nothing.
+      DIR, --deny). Refused slices take no slot of the cap of 4. Writes nothing.
   wf-afk start DIR ID --session SID [--root R] [--deny FILE] [plan options]
       ID must be the slice `pick` returns. Then `wf-run start` (status in-progress, run record) and the state file
       WORKDIR/.sessions/afk/<SID>.json {version, mode: "once", session_id, slice, ...}. The state path is checked first:

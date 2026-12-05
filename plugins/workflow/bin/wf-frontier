@@ -1,3 +1,3 @@
 #!/bin/sh
-# wf-frontier: list the ready slices that may start now (blockers, paths, cap 2) with tier, branch, worktree and base.
+# wf-frontier: list the ready slices that may start now (blockers, paths, cap 4) with tier, branch, worktree and base.
 d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/wf_frontier.py" "$@"

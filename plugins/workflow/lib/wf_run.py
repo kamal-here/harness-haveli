@@ -7,7 +7,7 @@ slice command, never merges and never pushes; its only git call is the read-only
 
 Contract:
   wf-run start DIR ID [--main B] [--branch-prefix P] [--worktrees D] [--reports R]
-      The slice must be in wf-frontier's dispatch list (blockers, paths, cap 2, type AFK). Sets status in-progress,
+      The slice must be in wf-frontier's dispatch list (blockers, paths, cap 4, type AFK). Sets status in-progress,
       writes <work>/reports/run/<id>.json and prints the slice file, branch, worktree and base. Exit 1 with the frontier's reason
       when the slice may not start.
   wf-run next DIR ID --gate pass|fail|manual [--review pass|fail] [--dry-run] [--json] [--reports R]
