@@ -1,0 +1,14 @@
+{
+  "name": "design",
+  "version": "0.1.0",
+  "description": "Design checks for Claude Code: the WCAG contrast ratio of two colours with AA and AAA verdicts.",
+  "author": {
+    "name": "value-harness"
+  },
+  "license": "MIT",
+  "keywords": [
+    "design",
+    "accessibility",
+    "contrast"
+  ]
+}

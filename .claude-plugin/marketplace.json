@@ -52,6 +52,12 @@
       "source": "./plugins/self-learning",
       "description": "Learning agents for Claude Code, first part: a local journal of subagent runs with turn and tool counters per agent.",
       "version": "0.1.0"
+    },
+    {
+      "name": "design",
+      "source": "./plugins/design",
+      "description": "Design checks for Claude Code: the WCAG contrast ratio of two colours with AA and AAA verdicts.",
+      "version": "0.1.0"
     }
   ]
 }
