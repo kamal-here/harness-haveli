@@ -77,6 +77,7 @@ class DiagramSkill(unittest.TestCase):
         pick = [b for b in steps() if "smallest form" in b]
         self.assertEqual(len(pick), 1)
         self.assertIn("shows the mechanism", pick[0])
+        self.assertIn("take the first that works", pick[0])
         order = [pick[0].index(form) for form in ("pseudocode", "tree", "Mermaid", "inline SVG")]
         self.assertEqual(order, sorted(order))
         # pseudocode has no form before it, so the done line must not ask for one
@@ -113,16 +114,20 @@ class DiagramGuide(unittest.TestCase):
 
     def test_gives_a_form_for_each_kind_of_question(self):
         text = section("Which form for which question")
+        self.assertIn("Start with the smallest form that shows the mechanism", text)
         for kind in ("Flow", "Structure", "Timeline", "Data"):
             self.assertRegex(text, r"(?m)^\| %s \|" % kind)
 
     def test_has_label_and_size_rules(self):
         self.assertIn("Name every arrow", section("Labels"))
         self.assertRegex(section("Size limits"), r"\d+ nodes")
-        self.assertIn("No decoration", section("No decoration"))
+        self.assertIn("leave out gradients, shadows, icons, emoji", section("No decoration"))
 
     def test_every_listed_colour_pair_passes_its_minimum(self):
         pairs = PAIR.findall(section("Colours"))
+        # a row PAIR cannot read would go unchecked; two table lines are the header and rule
+        rows = re.findall(r"(?m)^\|.*$", section("Colours"))[2:]
+        self.assertEqual(len(pairs), len(rows), rows)
         found = set()
         for theme, role, fg, bg, need in pairs:
             ratio = design_contrast.contrast_ratio(design_contrast.parse_colour(fg),
@@ -160,6 +165,8 @@ class DiagramEvals(unittest.TestCase):
             self.assertEqual(gfm["tool"], "Skill", name)
             pattern = gfm["input_match"].strip("'")
             self.assertTrue(re.search(pattern, '{"skill": "design:diagram"}'), name)
+            # the bare name must count too, or a near miss passes while the skill fired
+            self.assertTrue(re.search(pattern, '{"skill": "diagram"}'), name)
             self.assertFalse(re.search(pattern, '{"skill": "design:design-critic"}'), name)
             if name in TRIGGERS:
                 self.assertEqual(pfm["tags"], "[design, trigger]", name)
