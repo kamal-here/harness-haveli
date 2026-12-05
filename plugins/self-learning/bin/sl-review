@@ -1,0 +1,3 @@
+#!/bin/sh
+# sl-review: ask a read-only reviewer for lesson drafts about one agent; promotes nothing (see lib/review.py).
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/review.py" "$@"
