@@ -67,3 +67,16 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/docs-writing:release-notes`: Turn a plugin's .changes fragments into plain release notes
 - `/docs-writing:ste`: Rewrite a procedure or steps in plain, simple steps
 - `docs-writing:docs-reviewer`: Review a doc against our writing rules
+
+## research
+- `/research:ask`: Use when asked for research with verified sources
+- `/research:intake`: Index a folder of cloned repos with license and last commit
+- `/research:note`: Use when saving a verdict note on a repo or source
+- `/research:watch`: Plan a scheduled research digest for a topic and set it up...
+- `research:report-writer`: Write up cited findings into a report
+- `research:research-lead`: Broad question to split and research
+- `research:scout-researcher`: Quick web fact lookup with cited sources
+- `research:web-researcher`: Compare or dig into web questions, cited
+
+## self-learning
+- `/self-learning:agent`: Use when the user wants a new agent with a goal

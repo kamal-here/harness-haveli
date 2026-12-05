@@ -1,7 +1,7 @@
 {
   "name": "research",
   "version": "0.1.0",
-  "description": "Cited research for Claude Code: a source ledger that checks every quote against the saved page text.",
+  "description": "Cited research for Claude Code: researcher agents, quote checks against saved pages, license-verdict notes, a clone-folder intake and a scheduled digest reminder.",
   "author": {
     "name": "value-harness"
   },
