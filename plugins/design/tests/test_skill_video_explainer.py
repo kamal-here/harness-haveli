@@ -99,7 +99,7 @@ class VoiceScript(unittest.TestCase):
             fh.write("# scene 1\nA stack is a pile.\n\n# scene 2\nThe last item leaves first.\n")
         self.calls = {}
 
-    def run_voice(self, argv, missing=()):
+    def run_voice(self, argv, missing=(), during=lambda: None):
         calls = self.calls
 
         class Pipeline:
@@ -109,10 +109,12 @@ class VoiceScript(unittest.TestCase):
 
             def __call__(self, text, voice):
                 calls["text"], calls["voice"] = text, voice
+                during()  # whatever happens on disk while Kokoro is speaking
                 return [("g", "p", [1]), ("g", "p", [2])]
 
-        def write(path, audio, rate):
-            calls["wrote"] = (path, audio, rate)
+        def write(target, audio, rate, format):
+            calls["wrote"] = (audio, rate, format)
+            target.write(b"WAVDATA")
 
         fakes = {"kokoro": types.SimpleNamespace(KPipeline=Pipeline),
                  "soundfile": types.SimpleNamespace(write=write),
@@ -139,7 +141,9 @@ class VoiceScript(unittest.TestCase):
         self.assertEqual(self.calls["env"], {k: "1" for k in OFFLINE})
         self.assertEqual(self.calls["text"], "A stack is a pile.\nThe last item leaves first.")
         self.assertEqual((self.calls["lang"], self.calls["voice"]), ("a", "af_heart"))
-        self.assertEqual(self.calls["wrote"], (self.out, [1, 2], 24000))
+        self.assertEqual(self.calls["wrote"], ([1, 2], 24000, "WAV"))
+        with open(self.out, "rb") as fh:
+            self.assertEqual(fh.read(), b"WAVDATA")
 
     def test_british_voice_picks_its_language(self):
         code, err = self.run_voice([self.src, self.out, "--voice", "bf_emma"])
@@ -161,6 +165,47 @@ class VoiceScript(unittest.TestCase):
         self.assertIn("exists", err)
         self.assertEqual(read(self.out), "keep")
         self.assertEqual(self.calls, {})
+
+    def test_never_follows_a_link_that_is_already_there(self):
+        target = os.path.join(self.dir, "elsewhere")
+        os.symlink(target, self.out)  # dangling: os.path.exists says nothing is there
+        code, err = self.run_voice([self.src, self.out])
+        self.assertEqual(code, 2)
+        self.assertIn("exists", err)
+        self.assertFalse(os.path.lexists(target))
+        self.assertEqual(self.calls, {})
+
+    def test_never_writes_through_a_link_or_file_made_while_speaking(self):
+        victim = os.path.join(self.dir, "victim")
+        with open(victim, "w", encoding="utf-8") as fh:
+            fh.write("keep")
+
+        def plant_file():
+            with open(self.out, "w", encoding="utf-8") as fh:
+                fh.write("keep")
+
+        for plant in (lambda: os.symlink(victim, self.out), plant_file):
+            code, err = self.run_voice([self.src, self.out], during=plant)
+            self.assertEqual(code, 2)
+            self.assertIn("exists", err)
+            self.assertEqual(read(self.out), "keep")
+            self.assertEqual(read(victim), "keep")
+            os.remove(self.out)
+
+    def test_a_failed_write_leaves_no_partial_file(self):
+        real = open
+
+        def full_disk(path, mode="r", *args, **kwargs):
+            fh = real(path, mode, *args, **kwargs)
+            if path == self.out and "r" not in mode:
+                fh.write = mock.Mock(side_effect=OSError("disk full"))
+            return fh
+
+        with mock.patch("builtins.open", full_disk):
+            code, err = self.run_voice([self.src, self.out])
+        self.assertEqual(code, 2)
+        self.assertIn("disk full", err)
+        self.assertFalse(os.path.lexists(self.out))
 
     def test_refuses_empty_narration_and_non_english_voices(self):
         code, _ = self.run_voice([self.src, self.out, "--voice", "jf_alpha"])

@@ -5,6 +5,7 @@ Lines that start with '#' are scene labels and are not spoken. Exit 2: nothing w
 """
 import argparse
 import importlib.util
+import io
 import os
 import sys
 
@@ -50,9 +51,21 @@ def main(argv=None):
 
         pipeline = KPipeline(lang_code=args.voice[0])
         parts = [audio for _, _, audio in pipeline(text, voice=args.voice)]
-        soundfile.write(args.out, numpy.concatenate(parts), RATE)
+        wav = io.BytesIO()
+        soundfile.write(wav, numpy.concatenate(parts), RATE, format="WAV")
     except Exception as exc:  # a model or voice that is not cached surfaces here
         return refuse("%s: %s" % (type(exc).__name__, exc))
+    try:
+        # "x" refuses a file or link that appeared while Kokoro was speaking
+        fh = open(args.out, "xb")
+        try:
+            with fh:
+                fh.write(wav.getvalue())
+        except OSError:
+            os.remove(args.out)  # the partial file this run created
+            raise
+    except OSError as exc:
+        return refuse(str(exc))
     print("wrote " + args.out)
     return 0
 
