@@ -80,3 +80,14 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 
 ## self-learning
 - `/self-learning:agent`: Use when the user wants a new agent with a goal
+- `/self-learning:learning`: Use when the user asks about agent lessons or drafts
+- `self-learning:harness-maintainer`: Use when checking the value-harness marketplace health
+
+## design
+- `/design:design-tokens`: Write one light and dark token file for a project and check...
+- `/design:diagram`: Use when asked to draw or sketch a diagram or flow
+- `/design:playground`: Explore a visual idea with controls and a live preview
+- `/design:theme`: Apply a token file to the colour and type variables of an...
+- `/design:ui-build`: Use when asked to build or style a page or component
+- `/design:ui-variants`: Compare three different layouts of one screen and pick one
+- `design:design-critic`: Use when asked for a design review of a page or UI

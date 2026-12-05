@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 - 2026-12-06
+
+### Changed
+- Trimmed the descriptions of delegate, skill-manager and the 10 tier agents to the new token targets, and made `which` and `work` model-invoked with trigger-first descriptions and eval cases. state keeps its previous description.
+- Refitted sm-budget to real /context figures on both the before and after fixtures, set the final plugin caps, and made the agent template scaffold a short description.
+- sm-budget now labels the claude plugin details number as a reference.
+
+### Fixed
+- claude-session and claude-session.ps1 drop a restart request left under their own pid by an earlier launcher. claude-session also records in launcher.log when a signal stops it while a restart is pending.
+
 ## 0.2.1 - 2026-11-24
 
 ### Fixed

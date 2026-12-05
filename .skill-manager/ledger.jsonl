@@ -84,3 +84,39 @@
 {"ts": "2026-12-05T04:06:30Z", "action": "release", "target": "research-note", "why": "research 0.1.0: the research-note command writes a dated note and checks its quotes and license rule", "plugin": "research"}
 {"ts": "2026-12-05T04:06:30Z", "action": "release", "target": "research-intake", "why": "research 0.1.0: the research-intake command indexes clones with license and last commit without writing in them", "plugin": "research"}
 {"ts": "2026-12-05T04:06:31Z", "action": "release", "target": "agent_guard", "why": "research 0.1.0: a PreToolUse hook limits what research-lead may launch; it fails open and was not tried live", "plugin": "research"}
+{"ts": "2026-12-05T19:05:46Z", "action": "release", "target": "delegate", "why": "utility 0.3.0: the delegate skill has a shorter description", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:46Z", "action": "release", "target": "skill-manager", "why": "utility 0.3.0: the skill-manager skill has a shorter description and its agent template scaffolds a short description", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:46Z", "action": "release", "target": "which", "why": "utility 0.3.0: the which skill is now model-invoked, with a trigger-first description and eval cases", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:46Z", "action": "release", "target": "work", "why": "utility 0.3.0: the work skill is now model-invoked, with a trigger-first description and eval cases", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:46Z", "action": "release", "target": "builder", "why": "utility 0.3.0: the builder agent has a shorter description", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:46Z", "action": "release", "target": "debugger", "why": "utility 0.3.0: the debugger agent has a shorter description", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:46Z", "action": "release", "target": "mechanic", "why": "utility 0.3.0: the mechanic agent has a shorter description", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:46Z", "action": "release", "target": "money-path-builder", "why": "utility 0.3.0: the money-path-builder agent has a shorter description", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:46Z", "action": "release", "target": "planner", "why": "utility 0.3.0: the planner agent has a shorter description", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:46Z", "action": "release", "target": "reviewer", "why": "utility 0.3.0: the reviewer agent has a shorter description", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:47Z", "action": "release", "target": "scout", "why": "utility 0.3.0: the scout agent has a shorter description", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:47Z", "action": "release", "target": "security-auditor", "why": "utility 0.3.0: the security-auditor agent has a shorter description", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:47Z", "action": "release", "target": "specialist", "why": "utility 0.3.0: the specialist agent has a shorter description", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:47Z", "action": "release", "target": "test-writer", "why": "utility 0.3.0: the test-writer agent has a shorter description", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:47Z", "action": "release", "target": "sm-budget", "why": "utility 0.3.0: the sm-budget command is refitted to real /context figures, has the final plugin caps and labels the claude plugin details number as a reference", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:47Z", "action": "release", "target": "claude-session", "why": "utility 0.3.0: the claude-session launcher drops a restart request left under its own pid by an earlier launcher and logs a signal that stops it while a restart is pending", "plugin": "utility"}
+{"ts": "2026-12-05T19:05:47Z", "action": "release", "target": "branch", "why": "version-control 0.2.0: the branch skill is now model-invoked, asks for missing input and confirms before it creates anything", "plugin": "version-control"}
+{"ts": "2026-12-05T19:05:48Z", "action": "release", "target": "worktree", "why": "version-control 0.2.0: the worktree skill is now model-invoked, asks for missing input and confirms before it creates anything", "plugin": "version-control"}
+{"ts": "2026-12-05T19:05:48Z", "action": "release", "target": "commit", "why": "version-control 0.2.0: the commit skill has a shorter description", "plugin": "version-control"}
+{"ts": "2026-12-05T19:05:48Z", "action": "release", "target": "pr", "why": "version-control 0.2.0: the pr skill has a shorter description", "plugin": "version-control"}
+{"ts": "2026-12-05T19:05:48Z", "action": "release", "target": "glossary", "why": "workflow 0.2.0: the glossary skill is now model-invoked, with a new description and eval cases", "plugin": "workflow"}
+{"ts": "2026-12-05T19:05:48Z", "action": "release", "target": "qa", "why": "workflow 0.2.0: the qa skill is now model-invoked, with a new description and eval cases", "plugin": "workflow"}
+{"ts": "2026-12-05T19:05:48Z", "action": "release", "target": "to-work-plan", "why": "workflow 0.2.0: the to-work-plan skill is now model-invoked, with a new description and eval cases", "plugin": "workflow"}
+{"ts": "2026-12-05T19:05:48Z", "action": "release", "target": "run", "why": "workflow 0.2.0: the run skill launches up to 4 builders at once instead of 2", "plugin": "workflow"}
+{"ts": "2026-12-05T19:05:48Z", "action": "release", "target": "wf-frontier", "why": "workflow 0.2.0: the wf-frontier command defaults to 4 running slices and its --max option takes 1 to 4", "plugin": "workflow"}
+{"ts": "2026-12-05T19:05:48Z", "action": "release", "target": "diagnose", "why": "coding 0.2.0: the diagnose skill has a shorter description", "plugin": "coding"}
+{"ts": "2026-12-05T19:05:49Z", "action": "release", "target": "tdd", "why": "coding 0.2.0: the tdd skill has a shorter description", "plugin": "coding"}
+{"ts": "2026-12-05T19:05:49Z", "action": "release", "target": "implement", "why": "coding 0.2.0: the implement skill is now model-invoked, with a new description, an input prompt and eval cases", "plugin": "coding"}
+{"ts": "2026-12-05T19:05:49Z", "action": "release", "target": "standards-review", "why": "coding 0.2.0: the standards-review skill is now model-invoked, with a new description, an input prompt and eval cases", "plugin": "coding"}
+{"ts": "2026-12-05T19:05:49Z", "action": "release", "target": "value-analyst", "why": "value-ledger 0.2.0: the value-analyst agent has a shorter description", "plugin": "value-ledger"}
+{"ts": "2026-12-05T19:05:49Z", "action": "release", "target": "report", "why": "value-ledger 0.2.0: the report skill is now model-invoked and asks you to confirm before the ledger write", "plugin": "value-ledger"}
+{"ts": "2026-12-05T19:05:49Z", "action": "release", "target": "payoff", "why": "value-ledger 0.2.0: the payoff skill is now model-invoked and asks you to confirm before the ledger write", "plugin": "value-ledger"}
+{"ts": "2026-12-05T19:05:49Z", "action": "release", "target": "docs-reviewer", "why": "docs-writing 0.2.0: the docs-reviewer agent has a shorter description", "plugin": "docs-writing"}
+{"ts": "2026-12-05T19:05:49Z", "action": "release", "target": "ste", "why": "docs-writing 0.2.0: the ste skill is now model-invoked, with a new description and eval cases", "plugin": "docs-writing"}
+{"ts": "2026-12-05T19:05:49Z", "action": "release", "target": "article", "why": "docs-writing 0.2.0: the article skill is now model-invoked, with a new description and eval cases", "plugin": "docs-writing"}
+{"ts": "2026-12-05T19:05:50Z", "action": "release", "target": "claude-md", "why": "docs-writing 0.2.0: the claude-md skill is now model-invoked, with a new description and eval cases", "plugin": "docs-writing"}

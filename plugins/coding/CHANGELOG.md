@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 - 2026-12-06
+
+### Changed
+- Trimmed the descriptions of diagnose and tdd to the new token targets, and made `implement` and `standards-review` model-invoked with new descriptions, input prompts and eval cases.
+
 ## 0.1.1 - 2026-11-24
 
 ### Fixed
