@@ -105,7 +105,6 @@ class VoiceScript(unittest.TestCase):
         class Pipeline:
             def __init__(self, lang_code):
                 calls["lang"] = lang_code
-                calls["env"] = {k: os.environ.get(k) for k in OFFLINE}
 
             def __call__(self, text, voice):
                 calls["text"], calls["voice"] = text, voice
@@ -116,7 +115,16 @@ class VoiceScript(unittest.TestCase):
             calls["wrote"] = (audio, rate, format)
             target.write(b"WAVDATA")
 
-        fakes = {"kokoro": types.SimpleNamespace(KPipeline=Pipeline),
+        def import_from_kokoro(name):
+            # runs on `from kokoro import`: huggingface_hub reads its offline switch at import, not later
+            if name != "KPipeline":
+                raise AttributeError(name)
+            calls["env"] = {k: os.environ.get(k) for k in OFFLINE}
+            return Pipeline
+
+        kokoro = types.ModuleType("kokoro")
+        kokoro.__getattr__ = import_from_kokoro
+        fakes = {"kokoro": kokoro,
                  "soundfile": types.SimpleNamespace(write=write),
                  "numpy": types.SimpleNamespace(concatenate=lambda parts: sum(parts, []))}
         spec = importlib.util.spec_from_file_location("video_voice", VOICE)
