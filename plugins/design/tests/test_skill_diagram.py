@@ -79,6 +79,8 @@ class DiagramSkill(unittest.TestCase):
         self.assertIn("shows the mechanism", pick[0])
         order = [pick[0].index(form) for form in ("pseudocode", "tree", "Mermaid", "inline SVG")]
         self.assertEqual(order, sorted(order))
+        # pseudocode has no form before it, so the done line must not ask for one
+        self.assertIn("unless it is pseudocode", pick[0].split("Done when", 1)[1])
 
     def test_no_decoration(self):
         self.assertIn("Add no decoration", read(SKILL))

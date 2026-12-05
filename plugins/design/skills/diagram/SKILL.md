@@ -16,7 +16,7 @@ Draw the smallest view that shows the mechanism, as text in the reply or as one 
 2. Get the facts. Read the code, files or text the picture is about. Mark each guess as a guess. Ask if you cannot tell what to draw.
    Done when: you can name the source of every node and arrow, or it is marked as a guess.
 3. Pick the smallest form that shows the mechanism. Try them in this order and take the first that works: pseudocode, then a tree, then Mermaid, then inline SVG.
-   Done when: you named the form and what the one before it could not show.
+   Done when: you named the form and, unless it is pseudocode, what the one before it could not show.
 4. Draw it. Follow the label and size rules of the guide. Add no decoration.
    Done when: the picture is within the size limits and every box and arrow carries meaning.
 5. If you set any colour, use the guide palette for light and dark. Run `design-contrast FG BG` on every pair, with colours written without `#`. This checks AA. A text pair passes when the command exits 0. A line or border pair passes when its output holds `AA large pass`.
