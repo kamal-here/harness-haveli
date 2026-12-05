@@ -1,8 +1,8 @@
 # self-learning
 
-Learning agents for Claude Code. This is the first part: a local journal of subagent runs, with turn and tool counters per agent. Status: in development, version 0.1.0.
+Learning agents for Claude Code. So far: a local journal of subagent runs with turn and tool counters per agent, and hooks that fill it. Status: in development, version 0.1.0.
 
-No hook, skill or agent ships yet, so nothing is recorded until you run `sl-ledger record`. No lesson is written or learned.
+**Once the plugin is installed, every subagent run in every project is recorded automatically** (see Hooks). No lesson is written or learned yet. The `agent` skill, `sl-compile` and `sl-gate` are also in the plugin and are not documented here yet.
 
 ## Install
 ```sh
@@ -10,6 +10,15 @@ claude plugin marketplace add ~/Documents/Project-claude-plugin-activity
 claude plugin install self-learning@value-harness
 ```
 After an edit, run `/reload-plugins` or start a new session.
+
+## Hooks
+Two hooks run on every subagent. They have not been tried in a live session yet.
+- **SubagentStart** records the start: agent name, session id and run id.
+- **SubagentStop** records the outcome word, the number of turns and the calls per tool. It reads the subagent's transcript only to count them and to pick the outcome word. A stop with no recorded start is ignored.
+- **Goal note:** an agent compiled with `sl-compile` also gets a note of at most 400 characters at start: the OBJECTIVE from its approved `GOAL.md` and its ticked DONE-WHEN count. It adds run and outcome counts and the last 3 outcomes. It is given only when the project's `.claude/agents/<name>.md` carries the `sl-compile` marker and already holds the same OBJECTIVE. Other agents get no note. After you change the OBJECTIVE, compile the agent again.
+- Goals and counts are stored per agent name, so two projects that use the same agent name share them.
+- Neither hook stores prompt text, tool inputs or file content. Everything stays in the data folder (see Data).
+- **To turn recording off,** create a file named `DISABLED` in the data folder, or disable the plugin. `SL_REVIEW=1` in the environment also makes both hooks do nothing.
 
 ## sl-ledger
 ```sh
