@@ -239,19 +239,16 @@ class FromCssTest(Base):
             ':root {\n'
             '  --font-a: url(https://example.com/x);\n'
             '  --font-b: URL (x);\n'
-            '  --font-c: "open;\n";\n'
             '  --space-d: 1px <b> display;\n'
+            '  --font-c: "open;\n'  # an unterminated string runs into the "}", so it comes last
             '}\n'
             ':root { --font-e: </style>; --color-f: var(--other); --color-g: rgb(0 0 0); --radius-h: a\\62; }\n')
         self.assertEqual((code, err), (0, ""), out)
-        data = self.tokens()
-        for group in ("type", "space", "radius", "colour"):
-            for name in "abcdefgh":
-                self.assertNotIn(name, data[group])
-        for banned in ("url", "</", "display", "var(", "\\"):
-            self.assertNotIn(banned, self.css().lower())
-        self.assertIn("skipped", out)
-        self.assertIn("--color-g", out)
+        self.assertIn("skipped (not a hex colour or plain value): --font-a, --font-b, --space-d, --font-c, "
+                      "--font-e, --color-f, --color-g, --radius-h\n", out)
+        data, css = self.tokens(), self.css()
+        self.init()
+        self.assertEqual((data, css), (self.tokens(), self.css()))  # nothing from the file got in
 
     def test_pair_under_aa_is_refused_and_nothing_is_written(self):
         code, out, err = self.from_css(":root { --color-text: #777777; --color-bg: #ffffff; }")
