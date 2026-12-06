@@ -1,6 +1,6 @@
 {
   "name": "version-control",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Git and gh guard for Claude Code: blocks pushes to main, history rewrites, work-loss commands and .git edits; asks before risky config or remote changes.",
   "author": {
     "name": "value-harness"
