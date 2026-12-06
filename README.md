@@ -10,7 +10,7 @@ A personal Claude Code plugin marketplace. Each plugin is judged by what it save
 | `workflow` | built | grill, glossary, to-work-plan, run (gate and fresh review), afk (once or loop, with edit guard), qa, retro, on local WORK-PLAN files. |
 | `coding` | built | `code-check` and `code-redfirst`, a format-on-edit hook for Python and TS/JS, and skills tdd, diagnose, implement, standards-review. |
 | `value-ledger` | built | Per-session and per-subagent tokens, model mix and cost from transcripts, outcomes you log, payoff report, HTML page, hooks keep it current. |
-| `design` | built | Contrast-checked tokens, `ui-build`, `diagram`, three layout variants, `theme`, `playground` and the read-only `design-critic` agent. Not yet run live. |
+| `design` | built | Contrast-checked tokens, `ui-build`, `diagram`, three layout variants, `theme`, `playground` and the read-only `design-critic` agent. Also `cad-model`, `cam`, `video-explainer`, the `design-gcode-check` text checker with a G-code hook, and `cnc-release` with `design-cnc-approve`, where you type the file's hash. A check is not a safety proof. Not yet run live. |
 | `docs-writing` | built | Output ladder (text → diagram → HTML → video), STE-style rewrite, doc lint. |
 | `research` | built | `ask` reports with quotes checked against saved pages, four tiered research agents, `note`, `intake`, `watch` (a scheduled reminder) and the `research-sources` ledger. Not yet run live. |
 | `self-learning` | built | A journal of subagent runs, agents with a persona and goal, and a draft-first lesson loop with a verifier, your approval and a trust level. Lessons are stored, not yet given to agents. Not yet run live. |

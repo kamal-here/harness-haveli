@@ -85,10 +85,14 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `self-learning:lesson-verifier`: Use only for the verify step of learning
 
 ## design
+- `/design:cad-model`: Write a parametric CadQuery model of a part with a STEP export
+- `/design:cam`: Turn a STEP file into GRBL G-code with a FreeCAD headless script...
+- `/design:cnc-release`: Show the checker report, the file hash and the machine bounds of...
 - `/design:design-tokens`: Write one light and dark token file for a project and check...
 - `/design:diagram`: Use when asked to draw or sketch a diagram or flow
 - `/design:playground`: Explore a visual idea with controls and a live preview
 - `/design:theme`: Apply a token file to the colour and type variables of an...
 - `/design:ui-build`: Use when asked to build or style a page or component
 - `/design:ui-variants`: Compare three different layouts of one screen and pick one
+- `/design:video-explainer`: Script a Manim explainer with narration, then render on a yes
 - `design:design-critic`: Use when asked for a design review of a page or UI

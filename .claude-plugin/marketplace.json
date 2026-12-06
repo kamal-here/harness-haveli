@@ -57,7 +57,7 @@
       "name": "design",
       "source": "./plugins/design",
       "description": "Design for Claude Code: contrast-checked tokens, UI builds, three layout variants, themes, playgrounds, diagrams and a screenshot critic.",
-      "version": "0.1.0"
+      "version": "0.2.0"
     }
   ]
 }
