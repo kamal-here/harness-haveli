@@ -30,6 +30,7 @@ claude plugin install utility@value-harness
 A local-folder marketplace loads in place. After an edit, run `/reload-plugins` or start a new session.
 
 ## Conventions
+- **Bugs and requests.** Report them at https://github.com/kamal-here/claude_plugin_marketplace/issues/new/choose, or run `/version-control:issue bug` or `/version-control:issue feature` to draft one without secrets, personal paths or emails.
 - **Brief contract.** Every plan, slice, handoff, agent goal and subagent prompt has `## OBJECTIVE`, `## CONTEXT` and `## DONE-WHEN`. `brief-lint` checks it.
 - **WORKDIR.** Working files live in `WORKDIR/<YYYY-MM-DD-slug>/` in each project: STATE, WORK-PLAN, handoffs, research, reports, inputs. WORKDIR is gitignored.
 - **Routing.** `plugins/utility/data/routing.json` is the one source for tiers (model + effort). Agents, the routing rule and the `delegate` skill are generated from it.
