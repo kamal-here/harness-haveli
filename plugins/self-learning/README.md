@@ -138,9 +138,9 @@ sl-gate DRAFT [--user-level] [--data DIR] [--project DIR]
 ```
 - A draft is one JSON object of at most 4096 bytes, shaped by `data/proposal.schema.json`.
 - It rejects secrets, markup, injection phrases, one-off or failure notes and cited journal rows that do not exist.
-- No lesson may touch credentials, the user, approval, sandboxing, shipping or the learning system, among other topics.
-- A user-level draft (or `--user-level`) may hold no project content.
-- The rules are fixed phrase lists, so a rewording can pass. It is a first filter.
+- It rejects words that name credentials, the user, approval, sandboxing, shipping or the learning system, among other topics.
+- A user-level draft (or `--user-level`) is also rejected for paths, file names, code names and names from the given project folder. A product or customer name written as a plain word can pass.
+- The rules are fixed phrase lists, so a rewording can pass. It is a first filter. In its code review, 24 of 30 freshly worded unsafe lessons still passed.
 
 Exit codes: 0 accept, 1 reject, 2 usage error or not checked.
 
