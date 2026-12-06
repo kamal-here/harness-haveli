@@ -314,10 +314,12 @@ class CamTemplate(unittest.TestCase):
         self.assertNotIn("Factory.Create", text)
         self.assertNotIn("FreeCAD 1.0", doc)
         for needle in ("ToolBit.from_dict", "attach_to_doc(doc=doc)", 'job.PostProcessor = "grbl"',
-                       'get_post_processor(job, "grbl")'):
+                       'get_post_processor(job, "grbl")', "job.addObject(controller)", "job.Stock, ext, 0.0"):
             self.assertIn(needle, text)
         intro = doc.split("## Template", 1)[1].split("```python", 1)[0]
         self.assertIn("1.1.3", intro)
+        self.assertNotIn("arm64", doc)
+        self.assertNotIn("verified on", text)  # provenance belongs in the intro, not in code users copy
         self.assertIn("Profile operation in this template was NOT run", intro)
         for needle in ("findAllHoles", "PeckEnabled", "ExtraOffset"):
             self.assertIn(needle, intro)
