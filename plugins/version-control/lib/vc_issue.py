@@ -126,7 +126,7 @@ def draft(kind, title, body, plugin, repo, out):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(prog="vc-issue", description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(prog="vc-issue", description=(__doc__ or "").split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("draft")
     d.add_argument("--kind", required=True)

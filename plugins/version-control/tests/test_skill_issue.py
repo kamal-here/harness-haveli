@@ -18,7 +18,9 @@ class IssueSkill(unittest.TestCase):
         head = read().split("---")[1]
         self.assertIn("disable-model-invocation: true", head)
         self.assertIn("name: issue", head)
-        allowed = re.search(r"(?m)^allowed-tools: (.*)$", head).group(1)
+        m = re.search(r"(?m)^allowed-tools: (.*)$", head)
+        self.assertIsNotNone(m)
+        allowed = m.group(1) if m else ""
         self.assertNotIn("gh issue create", allowed)
         self.assertIn("vc-issue", allowed)
         self.assertIn("AskUserQuestion", allowed)
