@@ -1,0 +1,3 @@
+#!/bin/sh
+# design-cnc-approve: the human gate before a G-code file may be used. `approve` works only at a terminal and only after the user types the file's SHA-256. No machine access.
+d=$(cd "$(dirname "$0")" && pwd); PYRUN_STRICT=1 exec sh "$d/pyrun" "$d/../lib/cnc_approve.py" "$@"
