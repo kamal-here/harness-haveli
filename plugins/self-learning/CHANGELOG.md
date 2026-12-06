@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 - 2026-12-06
+
+### Fixed
+- `sl-review` now says, when it finds no readable transcript, that a session started in a subfolder or a worktree is stored under that folder's own project path and that you pass the folder as `--project`. Before, it only said that no run was found, and a review of a worktree session looked broken.
+
 ## 0.1.0 - 2026-12-06
 
 ### Added
