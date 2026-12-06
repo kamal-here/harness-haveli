@@ -20,7 +20,7 @@ Write a FreeCAD headless CAM script that turns one STEP file into GRBL 1.1 G-cod
    - the tool: type, diameter, flute count and the tool number;
    - the spindle speed in rpm, the cutting feed and the plunge feed in mm/min;
    - the depth of each pass and the final depth, the safe height and the clearance height;
-   - the stock size and where the work zero is (the X and Y corner, and Z at the top of the stock), which must be the zero the machine bounds use;
+   - the stock size and where the work zero is. The G-code keeps the STEP file's own origin as X0 Y0 Z0, and the script stops unless the top of the part is at Z0, the top of the stock. So ask where that origin sits on the stock; it must be the zero the machine bounds use;
    - the FreeCAD version and the command that starts it headless, because the CAM module names and properties differ between versions.
    Done when: every value is held with its unit, and the assumptions are listed.
 3. Read the machine bounds. Read `~/.config/value-harness/cnc-machine.json` (use the user's home folder as an absolute path). It is valid only when it is exactly `{"bounds_mm": {"x": [lo, hi], "y": [lo, hi], "z": [lo, hi]}}`: three axes, two finite numbers each, lo below hi, in millimetres within 10000000 of zero, no other key. Never create or edit this file: only the user may. If it is missing, unreadable or not valid, say so, and say that every result from here is NOT a pass because travel was not checked.
@@ -49,7 +49,7 @@ One outside profile with one tool. Keep the shape: header, constants, checks, bu
 """plate: GRBL 1.1 G-code for the outside profile of plate.step.
 
 Units: millimetres.
-Work zero: X and Y at the lower left corner of the stock, Z at the top of the stock; cuts go below Z0.
+Work zero: the origin of plate.step; the top of the part is at Z0, the top of the stock; cuts go below Z0.
 Settings: 3 mm end mill, tool 1, 10000 rpm, feed 600 mm/min, plunge 200 mm/min, 1 mm per pass, 3 mm deep.
 Assumed: nothing.
 FreeCAD version: 1.0
@@ -79,6 +79,7 @@ STEP_DOWN = 1.0         # mm per pass
 FINAL_DEPTH = 3.0       # mm below the top of the stock
 SAFE_HEIGHT = 5.0       # mm above Z0 for moves between cuts
 CLEARANCE_HEIGHT = 10.0  # mm above Z0 for moves over clamps
+TOP_TOLERANCE = 0.001   # mm the top of the part may sit from Z0
 NOTE_MAX = 90           # characters in one header comment: GRBL reads 256 bytes of a line
 
 
@@ -101,7 +102,7 @@ if CLEARANCE_HEIGHT < SAFE_HEIGHT:
 
 HEADER = [
     note("design:cam %s, units mm, GRBL 1.1" % PART),
-    note("work zero: stock top at Z0, cuts below Z0"),
+    note("work zero: the STEP origin, top of part and stock at Z0, cuts below Z0"),
     note("tool %d tool diameter %g spindle %d rpm" % (TOOL_NUMBER, TOOL_DIAMETER, SPINDLE_RPM)),
     note("feed %g plunge feed %g mm/min" % (FEED, PLUNGE_FEED)),
     note("step down %g final depth %g mm" % (STEP_DOWN, FINAL_DEPTH)),
@@ -114,6 +115,12 @@ Import.insert(STEP_FILE, doc.Name)
 models = [obj for obj in doc.Objects if obj.isDerivedFrom("Part::Feature")]
 if len(models) != 1:
     raise SystemExit("the STEP file must give exactly one solid, got %d" % len(models))
+# The G-code keeps the STEP coordinates, and the depths and heights count from Z0: the top of the part must be there.
+box = models[0].Shape.BoundBox
+if abs(box.ZMax) > TOP_TOLERANCE:
+    raise SystemExit("the top of the part is at Z%g, not Z0: move the part in the CAD file" % box.ZMax)
+HEADER.append(note("part X %g to %g, Y %g to %g, Z %g to %g mm"
+                   % (box.XMin, box.XMax, box.YMin, box.YMax, box.ZMin, box.ZMax)))
 
 job = PathJob.Create("Job", models)
 tool = PathToolBit.Factory.Create("endmill")

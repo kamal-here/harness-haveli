@@ -50,6 +50,15 @@ def constants(tree):
 
 
 SET = []  # (property, value) for every property the template sets on a stand-in, in order
+PART_TOP = [0.0]  # Z of the top of the stand-in part
+
+
+class Box:
+    """The bounding box of the stand-in part: 100 x 50 x 6 mm with its top at PART_TOP."""
+
+    def __init__(self):
+        self.XMin, self.XMax, self.YMin, self.YMax = -50.0, 50.0, -25.0, 25.0
+        self.ZMin, self.ZMax = PART_TOP[0] - 6.0, PART_TOP[0]
 
 
 class Anything:
@@ -63,6 +72,8 @@ class Anything:
             raise AttributeError(name)
         if name == "setExpression":
             return lambda prop, expression: SET.append(("expression " + prop, expression))
+        if name == "BoundBox":
+            return Box()
         return Anything()
 
     def __setattr__(self, name, value):
@@ -92,11 +103,12 @@ def fake_modules():
     return out
 
 
-def run_template(folder, **dims):
-    """Run the template's own control flow in `folder`, with some constants changed.
+def run_template(folder, top=0.0, **dims):
+    """Run the template's own control flow in `folder`, with some constants changed and the part's top at `top`.
 
     Returns (stop message or None, text of the .nc file or None). The CAM work is not modelled.
     """
+    PART_TOP[0] = top
     tree = ast.parse(template())
     for node in constants(tree):
         name = node.targets[0].id
@@ -141,7 +153,7 @@ class CamSkill(unittest.TestCase):
 
     def test_asks_for_every_tool_feed_and_depth_value_instead_of_guessing(self):
         self.has(2, "tool", "feed", "depth", "spindle", "work zero", "do not guess", "assumption", "25.4",
-                 "no unit", "FreeCAD version")
+                 "no unit", "FreeCAD version", "STEP file's own origin", "top of the part is at Z0")
 
     def test_reads_the_user_machine_bounds_and_never_writes_them(self):
         self.has(3, "~/.config/value-harness/cnc-machine.json", "bounds_mm", "lo", "hi", "Never create or edit",
@@ -216,6 +228,19 @@ class CamTemplate(unittest.TestCase):
 
     def test_stops_when_the_clearance_height_is_below_the_safe_height(self):
         self.stops(CLEARANCE_HEIGHT=2.0)
+
+    def test_stops_unless_the_top_of_the_part_is_at_z0(self):
+        # the depths and heights count from Z0, and the G-code keeps the STEP coordinates
+        self.stops(top=6.0)
+        self.stops(top=-6.0)
+        self.stops(top=0.01)
+        message, written = self.run_in_new_folder(top=0.0005)
+        self.assertIsNone(message)
+        self.assertIsNotNone(written)
+
+    def test_header_gives_the_part_extents_in_the_gcode_coordinates(self):
+        _, written = self.run_in_new_folder()
+        self.assertIn("(part X -50 to 50, Y -25 to 25, Z -6 to 0 mm)", written.splitlines())
 
     def test_the_agreed_settings_write_one_nc_file_with_the_settings_on_top(self):
         message, written = self.run_in_new_folder()
