@@ -6,9 +6,9 @@ No skill, agent or page of this plugin has been tried live yet. The tests cover 
 
 ## Read this first: physical safety
 The G-code parts of this plugin (`design-gcode-check`, the hook, `design-cnc-approve`, `/design:cam`, `/design:cnc-release`) can lower the chance that a bad file reaches a machine. They cannot make a job safe.
-- The checker proves only the rules it lists. A `PASS` never means that a file is safe. It does not know your work zero, tool, stock, clamps, offsets or controller settings. It assumes the tool starts inside the bounds you give.
+- The checker proves only the rules it lists. A `PASS` never means that a file is safe. It does not know your work zero, tool, stock, clamps, offsets or controller settings. It assumes the tool starts inside the bounds you give, that the controller is in G94 (feed per minute) with no G92 offset left over, and that the work zero and stored offsets are what you mean.
 - The approval record is plain JSON. Any process that can write to its folder can forge one. A pseudo terminal (the `script` command, expect, a pty library) passes the terminal test and can type the hash, which anyone who can read the file can compute. The gate stops an accident or a piped run. It does not stop a program that tries to get round it.
-- The approval is always typed by you, in your own terminal. No agent runs `approve`, and `/design:cnc-release` has no permission to. If an agent asks you to paste the hash for it, do not.
+- The approval is always typed by you, in your own terminal. No agent should run `approve`: `/design:cnc-release` is told not to and does not have it pre-approved, and `approve` refuses when stdin and stdout are not a terminal. These are instructions and a terminal test, not a lock. If an agent asks you to paste the hash for it, do not.
 - FreeCAD, CadQuery, Manim and Kokoro were never run by this plugin's tests or by its author. The `cad-model`, `cam` and `video-explainer` scripts are written and read back only. The live try (slice DV8) has not happened.
 - The hook sees only files that Claude writes with Write, Edit or MultiEdit. A file made by a shell command, a FreeCAD run or a download is not seen. Run `design-gcode-check` on it yourself.
 
@@ -126,13 +126,13 @@ Both the hook and `design-cnc-approve` read the travel of your machine from one 
 The values are millimetres in work coordinates, two finite numbers for each axis with `lo` below `hi`. It must be exactly that object. It is refused when it is over 4096 bytes, a hard link, behind a link, or inside the project. Only you may create or edit it, and an agent must not write it. Without it the hook says that travel was not checked, and `approve` refuses.
 
 ### The G-code hook
-After Claude writes a `.nc`, `.gcode`, `.ngc` or `.tap` file with Write, Edit or MultiEdit, a PostToolUse hook runs the checker on it and adds the result to Claude's context. It reports and never blocks, and it changes no file. It starts with:
+After Claude writes a `.nc`, `.gcode`, `.ngc` or `.tap` file with Write, Edit or MultiEdit, a PostToolUse hook runs the checker on it and adds the result to Claude's context. It reports and never blocks, and it changes no file. Its message begins with a line that names the file, then one verdict line:
 - `FAIL:` and the findings, or
 - `PASS:` when there is no finding and the travel was checked, or
 - `NOT a pass:` when there is no finding but the bounds file was missing or refused, or
 - `NOT checked:` for a file over 2 MiB or 100000 lines, a link, a hard link, a file that is not a regular file, one it cannot read, or a failure of the hook.
 
-It says nothing for other files, so silence on a G-code file never happens, but no message on any other file means nothing was checked. It sees only files written with Write, Edit or MultiEdit. A file that a shell command or another program wrote is not seen. It is not tried live.
+It says nothing for other files. It also says nothing for bad input, a missing file or an event over 64 MiB, so no message means nothing was checked. It sees only files written with Write, Edit or MultiEdit. A file that a shell command or another program wrote is not seen. It is not tried live.
 
 ## Skills
 | Call | Who starts it | What it does |
@@ -148,7 +148,7 @@ It says nothing for other files, so silence on a G-code file never happens, but 
 | `/design:cnc-release <part.nc>` | you | shows the checker report, the file hash and your machine bounds, then hands the approval to you: you type the hash with `design-cnc-approve approve` in your own terminal |
 | `/design:video-explainer <topic or file>` | you | writes a Manim script and narration text, reports the missing tools and the render and voice cost, and renders only after a yes, with local Kokoro voice run offline |
 
-`/design:cnc-release` may run only `design-cnc-approve report` and `design-cnc-approve check`. It cannot run `approve`.
+`/design:cnc-release` has only `design-cnc-approve report` and `design-cnc-approve check` pre-approved, and its text bars `approve`. Pre-approval is not a lock: the skill is told never to run `approve`, and `approve` itself refuses without a terminal, but a pseudo terminal passes that test.
 
 `/design:ui-variants` records the pick with `util-state`, so it needs the `utility` plugin and a work folder. If that command fails, the skill keeps the variant files and stops.
 
