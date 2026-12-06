@@ -11,5 +11,7 @@
     "planning",
     "slices",
     "review"
-  ]
+  ],
+  "homepage": "https://github.com/kamal-here/claude_plugin_marketplace/tree/main/plugins/workflow",
+  "repository": "https://github.com/kamal-here/claude_plugin_marketplace"
 }
