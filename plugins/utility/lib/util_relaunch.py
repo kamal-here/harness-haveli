@@ -773,6 +773,20 @@ def _timestamp():
     return time.strftime("%Y%m%dT%H%M%S")
 
 
+def _install_file(src, dst, mode):
+    """Copy src to dst through a temp file and a rename, so dst is a new file, never a rewritten one.
+    A shell reads its script as it runs: rewriting the launcher in place under a running claude-session makes that
+    shell resume in the middle of the new text and fail with a syntax error. A rename leaves the running copy alone."""
+    tmp = "%s.tmp.%d" % (dst, os.getpid())
+    try:
+        shutil.copyfile(src, tmp)
+        os.chmod(tmp, mode)
+        os.replace(tmp, dst)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
 def cmd_install(args):
     home = os.path.expanduser("~")
     rc = args.rc or default_rc(args.shell, home)
@@ -801,8 +815,7 @@ def cmd_install(args):
             return 0
         if not args.uninstall:
             os.makedirs(dest_dir, exist_ok=True)
-            shutil.copyfile(os.path.join(PLUGIN_ROOT, "bin", script), dest)
-            os.chmod(dest, 0o755)
+            _install_file(os.path.join(PLUGIN_ROOT, "bin", script), dest, 0o755)
             sd = state_dir()
             os.makedirs(sd, exist_ok=True)
             with open(os.path.join(sd, "plugin-root"), "w", encoding="utf-8") as fh:
@@ -810,10 +823,9 @@ def cmd_install(args):
             print("launcher: %s" % dest)
             if args.shell != "pwsh":
                 os.makedirs(hdir, exist_ok=True)
-                shutil.copyfile(os.path.join(PLUGIN_ROOT, "lib", "relaunch_argv.py"),
-                                os.path.join(hdir, "relaunch_argv.py"))
-                shutil.copyfile(os.path.join(PLUGIN_ROOT, "bin", "pyrun"), os.path.join(hdir, "pyrun"))
-                os.chmod(os.path.join(hdir, "pyrun"), 0o755)
+                _install_file(os.path.join(PLUGIN_ROOT, "lib", "relaunch_argv.py"),
+                              os.path.join(hdir, "relaunch_argv.py"), 0o644)
+                _install_file(os.path.join(PLUGIN_ROOT, "bin", "pyrun"), os.path.join(hdir, "pyrun"), 0o755)
                 print("helper: %s" % hdir)
         if changed:
             if exists:

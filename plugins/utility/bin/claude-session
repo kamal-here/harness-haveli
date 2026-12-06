@@ -13,6 +13,11 @@
 # refused. With no helper outside the project, the launcher says so and does not relaunch.
 # The tools it calls itself (dirname, cat, mkdir, mv, stty, sh) come from /usr/bin and /bin first; claude itself
 # runs with your own PATH.
+# The whole body below is one { } group, so the shell reads all of it before running any of it. A shell reads a
+# script as it runs; without the group, an install-wrapper that rewrote this file while claude was running made the
+# shell resume in the middle of the new text (syntax error near unexpected token). install-wrapper also now
+# replaces the file by rename, so a running copy is never touched.
+{
 user_path=$PATH
 safe_path=/usr/bin:/bin:$PATH
 PATH=$safe_path
@@ -144,3 +149,4 @@ while [ -f "$state/$$.argv" ] && [ "$n" -lt 3 ]; do
   rc=$?
 done
 exit $rc
+}

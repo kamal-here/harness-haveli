@@ -35,6 +35,20 @@ fi
 exit 0
 '''
 
+# like FAKE, but its first run rewrites the launcher in place (longer file, same inode) before asking for the relaunch,
+# the way an install-wrapper that copied over a running launcher used to
+FAKE_REWRITES_LAUNCHER = r'''#!/bin/sh
+PATH=/usr/bin:/bin
+n=$(cat "$FAKE_DIR/count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_DIR/count"
+{ for a in "$@"; do printf '%s\0' "$a"; done; printf '\n'; } >> "$FAKE_DIR/argv.log"
+if [ "$n" -eq 1 ]; then
+  { printf '# padding that moves every later byte of the script, to break a stale read offset\n'; cat "$LAUNCHER_COPY"; } > "$LAUNCHER_COPY.new"
+  cat "$LAUNCHER_COPY.new" > "$LAUNCHER_COPY"
+  cp "$FAKE_DIR/request.json" "$XDG_STATE_HOME/claude-utility/relaunch/$CLAUDE_UTILITY_LAUNCHER_PID.argv"
+fi
+exit 0
+'''
+
 EVIL_HELPER = '''import os, sys
 open(os.environ["EVIL_MARKER"], "w").write("ran")
 print("-n pwned")
@@ -231,6 +245,32 @@ class InstallerCopiesHelperTests(Base):
         launcher = os.path.join(self.home, ".local", "bin", "claude-session")
         p = self.run_launcher(launcher)
         self.assertEqual(self.runs(), 2, p.stderr)
+        self.assertEqual(self.relaunched_argv(), self.request)
+
+    def test_reinstall_replaces_the_launcher_by_rename_and_leaves_no_temp_file(self):
+        self.cli("bash")
+        launcher = os.path.join(self.home, ".local", "bin", "claude-session")
+        with open(launcher, "a") as fh:
+            fh.write("# local edit\n")
+        held = open(launcher, "rb")  # stands in for a running shell that has this file open
+        self.addCleanup(held.close)
+        old_text = held.read()
+        self.assertEqual(self.cli("bash").returncode, 0)
+        with open(launcher, "rb") as fh, open(LAUNCHER, "rb") as want:
+            self.assertEqual(fh.read(), want.read())
+        held.seek(0)
+        self.assertEqual(held.read(), old_text)  # the file the old shell holds was not rewritten
+        self.assertEqual([n for n in os.listdir(os.path.dirname(launcher)) if ".tmp." in n], [])
+        self.assertEqual([n for n in os.listdir(self.helper_dir()) if ".tmp." in n], [])
+
+    def test_launcher_survives_being_rewritten_in_place_while_claude_runs(self):
+        launcher = self.launcher_copy(os.path.join(self.t, "bin"))
+        self.install_helper(os.path.join(self.home, ".local", "share", "claude-utility"))
+        with open(os.path.join(self.fake, "bin", "claude"), "w") as fh:
+            fh.write(FAKE_REWRITES_LAUNCHER)
+        p = self.run_launcher(launcher, LAUNCHER_COPY=launcher)
+        self.assertEqual(p.stderr, "")
+        self.assertEqual(self.runs(), 2)
         self.assertEqual(self.relaunched_argv(), self.request)
 
     def test_dry_run_copies_nothing_and_powershell_needs_no_helper(self):
