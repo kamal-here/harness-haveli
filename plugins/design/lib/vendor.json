@@ -1,1 +1,1 @@
-{"modules": ["safefs"]}
+{"modules": ["hookio", "safefs"]}
