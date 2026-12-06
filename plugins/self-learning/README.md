@@ -127,7 +127,7 @@ sl-review AGENT [--wait] [--data DIR] [--project DIR]
 - It starts `claude` in safe and restricted mode, with tools Read, Grep and Glob, in an empty temporary folder, for at most 300 seconds.
 - Only drafts that pass `sl-gate` are written, at project level, under `.claude/self-learning/<id>-<project name>/_drafts/`. Nothing is verified or promoted.
 - At most 3 reviews in any 24 hours and 120 minutes apart, over all agents and projects. A failed review counts. `PAUSE` stops it.
-- It does not see sessions started in a subfolder or a worktree.
+- It does not see sessions started in a subfolder or a worktree under the main project. Pass that folder as `--project` to review its runs.
 - No hook starts it. Without `--project` and `CLAUDE_PROJECT_DIR`, the current folder is used.
 
 Exit codes: 0 started or done, 1 nothing done, 2 refused, usage, `claude` or file error.
