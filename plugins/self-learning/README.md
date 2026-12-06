@@ -63,14 +63,15 @@ The data folder of an installed copy is normally `~/.claude/plugins/data/self-le
 A money path is an agent that touches money, trading, payments, credentials or broker keys. An agent counts as one when any of these holds:
 - its `GOAL.md` in the data folder is missing, unreadable or lacks the plain line `money_path: false` in its frontmatter;
 - the data folder holds a stored money-path record for its name;
-- the project's `.claude/agents/<name>.md` says, or may say, money path.
+- the project's `.claude/agents/<name>.md` says, or may say, money path. A command that is given no project cannot see this file.
 
 `sl-compile` writes the record for a money-path agent. `sl-promote` and `sl-verify check` also write it when they find that `GOAL.md` says money path. No command of the plugin removes it, and `sl-compile` then refuses `money_path: false` for that name.
 
 For a money path:
-- promote and rollback work only for a person at a terminal, who types the first 8 characters of the lesson's sha256. A rollback shows what it removes and brings back first. A rollback of a lesson that was promoted as money path asks too.
+- promote and rollback ask at a terminal for the first 8 characters of the lesson's sha256. A pseudo terminal can fake this. A rollback shows what it removes and brings back first. A rollback of a lesson that was promoted as money path asks too.
 - the trust level is always `manual`.
 - `sl-review` still runs, because it writes drafts only.
+- **`sl-curate --apply` asks nothing at a terminal.** It moves a due money-path lesson out of `learned/` like any other. The permission rules above do not cover it.
 
 Run these commands from your own terminal, outside Claude Code, by full path: `<plugin folder>/bin/sl-promote`, with `--data` and `--project`. The `learning` skill prints the filled-in command.
 
