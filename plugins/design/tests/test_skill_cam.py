@@ -17,7 +17,7 @@ import gcode_check  # noqa: E402
 
 SKILL = os.path.join(PLUGIN, "skills", "cam", "SKILL.md")
 MODULES = ["FreeCAD", "Import", "Path", "Path.Main", "Path.Main.Job", "Path.Op", "Path.Op.Profile", "Path.Post",
-           "Path.Post.Processor", "Path.Tool", "Path.Tool.Bit", "Path.Tool.Controller"]
+           "Path.Post.Processor", "Path.Tool", "Path.Tool.toolbit", "Path.Tool.Controller"]
 
 
 def read():
@@ -303,9 +303,24 @@ class CamTemplate(unittest.TestCase):
         names = sorted(a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names)
         for name in names:
             self.assertTrue(name in ("os", "re") or name.split(".")[0] in ("FreeCAD", "Import", "Path"), name)
-        self.assertFalse([n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)])
+        froms = [(n.module, [a.name for a in n.names]) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
+        self.assertEqual(froms, [("Path.Tool.toolbit", ["ToolBit"])])  # FreeCAD 1.1 has no Path.Tool.Bit
         for banned in ("subprocess", "socket", "urllib", "shutil", "ctypes"):
             self.assertNotIn(banned, names)
+
+    def test_names_are_the_freecad_1_1_ones_and_the_text_says_what_was_verified(self):
+        text, doc = template(), read()
+        self.assertNotIn("Path.Tool.Bit", text)
+        self.assertNotIn("Factory.Create", text)
+        self.assertNotIn("FreeCAD 1.0", doc)
+        for needle in ("ToolBit.from_dict", "attach_to_doc(doc=doc)", 'job.PostProcessor = "grbl"',
+                       'get_post_processor(job, "grbl")'):
+            self.assertIn(needle, text)
+        intro = doc.split("## Template", 1)[1].split("```python", 1)[0]
+        self.assertIn("1.1.3", intro)
+        self.assertIn("Profile operation in this template was NOT run", intro)
+        for needle in ("findAllHoles", "PeckEnabled", "ExtraOffset"):
+            self.assertIn(needle, intro)
 
     def test_header_states_units_work_zero_settings_and_that_it_was_not_run(self):
         doc = ast.get_docstring(ast.parse(template()))
