@@ -1,6 +1,6 @@
 # value-ledger
 
-Token use, model mix, cost and outcomes per session, read from your Claude Code transcripts. It all stays on your machine. Version 0.1.0. Python 3.9 stdlib only.
+Token use, model mix, cost and outcomes per session, read from your Claude Code transcripts. It all stays on your machine. Version 0.2.0. Python 3.9 stdlib only.
 
 ## Install
 ```sh
@@ -40,7 +40,7 @@ Cost comes from `data/prices.json`, USD per million tokens, dated from 2026-11-1
 - `vl-html --data DIR [--days N] [--prices FILE] --out FILE` writes the report and payoff as one self-contained HTML page: inline CSS and SVG, no script, no external link, font or image. It writes one local file with mode 0600 and never opens or uploads it. It refuses a link, a directory or a path inside the data folder.
 
 ## Skills and agent
-All four skills are user-invoked and run `vl-ingest` first where they read the ledger.
+`report` and `payoff` are model-invoked: you can type them, and Claude can also start them for a matching request. `log` and `html` are user-invoked: only you start them. The skills that read the ledger run `vl-ingest` first.
 
 | Skill | Does |
 |---|---|

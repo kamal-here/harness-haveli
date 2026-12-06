@@ -22,8 +22,8 @@ Write nothing without the user's explicit approval. Silence, or an answer to ano
    - the model and effort, from the table below;
    - the persona: tone, priorities and what it must never do.
    Done when: you hold an answer for each item.
-2. Look for what is already there: `${CLAUDE_PLUGIN_DATA}/agents/NAME/` and `.claude/agents/NAME.md` in the project root. Tell the user what a write would replace.
-   Done when: you know which of the three files exist.
+2. Look for what is already there: `${CLAUDE_PLUGIN_DATA}/agents/NAME/` and `.claude/agents/NAME.md` in the project root. Tell the user what a write would replace. Every project shares the data folder by name. If `${CLAUDE_PLUGIN_DATA}/agents/NAME/money_path` exists, the name is a money path: tell the user, and that only `money_path: true` or another name will compile.
+   Done when: you know which of the three files exist, and whether the name is a money path.
 3. Show both drafts in full in your reply, in the shapes of `references/drafts.md`. Write no file yet.
    Done when: the reply holds SOUL.md and GOAL.md with no `<placeholder>` left.
 4. Show the three paths you will write and the `sl-compile` command of step 6. Ask with AskUserQuestion: Approve and write, Change a draft, or Stop. On a change, return to step 3.
@@ -31,7 +31,7 @@ Write nothing without the user's explicit approval. Silence, or an answer to ano
 5. Save the approved text unchanged with Write to `${CLAUDE_PLUGIN_DATA}/agents/NAME/SOUL.md` and `${CLAUDE_PLUGIN_DATA}/agents/NAME/GOAL.md`.
    Done when: both files hold the approved text.
 6. Run `sl-compile NAME --data "${CLAUDE_PLUGIN_DATA}" --project "ROOT" --model MODEL --effort EFFORT --description 'TEXT'`. `ROOT` is the absolute path of the project root. Keep quotes, `$` and backticks out of `TEXT`. For other tools than the default, add `--tools Read,Grep,...`.
-   If it asks for `--allow-wide-tools` or `--overwrite`, name the tools or the file, ask, and add the flag only after the user says yes to that. Any other refusal: fix the cause. A changed draft goes through step 4 again.
+   If it asks for `--allow-wide-tools` or `--overwrite`, name the tools or the file, ask, and add the flag only after the user says yes to that. If it says the name is already a money path, the user decides: keep `money_path: true`, or take another name. Never delete or edit a file to get past it. Any other refusal: fix the cause. A changed draft goes through step 4 again.
    Done when: it prints `wrote` and the path of `.claude/agents/NAME.md`.
 7. Report the three paths, model and effort, tools, and whether it is money path (manual only). Say that a new session loads the agent. End with `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`.
    Done when: the reply holds those items and one status word.

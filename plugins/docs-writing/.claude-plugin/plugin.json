@@ -1,6 +1,6 @@
 {
   "name": "docs-writing",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Write plain docs: lint prose, compile release notes, audit a CLAUDE.md, and rewrite, explain or shape text without inventing facts.",
   "author": {
     "name": "value-harness"

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 - 2026-12-06
+
+### Changed
+- Trimmed the docs-reviewer description to the new token target, and made `ste`, `article` and `claude-md` model-invoked with new descriptions, input prompts and eval cases. `explain` stays user-invoked with its old description.
+
 ## 0.1.0 - 2026-11-25
 
 ### Added

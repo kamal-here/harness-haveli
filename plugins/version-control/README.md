@@ -32,9 +32,9 @@ Claude never merges into `main` and never pushes. The skills prepare work and pr
 | `commit` | model | Conventional Commit, why-body, no trailers, explicit paths; `vc-msglint` checks it |
 | `pr` | model | What changed, Evidence, **Merge Danger**; local mode writes the message and prints `git merge --no-ff -F <file> <branch>` |
 | `merge-conflict` | model | resolves conflicts on a feature branch, then continues |
-| `branch` | `/version-control:branch` | `<type>/<user>/<area>/<slug>` from `main` (or `origin/main` with a remote) |
+| `branch` | model | `<type>/<user>/<area>/<slug>` from `main` (or `origin/main` with a remote) |
 | `clean-gone` | `/version-control:clean-gone` | lists branches with a gone upstream, asks, then `git branch -d` |
-| `worktree` | `/version-control:worktree` | add, list, remove under `.claude/worktrees/`; never force-removes |
+| `worktree` | model | add, list, remove under `.claude/worktrees/`; never force-removes |
 | `release` | `/version-control:release` | version from Conventional Commits, notes, a tag; you push |
 | `repo-bootstrap` | `/version-control:repo-bootstrap` | `git init -b main`, `.gitignore`, bootstrap commit, first branch |
 | `vc-setup` | `/version-control:vc-setup` | proposes the sandbox that blocks writes to the refs and reflogs of `main`, `master` and every `vc.protected` branch, to `packed-refs`, the guard's data folder and the plugin folder; writes only after you choose a file |

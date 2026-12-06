@@ -1,7 +1,7 @@
 {
   "name": "self-learning",
   "version": "0.1.0",
-  "description": "Learning agents for Claude Code, first part: a local journal of subagent runs with turn and tool counters per agent.",
+  "description": "Learning agents for Claude Code: a local run journal, agents with a persona and goal, and draft-first lessons that you approve. A stored lesson is not yet given to an agent.",
   "author": {
     "name": "value-harness"
   },

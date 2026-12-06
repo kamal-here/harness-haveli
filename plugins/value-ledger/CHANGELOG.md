@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 - 2026-12-06
+
+### Changed
+- Trimmed the value-analyst description and made `report` and `payoff` model-invoked with new descriptions, a confirm step before the ledger write and eval cases.
+
 ## 0.1.2 - 2026-11-25
 
 ### Fixed
