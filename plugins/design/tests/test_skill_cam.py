@@ -49,13 +49,23 @@ def constants(tree):
                 isinstance(t, ast.Name) and t.id.isupper() for t in node.targets)]
 
 
+SET = []  # (property, value) for every property the template sets on a stand-in, in order
+
+
 class Anything:
-    """Stands in for a FreeCAD object: every call and attribute gives another one, post export gives G-code."""
+    """Stands in for a FreeCAD object: every call and attribute gives another one, post export gives G-code.
+
+    Each property set on it is logged in SET, so a test can see the values that would reach FreeCAD.
+    """
 
     def __getattr__(self, name):
         if name.startswith("__"):
             raise AttributeError(name)
         return Anything()
+
+    def __setattr__(self, name, value):
+        SET.append((name, value))
+        object.__setattr__(self, name, value)
 
     def __call__(self, *args, **kwargs):
         return Anything()
@@ -91,7 +101,8 @@ def run_template(folder, **dims):
         if name in dims:
             node.value = ast.copy_location(ast.Constant(dims.pop(name)), node.value)
     assert not dims, "no such constant: %s" % sorted(dims)
-    names = {"__name__": "__main__", "__file__": os.path.join(folder, "plate.py")}
+    del SET[:]
+    names ={"__name__": "__main__", "__file__": os.path.join(folder, "plate.py")}
     message = None
     with mock.patch.dict(sys.modules, fake_modules()), contextlib.redirect_stdout(io.StringIO()):
         try:
@@ -175,6 +186,20 @@ class CamTemplate(unittest.TestCase):
         message, written = self.run_in_new_folder(**case)
         self.assertIsNotNone(message, case)
         self.assertIsNone(written, case)
+
+    def last_set(self, name):
+        values = [value for prop, value in SET if prop == name]
+        self.assertTrue(values, "%s is never set" % name)
+        return values[-1]
+
+    def test_feeds_reach_freecad_in_mm_per_minute(self):
+        # FreeCAD keeps a speed in mm/s: a bare 600 would post as F36000
+        self.run_in_new_folder()
+        self.assertEqual(self.last_set("HorizFeed"), "600.0 mm/min")
+        self.assertEqual(self.last_set("VertFeed"), "200.0 mm/min")
+        self.run_in_new_folder(FEED=1500.0, PLUNGE_FEED=300.0)
+        self.assertEqual(self.last_set("HorizFeed"), "1500.0 mm/min")
+        self.assertEqual(self.last_set("VertFeed"), "300.0 mm/min")
 
     def test_the_agreed_settings_write_one_nc_file_with_the_settings_on_top(self):
         message, written = self.run_in_new_folder()

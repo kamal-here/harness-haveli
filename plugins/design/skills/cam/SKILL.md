@@ -120,8 +120,8 @@ tool = PathToolBit.Factory.Create("endmill")
 tool.Diameter = TOOL_DIAMETER
 controller = PathToolController.Create("TC", tool, TOOL_NUMBER)
 controller.SpindleSpeed = SPINDLE_RPM
-controller.HorizFeed = FEED
-controller.VertFeed = PLUNGE_FEED
+controller.HorizFeed = "%s mm/min" % FEED  # a bare number is read as mm/s, 60 times too fast
+controller.VertFeed = "%s mm/min" % PLUNGE_FEED
 
 op = PathProfile.Create("Profile")
 op.ToolController = controller
