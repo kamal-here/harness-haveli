@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 - 2026-12-06
+
+### Fixed
+- `/design:ui-variants` now keeps the variant you pick: `design-variants clean --out DIR --keep a|b|c` copies it to `chosen.html` before it deletes the rest, and refuses with nothing deleted when the pick is missing, linked, unreadable, over 1 MiB or `chosen.html` already exists. Before, picking a variant deleted all three files, including the one you chose.
+- The `/design:cam` template now uses the FreeCAD 1.1 names for the tool bit, the tool controller, the zero-margin stock and the grbl post processor, which a live run on FreeCAD 1.1.3 needed for a drilling job. Before, the template used the 1.0 names and failed on 1.1.3. The template still says that its Profile operation was not run.
+
 ## 0.2.0 - 2026-12-06
 
 ### Added
