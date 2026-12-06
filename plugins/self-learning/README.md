@@ -177,7 +177,8 @@ sl-curate pin|unpin NAME --agent AGENT [--data DIR] [--project DIR]
 ```
 - A lesson is stale 14 days after its newest promotion or rollback, and due for archive after 30.
 - Without `--apply` it only reports. With it, due lessons move to `.archive/`. Nothing is deleted.
-- To bring one back, promote the archived file again with `--replace`.
+- To bring one back, promote the archived file again with `--approve` and `--replace`. The report prints its path and sha256.
+- The gate checks it again. It refuses when the journal has since dropped a row that the lesson cites.
 
 Exit codes: 0 done, 2 refused, usage or file error, or a lesson it could not curate.
 
@@ -201,9 +202,9 @@ Open in 0.1.0, to be fixed later:
 - When `claude` fails, `sl-review` prints up to 500 characters of its error text or result.
 - A full 4 MiB lesson ledger blocks rollback, while the lesson stays in `learned/`.
 - A replaced or rolled-back lesson can be promoted again with its old verifier pass.
-- The `learning` skill pre-approves `Read` with no path limit.
+- The `learning` and `agent` skills pre-approve `Read` and `Glob` with no path limit.
 - `sl-promote log` has no project column.
-- `sl-curate --apply` writes no ledger row. After archive, restore and rollback, the lesson folder can be left empty, and rolling back the older row is refused.
+- `sl-curate --apply` writes no ledger row. After archive, restore and rollback, `learned/` can be left without the lesson. If the older row had replaced an earlier version, rolling it back is then refused.
 
 By design:
 - No script can tell who typed a command or wrote a reply file. Whoever can run the commands can write a "pass" reply and pass `--approve`.
