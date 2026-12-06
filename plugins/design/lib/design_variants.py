@@ -9,7 +9,7 @@ Contract:
     Each stub links FILE by a relative path. Without --tokens, FILE is ./tokens.css when that is a regular file.
   design-variants clean --out DIR [--keep a|b|c]
     Deletes the files named in the manifest, then the manifest. Nothing else is touched and DIR stays.
-    With --keep, the chosen variant is first moved to chosen.html in DIR (refused when chosen.html exists), so it
+    With --keep, the chosen variant is first copied to chosen.html in DIR (refused when chosen.html exists), so it
     survives; the other pages and the manifest are deleted as before.
   Exit codes: 0 done, 2 bad input, usage or a refused path (one line on stderr, nothing deleted on a refusal).
 
@@ -197,14 +197,17 @@ def run_clean(out, keep=None):
             raise VariantsError("no variant-%s.html to keep, nothing deleted" % keep)
         if os.path.lexists(os.path.join(folder, CHOSEN)):
             raise VariantsError("refused: %s already exists, nothing deleted" % CHOSEN)
-    try:
-        if picked:  # the copy is whole before the original goes: a failure here leaves every page in place
+    if picked:  # the copy is whole before the original goes: a failure here leaves every page in place
+        try:
             text = safefs.read_text(folder, picked, limit=KEEP_LIMIT, errors="strict")
             print("kept %s" % safefs.write_text_atomic(folder, CHOSEN, text))
+        except (OSError, ValueError, safefs.SafeFsError) as exc:  # ValueError: not valid UTF-8
+            raise VariantsError("cannot keep %s: %s, nothing deleted" % (ascii(picked), _why(exc)))
+    try:
         for path in present + [os.path.join(folder, MANIFEST)]:
             if safefs.remove_file(folder, path):
                 print("deleted %s" % path)
-    except (OSError, ValueError, safefs.SafeFsError) as exc:  # ValueError: the pick is not valid UTF-8
+    except (OSError, safefs.SafeFsError) as exc:
         raise VariantsError("cannot delete in %s: %s" % (ascii(folder), _why(exc)))
     return 0
 

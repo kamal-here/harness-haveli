@@ -65,9 +65,9 @@ design-tokens check styles/tokens.json
 ### design-variants
 ```sh
 design-variants init --name 'Sign in' --out design-variants-out
-design-variants clean --out design-variants-out
+design-variants clean --out design-variants-out --keep b
 ```
-`init` needs a new or empty folder. Pass `--tokens FILE` to link your `tokens.css`. `clean` deletes only the files that `init` wrote and keeps the folder.
+`init` needs a new or empty folder. Pass `--tokens FILE` to link your `tokens.css`. `clean` deletes only the files that `init` wrote and keeps the folder. `--keep a|b|c` first copies that variant to `chosen.html`; without it every file goes.
 
 ### design-theme
 ```sh
