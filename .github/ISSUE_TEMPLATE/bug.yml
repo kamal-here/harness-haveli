@@ -1,0 +1,61 @@
+name: Bug report
+description: Something in a plugin does not work as described.
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Plugin
+      options:
+        - coding
+        - design
+        - docs-writing
+        - research
+        - self-learning
+        - utility
+        - value-ledger
+        - version-control
+        - workflow
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Plugin version
+      description: From the plugin's CHANGELOG.md or `claude plugin list`.
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Exact error text
+      description: Paste it as shown. Remove secrets, personal paths and email addresses first.
+      render: text
+  - type: checkboxes
+    id: clean
+    attributes:
+      label: Nothing private
+      options:
+        - label: I have not pasted any secret, token, personal path (such as /Users/name/) or email address.
+          required: true
