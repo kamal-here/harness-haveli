@@ -10,5 +10,7 @@
     "research",
     "sources",
     "citations"
-  ]
+  ],
+  "homepage": "https://github.com/kamal-here/claude_plugin_marketplace/tree/main/plugins/research",
+  "repository": "https://github.com/kamal-here/claude_plugin_marketplace"
 }

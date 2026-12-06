@@ -9,5 +9,7 @@
   "keywords": [
     "docs",
     "lint"
-  ]
+  ],
+  "homepage": "https://github.com/kamal-here/claude_plugin_marketplace/tree/main/plugins/docs-writing",
+  "repository": "https://github.com/kamal-here/claude_plugin_marketplace"
 }

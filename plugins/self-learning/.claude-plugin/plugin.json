@@ -10,5 +10,7 @@
     "learning",
     "agents",
     "journal"
-  ]
+  ],
+  "homepage": "https://github.com/kamal-here/claude_plugin_marketplace/tree/main/plugins/self-learning",
+  "repository": "https://github.com/kamal-here/claude_plugin_marketplace"
 }
