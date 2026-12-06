@@ -82,6 +82,7 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/self-learning:agent`: Use when the user wants a new agent with a goal
 - `/self-learning:learning`: Use when the user asks about agent lessons or drafts
 - `self-learning:harness-maintainer`: Use when checking the value-harness marketplace health
+- `self-learning:lesson-verifier`: Use only for the verify step of learning
 
 ## design
 - `/design:design-tokens`: Write one light and dark token file for a project and check...

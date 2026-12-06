@@ -13,7 +13,7 @@ A personal Claude Code plugin marketplace. Each plugin is judged by what it save
 | `design` | planned | UI build with taste, three-variant prototypes, diagrams, design critic. |
 | `docs-writing` | built | Output ladder (text → diagram → HTML → video), STE-style rewrite, doc lint. |
 | `research` | built | `ask` reports with quotes checked against saved pages, four tiered research agents, `note`, `intake`, `watch` (a scheduled reminder) and the `research-sources` ledger. Not yet run live. |
-| `self-learning` | planned | Agents with their own persona, goal and draft-first learning loop. |
+| `self-learning` | built | A journal of subagent runs, agents with a persona and goal, and a draft-first lesson loop with a verifier, your approval and a trust level. Lessons are stored, not yet given to agents. Not yet run live. |
 
 ## Install (local development)
 ```sh
