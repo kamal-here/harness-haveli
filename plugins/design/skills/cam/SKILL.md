@@ -126,11 +126,11 @@ controller.VertFeed = "%s mm/min" % PLUNGE_FEED
 op = PathProfile.Create("Profile")
 op.ToolController = controller
 op.Side = "Outside"
-op.StartDepth = 0
-op.FinalDepth = -FINAL_DEPTH
-op.StepDown = STEP_DOWN
-op.SafeHeight = SAFE_HEIGHT
-op.ClearanceHeight = CLEARANCE_HEIGHT
+# A new operation ties these to expressions from the job, and a recompute would put those values back: drop them first.
+for name, value in (("StartDepth", 0), ("FinalDepth", -FINAL_DEPTH), ("StepDown", STEP_DOWN),
+                    ("SafeHeight", SAFE_HEIGHT), ("ClearanceHeight", CLEARANCE_HEIGHT)):
+    op.setExpression(name, None)
+    setattr(op, name, value)
 doc.recompute()
 
 post = PathPost.PostProcessorFactory.get_post_processor(job, "grbl")

@@ -61,6 +61,8 @@ class Anything:
     def __getattr__(self, name):
         if name.startswith("__"):
             raise AttributeError(name)
+        if name == "setExpression":
+            return lambda prop, expression: SET.append(("expression " + prop, expression))
         return Anything()
 
     def __setattr__(self, name, value):
@@ -200,6 +202,20 @@ class CamTemplate(unittest.TestCase):
         self.run_in_new_folder(FEED=1500.0, PLUNGE_FEED=300.0)
         self.assertEqual(self.last_set("HorizFeed"), "1500.0 mm/min")
         self.assertEqual(self.last_set("VertFeed"), "300.0 mm/min")
+
+    def test_depths_and_heights_drop_the_job_expressions_and_hold_the_approved_values(self):
+        # FreeCAD binds them to expressions that a recompute would apply over a plain value
+        self.run_in_new_folder(STEP_DOWN=0.5, FINAL_DEPTH=4.0, SAFE_HEIGHT=6.0, CLEARANCE_HEIGHT=12.0)
+        want = {"StartDepth": 0, "FinalDepth": -4.0, "StepDown": 0.5, "SafeHeight": 6.0, "ClearanceHeight": 12.0}
+        for name, value in want.items():
+            self.assertEqual(self.last_set(name), value)
+            cleared = SET.index(("expression " + name, None))
+            last = max(i for i, (prop, _) in enumerate(SET) if prop == name)
+            self.assertLess(cleared, last, name)
+        self.assertFalse([prop for prop, value in SET if prop.startswith("expression") and value is not None])
+
+    def test_stops_when_the_clearance_height_is_below_the_safe_height(self):
+        self.stops(CLEARANCE_HEIGHT=2.0)
 
     def test_the_agreed_settings_write_one_nc_file_with_the_settings_on_top(self):
         message, written = self.run_in_new_folder()
