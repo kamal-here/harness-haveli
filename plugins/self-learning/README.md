@@ -5,7 +5,7 @@ Learning agents for Claude Code: it journals subagent runs, builds agents with a
 ## Read this first
 - **No live call has been run.** The hooks, the skills, both agents, `sl-review` and the cases in `evals/` have not been tried against a live `claude`. That check is a later step.
 - **Once the plugin is installed, every subagent run in every project is recorded** (see Hooks).
-- **A promoted lesson is stored, not yet used.** No hook, skill or agent in 0.1.0 puts lesson text into a session.
+- **A promoted lesson is stored, not yet used.** No hook, skill or agent in 0.1.0 gives it to an agent. It is still a plain file, which a session with file tools can read. The `learning` skill does show the text of a draft that you review.
 - Skill steps and agent rules are prompt text, and a model can skip them. The scripts, hooks and tool lists are the parts that run as code.
 - Read Known limits before you rely on the money-path rule.
 
