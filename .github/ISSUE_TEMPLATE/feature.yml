@@ -1,0 +1,45 @@
+name: Feature request
+description: Ask for new behaviour in a plugin.
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Plugin
+      options:
+        - coding
+        - design
+        - docs-writing
+        - research
+        - self-learning
+        - utility
+        - value-ledger
+        - version-control
+        - workflow
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you cannot do now, or what costs you time or money.
+    validations:
+      required: true
+  - type: textarea
+    id: wanted
+    attributes:
+      label: Wanted behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried
+      description: Other ways you tried to solve it, and why they fell short.
+  - type: checkboxes
+    id: clean
+    attributes:
+      label: Nothing private
+      options:
+        - label: I have not pasted any secret, token, personal path (such as /Users/name/) or email address.
+          required: true
