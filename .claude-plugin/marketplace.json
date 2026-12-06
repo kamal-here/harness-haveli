@@ -51,7 +51,7 @@
       "name": "self-learning",
       "source": "./plugins/self-learning",
       "description": "Learning agents for Claude Code: a local run journal, agents with a persona and goal, and draft-first lessons that you approve. A stored lesson is not yet given to an agent.",
-      "version": "0.1.0"
+      "version": "0.1.1"
     },
     {
       "name": "design",
