@@ -43,7 +43,9 @@ Write a FreeCAD headless CAM script that turns one STEP file into GRBL 1.1 G-cod
    Done when: the reply holds the check result or the reason there is none, the items above and one status word.
 
 ## Template
-One outside profile with one tool. Keep the shape: header, constants, checks, build, post, write. The module names are those of FreeCAD 1.0; read them against the version from step 2 and change them when it differs. The template has not been run against FreeCAD.
+One outside profile with one tool. Keep the shape: header, constants, checks, build, post, write. The module names are those of FreeCAD 1.1.3 (`freecadcmd`). Read them against the version from step 2 and change them when it differs.
+Verified on 1.1.3 by a live run of a drilling script of the same shape: the imports, the zero-margin stock lines, `job.addObject(controller)`, `ToolBit.from_dict` with `attach_to_doc(doc=doc)`, the tool controller, `job.PostProcessor = "grbl"`, `PostProcessorFactory.get_post_processor(job, "grbl")` and `post.export()`, which gave G-code. For a drill, the operation was `Path.Op.Drilling` with `op.Proxy.findAllHoles(op)`, `PeckEnabled = True` and `ExtraOffset` set to "None", "Drill Tip" or "2x Drill Tip".
+The stock lines and `job.addObject(controller)` below were taken from that working run. The Profile operation in this template was NOT run on any FreeCAD version, nor was the `endmill.fcstd` tool shape name. Lines marked `NOT run` below are unverified: run the script, read the G-code, and fix them before you trust them.
 
 ```python
 """plate: GRBL 1.1 G-code for the outside profile of plate.step.
@@ -52,7 +54,7 @@ Units: millimetres.
 Work zero: the origin of plate.step; the top of the part is at Z0, the top of the stock; cuts go below Z0.
 Settings: 3 mm end mill, tool 1, 10000 rpm, feed 600 mm/min, plunge 200 mm/min, 1 mm per pass, 3 mm deep.
 Assumed: nothing.
-FreeCAD version: 1.0
+FreeCAD version: 1.1.3
 Not run: this file was written and read back only; run it in FreeCAD, then run design-gcode-check on the output.
 """
 import os
@@ -63,8 +65,8 @@ import Import
 import Path.Main.Job as PathJob
 import Path.Op.Profile as PathProfile
 import Path.Post.Processor as PathPost
-import Path.Tool.Bit as PathToolBit
 import Path.Tool.Controller as PathToolController
+from Path.Tool.toolbit import ToolBit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PART = "plate"
@@ -123,14 +125,18 @@ HEADER.append(note("part X %g to %g, Y %g to %g, Z %g to %g mm"
                    % (box.XMin, box.XMax, box.YMin, box.YMax, box.ZMin, box.ZMax)))
 
 job = PathJob.Create("Job", models)
-tool = PathToolBit.Factory.Create("endmill")
-tool.Diameter = TOOL_DIAMETER
+for ext in ("ExtXneg", "ExtXpos", "ExtYneg", "ExtYpos", "ExtZneg", "ExtZpos"):
+    setattr(job.Stock, ext, 0.0)  # the stock is the part itself, with no margin
+toolbit = ToolBit.from_dict({"name": "3mm_Endmill", "shape": "endmill.fcstd",  # NOT run: the shape name
+                             "parameter": {"Diameter": TOOL_DIAMETER}, "attribute": {}})
+tool = toolbit.attach_to_doc(doc=doc)
 controller = PathToolController.Create("TC", tool, TOOL_NUMBER)
 controller.SpindleSpeed = SPINDLE_RPM
 controller.HorizFeed = "%s mm/min" % FEED  # a bare number is read as mm/s, 60 times too fast
 controller.VertFeed = "%s mm/min" % PLUNGE_FEED
+job.addObject(controller)
 
-op = PathProfile.Create("Profile")
+op = PathProfile.Create("Profile")  # NOT run: this operation and the lines down to recompute
 op.ToolController = controller
 op.Side = "Outside"
 # A new operation ties these to expressions from the job, and a recompute would put those values back: drop them first.
@@ -140,6 +146,8 @@ for name, value in (("StartDepth", 0), ("FinalDepth", -FINAL_DEPTH), ("StepDown"
     setattr(op, name, value)
 doc.recompute()
 
+job.PostProcessor = "grbl"
+job.PostProcessorArgs = ""
 post = PathPost.PostProcessorFactory.get_post_processor(job, "grbl")
 body = "".join(text for _, text in post.export())
 if not body.strip():

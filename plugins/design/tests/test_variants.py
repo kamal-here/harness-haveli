@@ -249,6 +249,76 @@ class CleanTest(Base):
         self.assertEqual(len(os.listdir(self.out)), 5)
 
 
+class KeepTest(Base):
+    def keep(self, letter):
+        return self.run_bin("clean", "--out", self.out, "--keep", letter)
+
+    def filled(self):
+        self.init()
+        for letter in "abc":
+            write(os.path.join(self.out, "variant-%s.html" % letter), "filled " + letter)
+
+    def test_keep_copies_the_pick_to_chosen_and_deletes_the_rest(self):
+        for letter in "abc":
+            shutil.rmtree(self.out, ignore_errors=True)
+            self.filled()
+            code, out, err = self.keep(letter)
+            self.assertEqual((code, err), (0, ""), out)
+            self.assertEqual(os.listdir(self.out), ["chosen.html"])
+            self.assertEqual(self.page("chosen.html"), "filled " + letter)
+
+    def test_bad_letter_is_refused_and_deletes_nothing(self):
+        self.filled()
+        for letter in ("d", "A", "", "ab", "../x"):
+            result = self.keep(letter)
+            self.assert_refused(result)
+            self.assertIn("--keep takes a, b or c", result[2])
+            self.assertEqual(len(os.listdir(self.out)), 5, letter)
+
+    def test_an_existing_chosen_file_is_refused(self):
+        self.filled()
+        write(os.path.join(self.out, "chosen.html"), "mine")
+        result = self.keep("a")
+        self.assert_refused(result)
+        self.assertIn("chosen.html", result[2])
+        self.assertIn("nothing deleted", result[2])
+        self.assertEqual(self.page("chosen.html"), "mine")
+        self.assertEqual(len(os.listdir(self.out)), 6)
+
+    def test_a_missing_or_linked_pick_is_refused_and_deletes_nothing(self):
+        self.filled()
+        os.remove(os.path.join(self.out, "variant-b.html"))
+        result = self.keep("b")
+        self.assert_refused(result)
+        self.assertIn("variant-b.html", result[2])
+        self.assertEqual(len(os.listdir(self.out)), 4)
+        write(self.path("outside.txt"), "mine")
+        os.symlink(self.path("outside.txt"), os.path.join(self.out, "variant-b.html"))
+        self.assert_refused(self.keep("b"))
+        self.assertEqual(len(os.listdir(self.out)), 5)
+        self.assertEqual(read(self.path("outside.txt")), "mine")
+
+    def test_a_pick_that_cannot_be_read_deletes_nothing_and_says_so(self):
+        self.filled()
+        with open(os.path.join(self.out, "variant-c.html"), "wb") as fh:
+            fh.write(b"\xff\xfe not utf-8")
+        result = self.keep("c")
+        self.assert_refused(result)
+        self.assertIn("cannot keep", result[2])
+        self.assertIn("nothing deleted", result[2])
+        self.assertEqual(len(os.listdir(self.out)), 5)
+        with open(os.path.join(self.out, "variant-c.html"), "wb") as fh:
+            fh.write(b"x" * ((1 << 20) + 1))
+        result = self.keep("c")
+        self.assertIn("cannot keep", result[2])
+        self.assertEqual(len(os.listdir(self.out)), 5)
+
+    def test_without_keep_everything_still_goes(self):
+        self.filled()
+        self.assertEqual(self.clean()[0], 0)
+        self.assertEqual(os.listdir(self.out), [])
+
+
 class SkillTest(unittest.TestCase):
     def parts(self):
         m = re.match(r"---\n(.*?)\n---\n(.*)", read(SKILL), re.S)
@@ -294,8 +364,10 @@ class SkillTest(unittest.TestCase):
         self.assertIn("not a colour swap", body)
         self.assertIn("Static HTML only", body)
 
-    def test_warns_that_clean_also_deletes_the_chosen_variant(self):
-        self.assertIn("deletes all three", self.steps()[self.step("AskUserQuestion")])
+    def test_the_pick_is_kept_through_the_keep_flag(self):
+        self.assertIn("--keep", self.steps()[self.step("design-variants clean")])
+        self.assertIn("chosen.html", self.steps()[self.step("AskUserQuestion")])
+        self.assertIn("none", self.steps()[self.step("design-variants clean")])
 
     def test_ends_with_the_status_words(self):
         for word in ("`DONE`", "DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT"):
