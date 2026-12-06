@@ -170,6 +170,18 @@ class Approve(Env):
         self.assertEqual(calls, [])
         self.assertEqual(self.record_files(), [])
 
+    def test_with_stdin_and_stdout_a_terminal_it_asks_and_writes(self):
+        # the real terminal test, unmocked, for where the pseudo terminal tests below are skipped
+        calls, out = [], io.StringIO()
+        with mock.patch.object(sys, "stdin", mock.Mock(isatty=lambda: True)), \
+                mock.patch.object(sys, "stdout", mock.Mock(isatty=lambda: True, write=out.write, flush=lambda: None)), \
+                contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch("builtins.input", lambda *a: calls.append(a) or sha(GOOD)):
+            code = cnc_approve.main(["approve", self.nc])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.record_files(), [sha(GOOD) + ".json"])
+
     def test_not_at_a_terminal_it_refuses_before_reading_anything(self):
         code, out, err, prompts = self.approve(sha(GOOD), terminal=False)
         self.assertEqual(code, 2)
@@ -310,12 +322,43 @@ class Approve(Env):
         self.assertEqual(self.record_files(), [])
 
     def test_a_bounds_file_that_changes_while_the_person_types_is_not_approved(self):
-        def swap(env):
-            env.set_config({"bounds_mm": {"x": [0, 5], "y": [0, 5], "z": [-1, 1]}})
+        # wider bounds still pass the checker, so only the bounds comparison can stop this one
+        for doc in ({"bounds_mm": {"x": [0, 400], "y": [0, 200], "z": [-20, 10]}},
+                    {"bounds_mm": {"x": [0, 5], "y": [0, 5], "z": [-1, 1]}}):
+            self.set_config(BOUNDS)
+
+            def swap(env, doc=doc):
+                env.set_config(doc)
+                return sha(GOOD)
+            code, _, err, _ = self.approve(swap)
+            self.assertEqual(code, 2, doc)
+            self.assertIn("changed", err)
+            self.assertEqual(self.record_files(), [], doc)
+
+    def test_a_record_or_link_planted_while_the_person_types_is_never_written_through(self):
+        target = os.path.join(self.project, "elsewhere")
+        self.write(target, b"keep")
+        path = os.path.join(self.records, sha(GOOD) + ".json")
+
+        def plant_link(env):
+            os.makedirs(env.records, exist_ok=True)
+            os.symlink(target, path)
             return sha(GOOD)
-        code, _, err, _ = self.approve(swap)
-        self.assertEqual(code, 2)
-        self.assertEqual(self.record_files(), [])
+        code, _, err, _ = self.approve(plant_link)
+        self.assertEqual(code, 2, err)
+        self.assertTrue(os.path.islink(path))
+        with open(target, "rb") as fh:
+            self.assertEqual(fh.read(), b"keep")
+        os.remove(path)
+
+        def plant_file(env):
+            env.write(path, b"planted")
+            return sha(GOOD)
+        code, _, err, _ = self.approve(plant_file)
+        self.assertEqual(code, 2, err)
+        self.assertIn("never replaced", err)
+        with open(path, "rb") as fh:
+            self.assertEqual(fh.read(), b"planted")
 
     def test_the_record_folder_defaults_to_the_active_work_folder(self):
         self.approved()
@@ -363,15 +406,27 @@ class Approve(Env):
             self.assertEqual(json.load(fh)["file"], "a\\x1b[31mb\\x07.nc")
 
     def test_the_file_is_read_once_so_the_hash_is_of_the_bytes_that_were_checked(self):
-        real = cnc_approve.read_program
-        calls = []
+        real, real_check = cnc_approve.read_program, gcode_check.check
+        calls, checked = [], []
+        expected = real(self.nc)[1]
 
         def spy(path):
             calls.append(path)
             return real(path)
-        with mock.patch.object(cnc_approve, "read_program", spy):
-            self.approve(sha(GOOD))
+
+        def check_spy(lines, bounds):
+            checked.append(list(lines))
+            return real_check(lines, bounds)
+
+        def no_second_read(path):
+            raise AssertionError("the checker must get the lines of the bytes that were hashed, not read the file again")
+        with mock.patch.object(cnc_approve, "read_program", spy), \
+                mock.patch.object(gcode_check, "read_file", no_second_read), \
+                mock.patch.object(gcode_check, "check", check_spy):
+            code, out, err, _ = self.approve(sha(GOOD))
+        self.assertEqual(code, 0, out + err)
         self.assertEqual(len(calls), 2)  # once to check and show, once more right before the write
+        self.assertEqual(checked, [expected, expected])
 
 
 class Reading(Env):
