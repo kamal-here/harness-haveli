@@ -74,6 +74,9 @@ class CncReleaseSkill(unittest.TestCase):
     def test_checks_the_record_after_the_user_ran_it_and_does_not_overstate_it(self):
         self.has(6, "design-cnc-approve check", "APPROVED", "NOT approved", "any change to the file",
                  "not that the job is safe")
+        # a pseudo terminal or a hand-written JSON file can make a record too, so it is never called proof of a person
+        self.has(6, "which it cannot prove")
+        self.assertNotIn("shows the checker passed and a person typed", steps()[5])
         for word in ("`DONE`", "DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT"):
             self.assertIn(word, steps()[-1])
 
