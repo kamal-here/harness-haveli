@@ -18,9 +18,13 @@ All text and code here is written for value-harness. Where an idea or structure 
 | [Nimbleway/agent-skills](https://github.com/Nimbleway/agent-skills) | MIT | read-only researcher agent shape; agent memory example | research, self-learning |
 | [ComposioHQ/awesome-claude-skills](https://github.com/ComposioHQ/awesome-claude-skills) `theme-factory` | Apache-2.0 | the idea of applying a set theme to an existing artifact (behind `/design:theme`); own wording, no files or themes taken | design |
 | [humanlayer/skills](https://github.com/humanlayer/skills) `show-me` | MIT | the idea of drawing the smallest view that makes the point (behind `/design:diagram`) | design |
+| [CadQuery](https://github.com/CadQuery/cadquery) | Apache-2.0 | the public API that the scripts of `/design:cad-model` call; no file or text copied, and no script has been run against it (not in `dump/`, so the license is not checked here) | design |
+| [heygen-com/hyperframes](https://github.com/heygen-com/hyperframes) | Apache-2.0 | read for ideas on scripted explainer video behind `/design:video-explainer`; nothing copied. The clone is `dump/official-external/heygen-com_hyperframes` and its `LICENSE` is the Apache License 2.0 | design |
 
 ## Studied, not copied
 These sources have no license or a restrictive one. We read them for ideas and wrote everything ourselves: claude-remember, PostHog scouts, figma guide, claude-security, bigdata-com, the synced deep-research skill.
+
+Also in this group, for `design`: GRBL (gnea/grbl, GPL-3.0). The word table and line rules of `design-gcode-check` were checked against the GRBL v1.1 documentation and parser; no text or code was copied. FreeCAD (LGPL-2.1+) is the CAM tool that the `/design:cam` template targets: its module and property names are used as an API, no FreeCAD file or text was copied, and the template was never run against FreeCAD. Neither is in `dump/`, so this release did not re-read them and did not check their licenses; the claims come from the code docstrings.
 
 ## Installed as-is (not part of this repo)
 `security-guidance`, `pyright-lsp`, `typescript-lsp`, `clangd-lsp`, `duckdb-skills`, `chrome-devtools-mcp`, `modern-web-guidance`. Each keeps its own license.
