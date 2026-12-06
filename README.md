@@ -35,6 +35,7 @@ A local-folder marketplace loads in place. After an edit, run `/reload-plugins` 
 - **WORKDIR.** Working files live in `WORKDIR/<YYYY-MM-DD-slug>/` in each project: STATE, WORK-PLAN, handoffs, research, reports, inputs. WORKDIR is gitignored.
 - **Routing.** `plugins/utility/data/routing.json` is the one source for tiers (model + effort). Agents, the routing rule and the `delegate` skill are generated from it.
 - **Runtime.** Python 3.9 standard library only. Hooks run through `bin/pyrun`, which finds `python3`, `py -3` or `python`.
+- **Contributing.** Outside pull requests and bug reports: see `CONTRIBUTING.md`.
 
 ## Layout
 ```
