@@ -172,6 +172,10 @@ class CamSkill(unittest.TestCase):
         self.has(7, "only when the user has said that they have FreeCAD and told you to run it",
                  "Otherwise do not run it", "Never install")
 
+    def test_never_puts_a_path_that_holds_a_quote_in_a_command(self):
+        # the folder of the STEP file comes from the user, and the commands quote paths with '
+        self.has(7, "Do not use a path that holds `'` in a command, here or in step 8")
+
     def test_always_checks_the_gcode_with_design_gcode_check_and_the_bounds(self):
         self.has(8, "design-gcode-check", "--bounds", "/design:cnc-release")
         self.assertIn("design-gcode-check", read())
