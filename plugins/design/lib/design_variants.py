@@ -7,8 +7,10 @@ Contract:
     N is the screen name, 1 to 80 printable characters. DIR must be missing or empty. Writes index.html (the three
     variants side by side), variant-a.html, variant-b.html, variant-c.html and the manifest .design-variants.json.
     Each stub links FILE by a relative path. Without --tokens, FILE is ./tokens.css when that is a regular file.
-  design-variants clean --out DIR
+  design-variants clean --out DIR [--keep a|b|c]
     Deletes the files named in the manifest, then the manifest. Nothing else is touched and DIR stays.
+    With --keep, the chosen variant is first moved to chosen.html in DIR (refused when chosen.html exists), so it
+    survives; the other pages and the manifest are deleted as before.
   Exit codes: 0 done, 2 bad input, usage or a refused path (one line on stderr, nothing deleted on a refusal).
 
 The manifest is untrusted: it may name only the four page files. Files are read, written and removed through safefs,
@@ -35,6 +37,8 @@ INDEX = "index.html"
 VARIANTS = tuple(("variant-%s.html" % letter, "Variant %s" % letter.upper()) for letter in "abc")
 PAGES = (INDEX,) + tuple(name for name, _ in VARIANTS)
 MANIFEST = ".design-variants.json"
+CHOSEN = "chosen.html"
+KEEP_LIMIT = 1 << 20
 MANIFEST_LIMIT = 4096
 TOKENS = "tokens.css"
 MAX_NAME = 80
@@ -175,7 +179,9 @@ def _listed(folder):
     return files
 
 
-def run_clean(out):
+def run_clean(out, keep=None):
+    if keep is not None and keep not in ("a", "b", "c"):
+        raise VariantsError("--keep takes a, b or c")
     folder = _folder(out)
     if not os.path.isdir(folder):
         raise VariantsError("no folder %s, nothing deleted" % ascii(out))
@@ -184,11 +190,21 @@ def run_clean(out):
     for path in present:  # look at every target first, so a refusal deletes nothing
         if not _is_plain_file(path):
             raise VariantsError("refused %s: not a plain file, nothing deleted" % ascii(path))
+    picked = None
+    if keep is not None:
+        picked = os.path.join(folder, "variant-%s.html" % keep)
+        if picked not in present:
+            raise VariantsError("no variant-%s.html to keep, nothing deleted" % keep)
+        if os.path.lexists(os.path.join(folder, CHOSEN)):
+            raise VariantsError("refused: %s already exists, nothing deleted" % CHOSEN)
     try:
+        if picked:  # the copy is whole before the original goes: a failure here leaves every page in place
+            text = safefs.read_text(folder, picked, limit=KEEP_LIMIT, errors="strict")
+            print("kept %s" % safefs.write_text_atomic(folder, CHOSEN, text))
         for path in present + [os.path.join(folder, MANIFEST)]:
             if safefs.remove_file(folder, path):
                 print("deleted %s" % path)
-    except (OSError, safefs.SafeFsError) as exc:
+    except (OSError, ValueError, safefs.SafeFsError) as exc:  # ValueError: the pick is not valid UTF-8
         raise VariantsError("cannot delete in %s: %s" % (ascii(folder), _why(exc)))
     return 0
 
@@ -204,11 +220,12 @@ def main(argv=None):
     init.add_argument("--tokens", help="the tokens.css to link (default: ./tokens.css when present)")
     clean = commands.add_parser("clean", help="delete only the files init wrote")
     clean.add_argument("--out", required=True, help="the folder init wrote")
+    clean.add_argument("--keep", help="a, b or c: keep that variant as %s" % CHOSEN)
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
             return run_init(args.name, args.out, args.tokens)
-        return run_clean(args.out)
+        return run_clean(args.out, args.keep)
     except VariantsError as exc:
         print("design-variants: %s" % exc, file=sys.stderr)
         return 2
