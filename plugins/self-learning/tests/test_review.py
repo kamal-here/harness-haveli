@@ -363,6 +363,13 @@ class Evidence(Base):
         self.assertIn("readable transcript", out)
         self.assertFalse(os.path.exists(os.path.join(self.data, review.STATE)))
 
+    def test_nothing_to_review_hints_at_worktree_projects(self):
+        self.ran(keep=False)
+        code, out = self.main(AGENT, "--wait")
+        self.assertEqual(code, 1)
+        self.assertIn("subfolder or a worktree", out)
+        self.assertIn("--project", out)
+
 
 class Drafts(Base):
     def test_a_good_proposal_is_stored_where_promote_looks(self):

@@ -420,7 +420,9 @@ def _prepare(data, project, agent, now):
     _drafts_folder(data, project, agent)
     evidence, shown = _evidence(data, project, agent)
     if not shown:
-        raise Skipped("no stopped run of %s with a readable transcript of this project" % agent)
+        raise Skipped("no stopped run of %s with a readable transcript of this project. "
+                      "Runs from a session started in a subfolder or a worktree are under that folder's own "
+                      "project path: pass that folder as --project" % agent)
     claude = safefs.safe_which("claude", project_root=project, plugin_root=PLUGIN)
     if claude is None:
         raise ReviewError("no `claude` command found on PATH outside the project")
