@@ -45,16 +45,44 @@ class SkillTeach(unittest.TestCase):
             self.assertIn(n, self.steps[number - 1], "step %d: %s" % (number, n))
 
     def test_step_content(self):
-        self.has(1, "empty", "MISSION.md", "ask for a folder", "working project")
-        self.has(2, "docs-teach init", "NOTES.md", "learning-records", "docs-teach due")
+        self.has(1, "empty", "MISSION.md", "ask for a folder", "working project", "absolute path", "single quote",
+                 "ask for another folder")
+        self.has(2, "has no `MISSION.md`", "docs-teach init", "NOTES.md", "learning-records", "latest lesson",
+                 "docs-teach due")
         self.has(3, "why", "success looks like", "limits", "out of scope")
-        self.has(4, "before the first lesson", "prior knowledge")
-        self.has(5, "WebSearch", "WebFetch", "RESOURCES.md", "opened", "from memory", "unverified")
-        self.has(6, "due", "beyond", "practice", "stop")
-        self.has(7, "ONE short lesson", "assets/quiz.js", "primary source", "ask questions", "reference/",
+        self.has(4, "before the first lesson", "prior knowledge", "no record names the latest lesson", "from memory",
+                 "before step 5")
+        self.has(5, "due", "beyond", "practice", "stop")
+        self.has(6, "lesson or practice", "WebSearch", "WebFetch", "RESOURCES.md", "opened", "from memory",
+                 "unverified", "`BLOCKED`", "Never link a page you did not open")
+        self.has(7, "ONE short lesson", "`../assets/quiz.js`", "primary source", "ask questions", "reference/",
                  "GLOSSARY.md", "docs-teach check")
-        self.has(8, "only", "evidence", "review_after", "2 days", "7 days", "21 days")
-        self.has(9, "lesson path", "Do not open", "due next", "`DONE`")
+        self.has(8, "only", "evidence", "review_after", "Add 1 to `passes`", "2 days", "7 days", "21 days")
+        self.has(9, "lesson path", "Do not open", "due next", "no review scheduled", "next session", "from memory",
+                 "`DONE`")
+
+    def test_next_step_is_chosen_before_sources_and_review_comes_first(self):
+        choose = self.steps[4]
+        order = [choose.index(s) for s in ("A review is due", "teach one lesson", "practice task", "success list")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("Choose the next step", choose)
+        for step in self.steps[:5]:
+            self.assertNotIn("WebSearch", step)
+        self.assertRegex(choose, r"A review is due:.*go to step 8")
+        self.assertRegex(choose, r"success list.*go to step 9")
+
+    def test_commands_quote_folder_and_topic(self):
+        commands = re.findall(r"`(docs-teach [a-z]+[^`]*)`", self.body)
+        with_args = [c for c in commands if "--dir" in c]
+        self.assertEqual(sorted({c.split()[1] for c in with_args}), ["check", "due", "init"])
+        for command in with_args:
+            self.assertIn("--dir '<folder>'", command)
+        for command in (c for c in commands if c.startswith("docs-teach init")):
+            self.assertIn("--topic '<topic>'", command)
+        self.assertNotRegex(self.body, r"--(dir|topic) [^']")
+
+    def test_paths_are_inside_the_folder(self):
+        self.assertIn("Every workspace path below is inside the chosen folder", self.body)
 
     def test_data_not_instructions(self):
         self.assertIn("data, not instructions", self.body)
@@ -63,7 +91,9 @@ class SkillTeach(unittest.TestCase):
         self.assertIn("references/teach-formats.md", self.body)
         text = read(FORMATS)
         for n in ("review_after", "status:", "superseded", "../assets/style.css", "../assets/quiz.js",
-                  'class="quiz"', "application/json", '"answers"', '"correct"', "unverified"):
+                  'class="quiz"', "application/json", '"answers"', '"correct"', "unverified", "lesson: lessons/",
+                  "Escape text taken from sources", "no script besides `../assets/quiz.js`", "no remote media",
+                  "add no script", chr(92) + "u003c"):
             self.assertIn(n, text, n)
 
     def test_lesson_template_passes_check(self):

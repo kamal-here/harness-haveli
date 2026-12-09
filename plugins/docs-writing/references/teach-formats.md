@@ -14,7 +14,7 @@ adapted-from: mattpocock/skills teach (MIT). The ideas are theirs; the wording, 
 | `lessons/NNNN-slug.html` | One lesson. `NNNN` is the next free number, from `0001`. |
 | `reference/slug.html` | Pages to come back to: tables, steps, cheat sheets. |
 | `learning-records/NNNN-slug.md` | One thing the user has shown. |
-| `assets/` | Shared `style.css` and `quiz.js`. Reuse them; add a shared file only when two lessons need it. |
+| `assets/` | Shared `style.css` and `quiz.js`. Reuse them. Add a shared stylesheet or image only when two lessons need it; add no script. |
 
 ## Resource line
 ```markdown
@@ -26,6 +26,7 @@ For a gap with no source you could open, write `- unverified: the claim, and wha
 ```markdown
 ---
 status: active
+lesson: lessons/0001-slug.html
 passes: 1
 review_after: 2026-01-17
 ---
@@ -35,12 +36,20 @@ Evidence (2026-01-15): the question or task, and the answer in the user's words.
 
 Next: what this makes possible, or what it rules out.
 ```
+- `lesson` names the lesson the evidence is about. Leave it out when there is none.
+- The first `---` is line 1 of the file.
 - `review_after` is a real date written as `YYYY-MM-DD`. `docs-teach due` reports any other value.
 - Use `status: superseded` when a later record replaces this one. Keep the file.
 - For stated prior knowledge, write `Evidence (date): stated by the user:` and quote them.
 
 ## Lesson
 Keep a lesson short enough for one sitting. Mark an unconfirmed sentence with the word `unverified` where it stands. Link related lessons and reference pages with relative links.
+
+`docs-teach check` enforces these rules:
+- Escape text taken from sources: `&lt;` for `<` and `&amp;` for `&`. Copy no markup from a source.
+- Add no script besides `../assets/quiz.js` and the quiz data block. Add no `on...` attribute and no `javascript:` link.
+- Use no remote media, font or stylesheet, so that nothing loads from another host on open. Use no frame. A plain link to a source is fine.
+- Keep HTML comments free of markup.
 
 ```html
 <!doctype html>
@@ -72,4 +81,4 @@ Keep a lesson short enough for one sitting. Mark an unconfirmed sentence with th
 - `"correct"` is the position in `"answers"`, counted from 0. The page shuffles the order on each load.
 - Check each correct answer against a source. Nothing else checks it.
 - Write answers of similar length and form, so that none stands out.
-- Inside the JSON, write `<\/` in place of `</`, or the script block ends early.
+- Inside the JSON, write every `<` as `\u003c`, or the browser may end the script block elsewhere.

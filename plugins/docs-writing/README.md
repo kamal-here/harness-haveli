@@ -55,10 +55,16 @@ docs-teach check --dir DIR
 ```
 It handles the files of a teaching workspace.
 - `init` creates `MISSION.md`, `RESOURCES.md`, `GLOSSARY.md`, `NOTES.md`, the folders and the shared `assets/style.css` and `assets/quiz.js`. It never overwrites a file. It refuses a symlinked folder or file.
-- `due` lists learning records whose `review_after` date is today or earlier. It skips superseded records and reports a bad date.
-- `check` reports a lesson with no http(s) citation link, no link to `assets/style.css`, a script or stylesheet from another host, or a quiz without `assets/quiz.js`.
+- `due` lists learning records whose `review_after` date is today or earlier. It skips superseded records. It reports a bad date or a `review_after` line outside the front matter.
+- `check` reads each lesson and the shared files. It reports:
+  - no http(s) citation link, or no link to `assets/style.css`;
+  - any script but `assets/quiz.js` and quiz data, an `on...` attribute, a `javascript:` link or a `<base>`;
+  - remote content that loads on open, remote CSS, a frame or an embedded object;
+  - quiz markup or data that `quiz.js` cannot show;
+  - a missing shared file, or a changed `assets/quiz.js` (delete it and run `init` again);
+  - markup that the checker and a browser can read differently.
 
-`due` and `check` need a folder that holds `MISSION.md`. Exit codes: 0 clean, 1 findings, 2 usage error or refused.
+`due` and `check` need a folder that holds `MISSION.md`. A `--dir` that starts with `~` is refused. Exit codes: 0 clean, 1 findings, 2 usage error or refused.
 
 ## Skills
 
@@ -71,6 +77,7 @@ It handles the files of a teaching workspace.
 
 Limits of `teach`:
 - A lesson is only as good as its sources. `check` looks for a link; it does not open it or compare it with the claim.
+- `check` reads the HTML as text. It is a lint, not a sandbox, and it does not read `reference/` pages.
 - The quiz shuffles answer order. Nothing checks that the answer marked correct is correct.
 - Nothing sends reminders. A due review shows only when you run `teach` or `docs-teach due`.
 
