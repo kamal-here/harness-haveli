@@ -1,6 +1,6 @@
 # docs-writing
 
-Write plain docs. This plugin lints prose, writes release notes, audits a CLAUDE.md, and has skills that rewrite, explain or teach. Status: built, version 0.2.0.
+Write plain docs. This plugin lints prose, writes release notes, audits a CLAUDE.md, and has skills that rewrite, explain or teach. Status: built, version 0.3.0.
 
 ## Install
 ```sh

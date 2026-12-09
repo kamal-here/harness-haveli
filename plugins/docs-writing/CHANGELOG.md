@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 - 2026-12-09
+
+### Added
+- Added `/docs-writing:teach <topic>` and the `docs-teach` helper (`init`, `due`, `build`, `check`). The skill keeps a teaching workspace across sessions: your mission, the sources it opened, short cited lessons, reference pages and records of what you showed. Each lesson is one HTML file with a quiz that shuffles its answers, and the file runs no other script. A record has a review date, and `docs-teach due` lists the reviews that are due.
+
 ## 0.2.0 - 2026-12-06
 
 ### Changed
