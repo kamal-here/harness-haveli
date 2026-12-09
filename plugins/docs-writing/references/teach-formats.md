@@ -45,7 +45,9 @@ Next: what this makes possible, or what it rules out.
 ## Lesson
 Keep a lesson short enough for one sitting. Mark an unconfirmed sentence with the word `unverified` where it stands. Link related lessons and reference pages with relative links.
 
-`docs-teach check` enforces these rules:
+Start every lesson and reference page with the first five lines of the template below, unchanged except for `lang`. The `Content-Security-Policy` line makes the browser block inline and remote scripts and remote loads, even if source text slips in as markup.
+
+Follow these rules. `docs-teach check` reports the breaches it can find:
 - Escape text taken from sources: `&lt;` for `<` and `&amp;` for `&`. Copy no markup from a source.
 - Add no script besides `../assets/quiz.js` and the quiz data block. Add no `on...` attribute and no `javascript:` link.
 - Use no remote media, font or stylesheet, so that nothing loads from another host on open. Use no frame. A plain link to a source is fine.
@@ -56,6 +58,7 @@ Keep a lesson short enough for one sitting. Mark an unconfirmed sentence with th
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; img-src file: data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lesson 1: one win</title>
 <link rel="stylesheet" href="../assets/style.css">

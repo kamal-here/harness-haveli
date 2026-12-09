@@ -3,9 +3,15 @@
 Purpose: `docs-teach check`. A lesson is written from web sources and opened from a local file, so nothing in it may
 run, or load from another host, except the shipped assets/quiz.js.
 
+What enforces that is the Content-Security-Policy that must start every page: the browser applies it however it reads
+the rest. The other checks catch ordinary mistakes; this parser and a browser differ, so they are not a boundary.
+
 Contract:
+  head_findings(html_text) -> a finding unless the file starts with the doctype, <html>, <head>, the charset and
+      the exact POLICY.
   lesson_findings(html_text) -> list of short strings, empty when clean:
-      no http(s) citation link; no link to ../assets/style.css; any script but ../assets/quiz.js or a
+      the head_findings; no http(s) citation link; no link to ../assets/style.css; any script but ../assets/quiz.js
+      or a
       `type="application/json"` block; <base>, meta refresh, iframe/frame/object/embed; `on*` attributes;
       `javascript:` URLs; CSS `@import` or a remote url() in <style> or an attribute; remote content that loads on
       open; a stylesheet outside assets/; quiz markup quiz.js will not render, or data it will not accept; and
@@ -17,9 +23,9 @@ adapted-from: none (original implementation)
 """
 from __future__ import annotations
 
+import html
 import html.parser
 import json
-import posixpath
 import re
 
 _URL_NOISE = re.compile(r"[\x00-\x20]")
@@ -33,6 +39,17 @@ _TEXT_ATTRS = ("alt", "title", "placeholder")
 _LOADS = ("src", "srcset", "data", "poster", "background", "imagesrcset")
 _EMBEDS = ("iframe", "frame", "object", "embed")
 _NOT_LOADED_RELS = {"canonical", "alternate", "license", "author"}
+# Elements whose content a browser reads as plain text and this parser reads as markup.
+_RAW_TEXT = ("noscript", "noembed", "noframes", "xmp", "plaintext", "textarea")
+_STYLESHEET = re.compile(r"\.\./assets/[A-Za-z0-9_-]+\.css")
+
+POLICY = ("default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; img-src file: data:; "
+          "base-uri 'none'; form-action 'none'")
+# ASCII whitespace only: any other character before the policy moves it into <body>, where a browser ignores it.
+_WS = "[ \\t\\r\\n]*"
+_HEAD = re.compile("\ufeff?" + _WS.join((
+    "(?i:<!doctype html>)", '<html(?: lang="[A-Za-z0-9-]+")?>', "<head>", '<meta charset="utf-8">',
+    re.escape('<meta http-equiv="Content-Security-Policy" content="%s">' % POLICY))))
 
 
 def shown(text, limit=120):
@@ -44,10 +61,10 @@ def _external(url):
     return url.startswith(("http:", "https:", "//"))
 
 
-def _local(url):
-    """The workspace path a relative URL in lessons/ points at."""
-    url = url.strip().split("#")[0].split("?")[0]
-    return posixpath.normpath(posixpath.join("lessons", url)) if url else ""
+def head_findings(text):
+    if _HEAD.match(text):
+        return []
+    return ["does not start with the Content-Security-Policy head from the lesson template"]
 
 
 def _unescape_css(css):
@@ -106,6 +123,10 @@ class _Lesson(html.parser.HTMLParser):
             self.found.append(finding)
 
     def handle_starttag(self, tag, attrs):
+        if tag in _RAW_TEXT:
+            self.add("<%s> is not allowed" % tag)
+        if _TAGLIKE.search(self.get_starttag_text()[1:]):
+            self.add("unreadable markup (inside a tag, write < as &lt;)")
         a = {}
         for key, value in attrs:
             a.setdefault(key, value or "")  # a browser keeps the first of a repeated attribute
@@ -152,7 +173,8 @@ class _Lesson(html.parser.HTMLParser):
         marks = [m.lower() for m in classes + [a.get("id", "")]]
         marked = any(m == "quiz" or m.startswith("quiz-") for m in marks)
         if (marked and not rendered) or (tag == "input" and a.get("type", "").strip().lower() == "radio"):
-            self.add('quiz markup that quiz.js will not render (use class="quiz"): <%s>' % shown(tag, 30))
+            self.add('quiz markup that quiz.js will not render (use class="quiz" for a quiz, or rename the id '
+                     "or class): <%s>" % shown(tag, 30))
         for box in self.boxes:
             if box["tag"] == tag:
                 box["depth"] += 1
@@ -167,7 +189,7 @@ class _Lesson(html.parser.HTMLParser):
         src = a.get("src", "")
         if src and _external(src):
             self.add("external script: " + shown(src))
-        elif (kind in ("", "text/javascript") and _local(src) == "assets/quiz.js"
+        elif (kind in ("", "text/javascript") and src == "../assets/quiz.js"
               and "href" not in a and "xlink:href" not in a):
             self.quiz_js = True
         else:
@@ -177,12 +199,11 @@ class _Lesson(html.parser.HTMLParser):
         rels = set(a.get("rel", "").lower().split())
         href = a.get("href", "")
         if "stylesheet" in rels:
-            path = _local(href)
             if _external(href):
                 self.add("external stylesheet: " + shown(href))
-            elif path == "assets/style.css":
+            elif href == "../assets/style.css":
                 self.styled = True
-            elif not (path.startswith("assets/") and path.endswith(".css")):
+            elif not _STYLESHEET.fullmatch(href):
                 self.add("stylesheet outside assets/: " + shown(href))
         elif _external(href) and not (rels and rels <= _NOT_LOADED_RELS):
             self.add("remote content: <link href> " + shown(href, 80))
@@ -215,10 +236,11 @@ class _Lesson(html.parser.HTMLParser):
         if tag == "style":
             if _TAGLIKE.search(text):
                 self.add("markup inside <style>")
+            text = html.unescape(text)  # inside <svg>, a browser decodes character references here
             if "@import" in _unescape_css(text).lower() or css_remote(text):
                 self.add("CSS @import or remote url() in <style>")
             return
-        if "<!--" in text or re.search(r"</script[\s/>]", text, re.I):
+        if "<" in text:
             self.add("script text a browser may end elsewhere (in quiz data, escape every <)")
         if is_json:
             for box in self.boxes:
@@ -249,7 +271,7 @@ def lesson_findings(text):
         page.add("unclosed <script>, <style>, comment or tag")
     for box in list(page.boxes):
         page.close_box(box)
-    out = []
+    out = head_findings(text)
     if not page.cited:
         out.append("no http(s) citation link")
     if not page.styled:

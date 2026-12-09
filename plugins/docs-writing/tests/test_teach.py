@@ -15,8 +15,12 @@ NODE = shutil.which("node")
 FILES = ("MISSION.md", "RESOURCES.md", "GLOSSARY.md", "NOTES.md", "assets/style.css", "assets/quiz.js")
 DIRS = ("lessons", "reference", "learning-records", "assets")
 
-LESSON = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>t</title>
+# Written out here on purpose: a test must notice if the checker's policy is weakened.
+POLICY = ("default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; img-src file: data:; "
+          "base-uri 'none'; form-action 'none'")
+HEAD = ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<meta http-equiv="Content-Security-Policy" content="%s">\n' % POLICY)
+LESSON = HEAD + """<title>t</title>
 <link rel="stylesheet" href="../assets/style.css"></head>
 <body><h1>t</h1><p>Claim <a href="https://example.org/doc">source</a>.</p>
 <div class="quiz"><script type="application/json">[{"question":"q","answers":["a","b"],"correct":0}]</script></div>
@@ -381,6 +385,53 @@ class CheckActiveContent(CheckBase):
                  '<link rel="canonical" href="https://example.org/">')
         code, out, err = self.check(with_body(extra))
         self.assertEqual(code, 0, out + err)
+
+
+class CheckPolicy(CheckBase):
+    """The browser enforces the policy however it parses the rest, so every page must start with it."""
+
+    def test_policy_head_is_required(self):
+        meta = '<meta http-equiv="Content-Security-Policy" content="%s">\n' % POLICY
+        weak = POLICY.replace("script-src file:", "script-src file: 'unsafe-inline'")
+        for name, html in (("missing", LESSON.replace(meta, "")),
+                           ("weakened", LESSON.replace(POLICY, weak)),
+                           ("late", LESSON.replace(meta, "").replace("</head>", meta + "</head>")),
+                           ("after markup", "<p>x</p>\n" + LESSON),
+                           ("non-breaking space", LESSON.replace("<head>\n", "<head>\xa0"))):
+            code, out, err = self.check(html)
+            self.assertEqual(code, 1, "%s passed: %s%s" % (name, out, err))
+            self.assertIn("Content-Security-Policy", out, name)
+
+    def test_byte_order_mark_is_fine(self):
+        code, out, err = self.check("\ufeff" + LESSON)
+        self.assertEqual(code, 0, out + err)
+
+    def test_template_in_the_formats_file_is_clean(self):
+        doc = read(os.path.join(PLUGIN, "references", "teach-formats.md"))
+        page = re.search(r"```html\n(.*?)```", doc, re.S).group(1)
+        code, out, err = self.check(page)
+        self.assertEqual(code, 0, out + err)
+
+    def test_reference_pages_need_the_policy(self):
+        write(self.path("reference/knots.html"), "<!doctype html><p>x</p>")
+        code, out, err = run("check", "--dir", self.ws)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("reference/knots.html: ", out)
+        write(self.path("reference/knots.html"), HEAD + "<title>t</title></head><body></body></html>")
+        code, out, err = run("check", "--dir", self.ws)
+        self.assertEqual(code, 0, out + err)
+
+    def test_known_bypasses_are_flagged(self):
+        for extra in ('<script src="data:text/javascript,alert(1)//../../../assets/quiz.js"></script>',
+                      '<script src="x/../../assets/quiz.js"></script>',
+                      '<noscript><p title="</noscript><script>alert(1)</script>">x</p>',
+                      '<textarea><p title="</textarea><img src=x onerror=alert(1)>"></p>',
+                      '<xmp><p></xmp>',
+                      '<p title="</p>">x</p>',
+                      '<svg><script type="application/json"><img src=x onerror=alert(1)></script></svg>',
+                      '<svg><style>@&#105;mport "https://x.example/a.css";</style></svg>'):
+            code, out, err = self.check(with_body(extra))
+            self.assertEqual(code, 1, "%r passed: %s%s" % (extra, out, err))
 
 
 class CheckQuiz(CheckBase):

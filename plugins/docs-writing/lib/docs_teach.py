@@ -14,7 +14,8 @@ Contract:
       exit 1. Prints `nothing due` otherwise.
   docs_teach.py check --dir D
       The shared files: assets/style.css and assets/quiz.js exist, quiz.js is the shipped one, and no
-      assets/*.css loads from another host. Each lessons/*.html: the rules in teach_check.py.
+      assets/*.css loads from another host. Each lessons/*.html: the rules in teach_check.py. Each
+      reference/*.html: the Content-Security-Policy head.
   due and check need D to hold MISSION.md. A D that starts with `~` is refused.
   Exit 0 clean, 1 findings, 2 usage error or refused.
 
@@ -205,6 +206,8 @@ def check(raw_dir):
     for label, text, problem in _entries(root, "lessons", ".html"):
         count += 1
         lines += ["%s: %s" % (label, f) for f in ([problem] if problem else teach_check.lesson_findings(text))]
+    for label, text, problem in _entries(root, "reference", ".html"):
+        lines += ["%s: %s" % (label, f) for f in ([problem] if problem else teach_check.head_findings(text))]
     for line in lines:
         print(line)
     lessons = "%d lesson%s" % (count, "" if count == 1 else "s")
