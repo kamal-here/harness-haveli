@@ -6,7 +6,7 @@ only the shipped quiz script, by hash. The browser applies that however it reads
 Contract:
   build(body, name) -> the whole page. The title is the first <h1>, else `name`.
   body_of(text) -> (body, None) for a body fragment or a built page, or (None, why) for a file that build must not
-      rewrite because something would be lost.
+      rewrite because text outside the markers in <body> would be lost. A changed <head> is replaced.
 
 adapted-from: none (original implementation)
 """
@@ -22,6 +22,7 @@ ASSET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "teach_asse
 START = "<!-- teach:body -->"
 END = "<!-- /teach:body -->"
 _DOCUMENT = re.compile(r"\s*<!doctype", re.I)
+_LEAD = re.compile(r"<body>\s*\Z")
 _TAIL = re.compile(r"\s*<script>(?:(?!</script).)*</script>\s*</body>\s*</html>\s*", re.S)
 _H1 = re.compile(r"<h1[^<>]*>(.*?)</h1>", re.S | re.I)
 
@@ -61,12 +62,12 @@ def build(body, name):
 
 
 def body_of(text):
-    text = text.lstrip("﻿").replace("\r\n", "\n")
+    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     if not _DOCUMENT.match(text):
         return text.strip("\n"), None
     start, end = text.find(START), text.rfind(END)
     if start < 0 or end < start:
         return None, "a whole document; write only the body, then run docs-teach build"
-    if not _TAIL.fullmatch(text, end + len(END)):
-        return None, "text after the body markers; move it between them"
+    if not _LEAD.search(text, 0, start) or not _TAIL.fullmatch(text, end + len(END)):
+        return None, "text outside the body markers; move it between them"
     return text[start + len(START):end].strip("\n"), None

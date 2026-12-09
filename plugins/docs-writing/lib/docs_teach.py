@@ -110,7 +110,7 @@ def _workspace(raw_dir):
     return root
 
 
-def _entries(root, folder, suffix):
+def _entries(root, folder, suffix, errors="replace"):
     """Yield (name, label, text, problem) for each folder/*suffix; links and special files are reported, not read."""
     base = os.path.join(root, folder)
     if not os.path.isdir(base):
@@ -120,7 +120,9 @@ def _entries(root, folder, suffix):
             continue
         label = shown("%s/%s" % (folder, name))
         try:
-            yield name, label, safefs.read_text(root, os.path.join(base, name)), None
+            yield name, label, safefs.read_text(root, os.path.join(base, name), errors=errors), None
+        except UnicodeDecodeError:
+            yield name, label, None, "not UTF-8; save it as UTF-8"
         except safefs.SafeFsError as exc:
             yield name, label, None, "refused: %s" % exc.reason
         except OSError as exc:
@@ -175,7 +177,8 @@ def due(raw_dir, raw_today):
 def build(raw_dir):
     root = _workspace(raw_dir)
     problems = 0
-    for name, label, text, problem in _entries(root, "lessons", ".html"):
+    # Strict decoding: build writes the text back, so a replaced character would be lost for good.
+    for name, label, text, problem in _entries(root, "lessons", ".html", "strict"):
         body = None
         if not problem:
             body, problem = teach_page.body_of(text)
@@ -184,7 +187,10 @@ def build(raw_dir):
             problems += 1
             continue
         page = teach_page.build(body, name[:-len(".html")])
-        if page == text:
+        if len(page.encode("utf-8")) > safefs.DEFAULT_LIMIT:
+            print("%s: the built page would be larger than %d bytes" % (label, safefs.DEFAULT_LIMIT))
+            problems += 1
+        elif page == text:
             print("kept: " + label)
         else:
             safefs.write_text_atomic(root, os.path.join(root, "lessons", name), page)
@@ -196,6 +202,8 @@ def _page_findings(name, text):
     body, problem = teach_page.body_of(text)
     if problem:
         return [problem]
+    if len(teach_page.build(body, name[:-len(".html")]).encode("utf-8")) > safefs.DEFAULT_LIMIT:
+        return ["the built page would be larger than %d bytes" % safefs.DEFAULT_LIMIT]
     stale = [] if teach_page.build(body, name[:-len(".html")]) == text else ["not built or changed; run docs-teach build"]
     return stale + teach_check.lesson_findings(body, name.startswith("ref-"))
 
@@ -204,7 +212,7 @@ def check(raw_dir):
     root = _workspace(raw_dir)
     count = 0
     lines = []
-    for name, label, text, problem in _entries(root, "lessons", ".html"):
+    for name, label, text, problem in _entries(root, "lessons", ".html", "strict"):
         count += not name.startswith("ref-")
         findings = [problem] if problem else _page_findings(name, text)
         lines += ["%s: %s" % (label, f) for f in findings]

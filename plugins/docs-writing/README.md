@@ -57,7 +57,7 @@ docs-teach check --dir DIR
 It handles the files of a teaching workspace.
 - `init` creates `MISSION.md`, `RESOURCES.md`, `GLOSSARY.md`, `NOTES.md` and the folders. It never overwrites a file. It refuses a symlinked folder or file.
 - `due` lists learning records whose `review_after` date is today or earlier. It skips superseded records. It reports a bad date or a `review_after` line outside the front matter.
-- `build` wraps each page body in `lessons/` into one file with the style, the quiz script and a `Content-Security-Policy` line. It rewrites those files, and leaves alone any file where text would be lost.
+- `build` wraps each page body in `lessons/` into one file with the style, the quiz script and a `Content-Security-Policy` line. It rewrites those files and replaces each page's `<head>`. It leaves alone a page with text outside the body markers, one that is not UTF-8, and one too large to read back.
 - `check` reads each page. A reference page (`lessons/ref-*.html`) needs no citation. It reports:
   - a page that is not what `build` writes;
   - no http(s) citation link;

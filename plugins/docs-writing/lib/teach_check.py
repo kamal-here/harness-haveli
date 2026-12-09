@@ -26,6 +26,7 @@ import re
 _URL_NOISE = re.compile(r"[\x00-\x20]")
 _CTRL = re.compile("[%s-%s%s-%s%s%s]" % tuple(chr(c) for c in (0, 31, 127, 159, 0x2028, 0x2029)))
 _TAGLIKE = re.compile(r"<[A-Za-z!/?]")
+_DESCRIPTOR = re.compile(r"\d+(?:\.\d+)?[wx]")
 _CSS_HEX = re.compile(r"\\([0-9a-fA-F]{1,6})[ \t\r\n\f]?")
 _CSS_CHAR = re.compile(r"\\(.)", re.S)
 _CSS_URL = re.compile(r"url\(\s*(?:/\*.*?\*/\s*)*[\"']?([^\"')]*)", re.S | re.I)
@@ -36,6 +37,8 @@ _EMBEDS = ("iframe", "frame", "object", "embed")
 _NOT_LOADED_RELS = {"canonical", "alternate", "license", "author"}
 # Elements whose content a browser reads as plain text and this parser reads as markup.
 _RAW_TEXT = ("noscript", "noembed", "noframes", "xmp", "plaintext", "textarea")
+# Left open, each of these takes in the quiz script that follows the body.
+_MUST_CLOSE = ("title", "template", "svg", "math")
 
 
 def shown(text, limit=120):
@@ -52,6 +55,12 @@ def _unescape_css(css):
         code = int(match.group(1), 16)
         return chr(code) if code <= 0x10FFFF else "?"
     return _CSS_CHAR.sub(r"\1", _CSS_HEX.sub(hexed, css))
+
+
+def css_local(css):
+    """True when CSS names a file by url(): the policy loads only data: URLs."""
+    urls = (_URL_NOISE.sub("", m.group(1)).lower() for m in _CSS_URL.finditer(_unescape_css(css)))
+    return any(u and not u.startswith(("data:", "#")) and not _external(u) for u in urls)
 
 
 def css_remote(css):
@@ -95,6 +104,7 @@ class _Lesson(html.parser.HTMLParser):
         super().__init__(convert_charrefs=False)
         self.cited = self.quiz = False
         self.found = []
+        self.open = dict.fromkeys(_MUST_CLOSE, 0)
         self.boxes = []  # open class="quiz" elements, as quiz.js will see them
         self.raw = None  # (tag, is_json, text parts) inside <script> or <style>
 
@@ -103,6 +113,8 @@ class _Lesson(html.parser.HTMLParser):
             self.found.append(finding)
 
     def handle_starttag(self, tag, attrs):
+        if tag in self.open:
+            self.open[tag] += 1
         if tag in _RAW_TEXT:
             self.add("<%s> is not allowed" % tag)
         if _TAGLIKE.search(self.get_starttag_text()[1:]):
@@ -139,12 +151,17 @@ class _Lesson(html.parser.HTMLParser):
         if name == "style" or "url(" in _unescape_css(value).lower():
             if "@import" in _unescape_css(value).lower() or css_remote(value):
                 self.add("CSS @import or remote url() on <%s>" % shown(tag, 30))
+            elif css_local(value):
+                self.add("a local file does not load: url() on <%s>" % shown(tag, 30))
         loads = name in _LOADS or (name in ("href", "xlink:href") and tag not in ("a", "area", "link", "base"))
         if loads and tag != "script":
             urls = re.split(r"[\s,]+", value) if name.endswith("srcset") else [value]
             if any(_external(u) for u in urls):
                 self.add("remote content: <%s %s> %s" % (shown(tag, 30), name, shown(value, 80)))
-            elif not name.endswith("srcset") and value.strip() and not value.strip().lower().startswith(("data:", "#")):
+            elif name.endswith("srcset") and "data:" in value.lower():
+                pass  # a data: URL holds commas, so its candidates cannot be split apart
+            elif any(u and not _DESCRIPTOR.fullmatch(u) and not u.strip().lower().startswith(("data:", "#"))
+                     for u in urls):
                 self.add("a local file does not load (use inline SVG or a data: URL): " + shown(value, 80))
         if name == "srcdoc":
             self.add("srcdoc is not allowed")
@@ -183,7 +200,7 @@ class _Lesson(html.parser.HTMLParser):
             self.add("remote content: <link href> " + shown(href, 80))
 
     def handle_startendtag(self, tag, attrs):
-        if tag in ("script", "style"):  # a browser ignores the slash in HTML and opens the element
+        if tag in ("script", "style", "title", "template"):  # a browser ignores the slash and opens the element
             self.add("self-closed <%s/> is not allowed" % tag)
         self.handle_starttag(tag, attrs)
         self.handle_endtag(tag)
@@ -195,6 +212,8 @@ class _Lesson(html.parser.HTMLParser):
             self.add("unreadable markup (in text, write < as &lt;)")
 
     def handle_endtag(self, tag):
+        if self.open.get(tag):
+            self.open[tag] -= 1
         if self.raw and self.raw[0] == tag:
             self._end_raw()
         for box in list(self.boxes):
@@ -213,6 +232,8 @@ class _Lesson(html.parser.HTMLParser):
             text = html.unescape(text)  # inside <svg>, a browser decodes character references here
             if "@import" in _unescape_css(text).lower() or css_remote(text):
                 self.add("CSS @import or remote url() in <style>")
+            elif css_local(text):
+                self.add("a local file does not load: url() in <style>")
             return
         if "<" in text:
             self.add("script text a browser may end elsewhere (in quiz data, write every < as \\u003c)")
@@ -243,6 +264,9 @@ def lesson_findings(body, reference=False):
         return ["cannot parse the HTML"]
     if page.raw or page.cdata_elem or _TAGLIKE.search(page.rawdata):
         page.add("unclosed <script>, <style>, comment or tag")
+    for tag, count in page.open.items():
+        if count:
+            page.add("<%s> is not closed (in text, write < as &lt;)" % tag)
     for box in list(page.boxes):
         page.close_box(box)
     out = [] if page.cited or reference else ["no http(s) citation link"]

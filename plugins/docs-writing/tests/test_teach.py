@@ -426,6 +426,51 @@ class CheckPage(CheckBase):
                 self.assertEqual(code, 1, "%s %s: %s%s" % (name, command, out, err))
             self.assertEqual(read(self.path("lessons/0001-a.html")), text, name)
 
+    def left_alone(self, data, needle):
+        path = self.path("lessons/0001-a.html")
+        with open(path, "wb") as fh:
+            fh.write(data)
+        for command in ("build", "check"):
+            code, out, err = run(command, "--dir", self.ws)
+            self.assertEqual(code, 1, "%s: %s%s" % (command, out, err))
+            self.assertIn(needle, out, command)
+        with open(path, "rb") as fh:
+            self.assertEqual(fh.read(), data)
+
+    def test_a_page_that_is_not_utf8_is_not_rewritten(self):
+        self.left_alone(LESSON.replace("<h1>t</h1>", "<h1>Caf\u00e9</h1>").encode("cp1252"), "not UTF-8")
+
+    def test_text_before_the_start_marker_is_not_deleted(self):
+        page = self.built()
+        self.left_alone(page.replace("<body>\n", "<body>\n<p>mine</p>\n").encode("utf-8"), "outside the body markers")
+
+    def test_a_page_too_large_to_read_back_is_not_written(self):
+        self.left_alone(("<p>%s</p>\n" % ("a" * (1048576 - 2000))).encode("utf-8"), "larger than")
+
+    def test_byte_order_mark_and_odd_line_ends_settle_in_one_build(self):
+        for text in ("\ufeff" + LESSON.replace("\n", "\r\n"), LESSON.replace("\n", "\r\r\n"), LESSON.replace("\n", "\r")):
+            with open(self.path("lessons/0001-a.html"), "wb") as fh:
+                fh.write(text.encode("utf-8"))
+            self.assertEqual(run("build", "--dir", self.ws)[0], 0)
+            code, out, err = run("check", "--dir", self.ws)
+            self.assertEqual(code, 0, repr(text) + out + err)
+
+    def test_an_element_that_swallows_the_quiz_script_is_reported(self):
+        for extra in ("<p>The <title> element.</p>", "<p>Use <template> here.</p>", "<svg><path d='M0'/>",
+                      "<title/>"):
+            code, out, err = self.check(with_body(extra))
+            self.assertEqual(code, 1, "%r passed: %s%s" % (extra, out, err))
+        code, out, err = self.check(with_body("<svg><title>A diagram</title></svg><template><p>x</p></template>"))
+        self.assertEqual(code, 0, out + err)
+
+    def test_every_kind_of_local_load_is_reported(self):
+        for extra in ('<img srcset="diagram.png 1x" alt="">', "<style>p{background:url(paper.png)}</style>",
+                      '<p style="background:url(paper.png)">x</p>'):
+            self.one(with_body(extra), "does not load")
+        code, out, err = self.check(with_body('<style>p{background:url(data:image/gif;base64,R0lG)}</style>'
+                                              '<svg><rect fill="url(#g)"/></svg>'))
+        self.assertEqual(code, 0, out + err)
+
     def test_an_end_marker_in_the_body_hides_nothing(self):
         code, out, _ = self.check(LESSON + "<!-- /teach:body --><script>alert(1)</script>")
         self.assertEqual(code, 1, out)
