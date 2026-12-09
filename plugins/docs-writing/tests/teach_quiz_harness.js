@@ -68,6 +68,25 @@ for (const [pick, word] of [["right", "Correct"], ["w1", "Not quite"]]) {
   assert.ok(buttons.every((b) => b.disabled));
 }
 
+// "correct" is not the first answer: only the answer it names is right, whatever the shown order.
+for (const random of [0, 0.5, 0.99]) {
+  for (const pick of ["a0", "a1", "a2"]) {
+    const box = render('[{"question":"q","answers":["a0","a1","a2"],"correct":2}]', () => random);
+    all(box, "button").find((b) => b.textContent === pick).listeners.click();
+    const text = shown(box);
+    assert.strictEqual(text.includes("Correct."), pick === "a2", "correct index ignored for " + pick);
+    assert.strictEqual(text.includes("Not quite. The answer is: a2."), pick !== "a2", text);
+  }
+}
+
+// The answer ends with a full stop before the explanation, and only one.
+for (const [answer, want] of [["single quotes", "single quotes. Why."], ["Yes.", "Yes. Why."],
+  ["Really?", "Really? Why."], ['Say "no."', 'Say "no." Why.']]) {
+  const box = render(JSON.stringify([{ question: "q", answers: ["x", answer], correct: 1, why: "Why." }]), () => 0);
+  all(box, "button").find((b) => b.textContent === "x").listeners.click();
+  assert.ok(shown(box).endsWith("The answer is: " + want), shown(box));
+}
+
 for (const bad of ["not json", "{}", "[null]", '[{"question":"q","answers":["a"],"correct":0}]',
   '[{"question":"q","answers":["a","b"],"correct":2}]']) {
   const box = render(bad, () => 0);

@@ -10,11 +10,12 @@ Contract:
   docs_teach.py due --dir D [--today YYYY-MM-DD]
       One `due:` line per learning-records/*.md whose front matter `review_after` is today or earlier. A record
       whose `status` starts with `superseded` is skipped; one with no `review_after` is never due. A bad date,
-      bad front matter or an unreadable record gets its own line and exit 1. Prints `nothing due` otherwise.
+      bad front matter (also a `review_after:` line outside it) or an unreadable record gets its own line and
+      exit 1. Prints `nothing due` otherwise.
   docs_teach.py check --dir D
-      For each lessons/*.html: no http(s) citation link; no link to assets/style.css; a script or stylesheet
-      from another host; quiz markup with no assets/quiz.js. It reads the HTML; it does not open any link.
-  due and check need D to hold MISSION.md.
+      The shared files: assets/style.css and assets/quiz.js exist, quiz.js is the shipped one, and no
+      assets/*.css loads from another host. Each lessons/*.html: the rules in teach_check.py.
+  due and check need D to hold MISSION.md. A D that starts with `~` is refused.
   Exit 0 clean, 1 findings, 2 usage error or refused.
 
 adapted-from: none (original implementation)
@@ -23,9 +24,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import html.parser
 import os
-import posixpath
 import re
 import sys
 
@@ -33,7 +32,9 @@ LIB = os.path.dirname(os.path.abspath(__file__))
 if LIB not in sys.path:
     sys.path.insert(0, LIB)
 
+import teach_check  # noqa: E402
 from _vendor import frontmatter, safefs  # noqa: E402
+from teach_check import shown  # noqa: E402
 
 ASSET_DIR = os.path.join(LIB, "teach_assets")
 FOLDERS = ("lessons", "reference", "learning-records", "assets")
@@ -46,20 +47,18 @@ PAGES = (
 )
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
-_URL_NOISE = re.compile(r"[\x00-\x20]")
+REVIEW_LINE = re.compile(r"^[ \t]*review_after[ \t]*:", re.I | re.M)
 
 
 class Refused(Exception):
     """A path or argument this tool will not act on (exit 2)."""
 
 
-def shown(text, limit=120):
-    return _CTRL.sub("?", str(text))[:limit]
-
-
 def _folder(raw):
     if not raw.strip():
         raise Refused("--dir is empty")
+    if raw.startswith("~"):
+        raise Refused("refused: write --dir as an absolute path; ~ is not expanded here")
     path = os.path.abspath(raw)  # also drops a trailing slash, which would hide a symlink
     if os.path.islink(path):
         raise Refused("refused: %s is a symlink" % shown(path))
@@ -158,7 +157,11 @@ def due(raw_dir, raw_today):
             problems.append("bad front matter: %s (%s)" % (label, shown(exc)))
             continue
         meta = {k.lower(): v for k, v in meta.items()}
-        if str(meta.get("status", "")).lower().startswith("superseded") or "review_after" not in meta:
+        if str(meta.get("status", "")).lower().startswith("superseded"):
+            continue
+        if "review_after" not in meta:
+            if REVIEW_LINE.search(text):
+                problems.append("bad front matter: %s (review_after is outside it; --- must be line 1)" % label)
             continue
         value = str(meta["review_after"])
         when = _date(value)
@@ -173,76 +176,40 @@ def due(raw_dir, raw_today):
     return 1 if problems else 0
 
 
-def _external(url):
-    url = _URL_NOISE.sub("", url).replace("\\", "/").lower()
-    return url.startswith(("http:", "https:", "//"))
-
-
-def _local(url):
-    """The workspace path a relative URL in lessons/ points at."""
-    url = url.strip().split("#")[0].split("?")[0]
-    return posixpath.normpath(posixpath.join("lessons", url)) if url else ""
-
-
-class _Lesson(html.parser.HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.cited = self.styled = self.quiz = self.quiz_js = False
-        self.external = []
-
-    def handle_starttag(self, tag, attrs):
-        a = {}
-        for key, value in attrs:
-            a.setdefault(key, value or "")  # a browser keeps the first of a repeated attribute
-        classes = a.get("class", "").lower().split()
-        marks = classes + [a.get("id", "").lower()]
-        if any(m == "quiz" or m.startswith("quiz-") for m in marks):
-            self.quiz = True
-        if tag == "input" and a.get("type", "").lower() == "radio":
-            self.quiz = True
-        if tag == "a" and _URL_NOISE.sub("", a.get("href", "")).lower().startswith(("http://", "https://")):
-            self.cited = True
-        if tag == "script" and a.get("src"):
-            if _external(a["src"]):
-                self.external.append("external script: " + shown(a["src"]))
-            elif _local(a["src"]) == "assets/quiz.js":
-                self.quiz_js = True
-        if tag == "link" and "stylesheet" in a.get("rel", "").lower().split():
-            if _external(a.get("href", "")):
-                self.external.append("external stylesheet: " + shown(a["href"]))
-            elif _local(a.get("href", "")) == "assets/style.css":
-                self.styled = True
-
-
-def lesson_findings(text):
-    page = _Lesson()
-    try:
-        page.feed(text)
-        page.close()
-    except Exception:  # noqa: BLE001 - html.parser can raise on broken markup; that is itself the finding
-        return ["cannot parse the HTML"]
+def _asset_findings(root):
+    """The shared files every lesson relies on."""
     out = []
-    if not page.cited:
-        out.append("no http(s) citation link")
-    if not page.styled:
-        out.append("does not link ../assets/style.css")
-    out += page.external
-    if page.quiz and not page.quiz_js:
-        out.append("quiz does not use ../assets/quiz.js")
-    return out
+    for name in ASSETS:
+        rel = "assets/" + name
+        try:
+            text = safefs.read_text(root, os.path.join(root, "assets", name))
+        except FileNotFoundError:
+            out.append("%s: missing; run init again" % rel)
+        except safefs.SafeFsError as exc:
+            out.append("%s: refused: %s" % (rel, exc.reason))
+        else:
+            if name == "quiz.js" and text.replace("\r\n", "\n") != _asset(name):
+                out.append("%s: differs from the shipped file; delete it and run init again" % rel)
+    for label, text, problem in _entries(root, "assets", ".css"):
+        if problem:
+            out.append("%s: %s" % (label, problem))
+        elif teach_check.css_remote(text):
+            out.append("%s: remote @import or url()" % label)
+    return list(dict.fromkeys(out))
 
 
 def check(raw_dir):
     root = _workspace(raw_dir)
-    count = findings = 0
+    count = 0
+    lines = _asset_findings(root)
     for label, text, problem in _entries(root, "lessons", ".html"):
         count += 1
-        for finding in [problem] if problem else lesson_findings(text):
-            findings += 1
-            print("%s: %s" % (label, finding))
+        lines += ["%s: %s" % (label, f) for f in ([problem] if problem else teach_check.lesson_findings(text))]
+    for line in lines:
+        print(line)
     lessons = "%d lesson%s" % (count, "" if count == 1 else "s")
-    print("check: %d finding(s) in %s" % (findings, lessons) if findings else "check: ok (%s)" % lessons)
-    return 1 if findings else 0
+    print("check: %d finding(s) in %s" % (len(lines), lessons) if lines else "check: ok (%s)" % lessons)
+    return 1 if lines else 0
 
 
 def main(argv=None):

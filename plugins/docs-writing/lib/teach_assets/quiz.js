@@ -53,7 +53,11 @@
           other.disabled = true;
         });
         button.className = "quiz-answer " + (choice.right ? "is-right" : "is-wrong");
-        var message = choice.right ? "Correct." : "Not quite. The answer is: " + String(item.answers[item.correct]);
+        var answer = String(item.answers[item.correct]).trim();
+        if (!/[.!?]["')\]]*$/.test(answer)) {
+          answer += ".";
+        }
+        var message = choice.right ? "Correct." : "Not quite. The answer is: " + answer;
         if (typeof item.why === "string") {
           message += " " + item.why;
         }
