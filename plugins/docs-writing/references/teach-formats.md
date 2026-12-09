@@ -47,10 +47,10 @@ Keep a lesson short enough for one sitting. Mark an unconfirmed sentence with th
 
 Safari lets a local page read only its own folder and below. Keep every file a page loads under `lessons/`, and never write `../` in a `src` or a stylesheet link.
 
-Start every lesson and reference page with the first five lines of the template below, unchanged except for `lang`. The `Content-Security-Policy` line makes the browser block inline and remote scripts and remote loads, even if source text slips in as markup.
+Start every lesson and reference page with the first five lines of the template below, unchanged except for `lang`. The `Content-Security-Policy` line makes the browser block inline and remote scripts and remote loads, even if source text slips in as markup. It does not stop a redirect or an ordinary link.
 
 Follow these rules. `docs-teach check` reports the breaches it can find:
-- Escape text taken from sources: `&lt;` for `<` and `&amp;` for `&`. Copy no markup from a source.
+- Escape text taken from sources: `&lt;` for `<` and `&amp;` for `&`. In quiz data write `\u003c` for `<`, because a browser does not decode `&lt;` there. Copy no markup from a source.
 - Add no script besides `assets/quiz.js` and the quiz data block. Add no `on...` attribute and no `javascript:` link.
 - Use no remote media, font or stylesheet, so that nothing loads from another host on open. Use no frame. A plain link to a source is fine.
 - Keep HTML comments free of markup.

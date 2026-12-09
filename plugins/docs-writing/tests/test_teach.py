@@ -432,6 +432,33 @@ class CheckPolicy(CheckBase):
         code, out, err = run("check", "--dir", self.ws)
         self.assertEqual(code, 0, out + err)
 
+    def test_reference_pages_get_the_content_rules(self):
+        page = HEAD + "<title>t</title></head><body>%s</body></html>"
+        for extra in ('<meta http-equiv="refresh" content="0;url=https://evil.example/">',
+                      '<link rel="preconnect" href="https://evil.example/">',
+                      '<script src="//evil.example/x.js"></script>',
+                      '<script src="assets/evil.js"></script>',
+                      '<p onclick="x()">x</p>'):
+            write(self.path("lessons/ref-a.html"), page % extra)
+            code, out, err = run("check", "--dir", self.ws)
+            self.assertEqual(code, 1, "%r passed: %s%s" % (extra, out, err))
+            self.assertNotIn("citation", out)
+            self.assertNotIn("does not link", out)
+
+    def test_extra_script_in_assets(self):
+        for name in ("evil.js", "evil.MJS"):
+            write(self.path("lessons/assets/" + name), "1\n")
+            code, out, err = run("check", "--dir", self.ws)
+            self.assertEqual(code, 1, out + err)
+            self.assertIn(name, out)
+            os.remove(self.path("lessons/assets/" + name))
+
+    def test_a_load_from_outside_the_page_folder(self):
+        for url in ("../diagram.png", "/tmp/diagram.png"):
+            code, out, err = self.check(with_body('<img src="%s" alt="d">' % url))
+            self.assertEqual(code, 1, out + err)
+            self.assertIn("outside lessons/", out)
+
     def test_known_bypasses_are_flagged(self):
         for extra in ('<script src="data:text/javascript,alert(1)//../../assets/quiz.js"></script>',
                       '<script src="x/../assets/quiz.js"></script>',

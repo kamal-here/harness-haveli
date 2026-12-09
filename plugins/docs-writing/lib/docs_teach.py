@@ -15,8 +15,8 @@ Contract:
       exit 1. Prints `nothing due` otherwise.
   docs_teach.py check --dir D
       The shared files in lessons/assets/: style.css and quiz.js exist, quiz.js is the shipped one, and no *.css
-      there loads from another host. Each lessons/*.html: the rules in teach_check.py, except a reference page
-      (lessons/ref-*.html), which needs only the Content-Security-Policy head.
+      there loads from another host, and no other script sits there. Each lessons/*.html: the rules in
+      teach_check.py. A reference page (lessons/ref-*.html) needs no citation or stylesheet.
   due and check need D to hold MISSION.md. A D that starts with `~` is refused.
   Exit 0 clean, 1 findings, 2 usage error or refused.
 
@@ -193,6 +193,10 @@ def _asset_findings(root):
         else:
             if name == "quiz.js" and text.replace("\r\n", "\n") != _asset(name):
                 out.append("%s: differs from the shipped file; delete it and run init again" % rel)
+    for suffix in (".js", ".mjs"):
+        for label, _, _ in _entries(root, ASSET_PATH, suffix):
+            if label != ASSET_PATH + "/quiz.js":
+                out.append("%s: not allowed; the only script is quiz.js" % label)
     for label, text, problem in _entries(root, ASSET_PATH, ".css"):
         if problem:
             out.append("%s: %s" % (label, problem))
@@ -208,8 +212,8 @@ def check(raw_dir):
     for label, text, problem in _entries(root, "lessons", ".html"):
         reference = label.startswith("lessons/ref-")
         count += not reference
-        findings = teach_check.head_findings if reference else teach_check.lesson_findings
-        lines += ["%s: %s" % (label, f) for f in ([problem] if problem else findings(text))]
+        findings = [problem] if problem else teach_check.lesson_findings(text, reference)
+        lines += ["%s: %s" % (label, f) for f in findings]
     for line in lines:
         print(line)
     lessons = "%d lesson%s" % (count, "" if count == 1 else "s")

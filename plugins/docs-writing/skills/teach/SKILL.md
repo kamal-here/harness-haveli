@@ -19,11 +19,11 @@ Every workspace path below is inside the chosen folder, not the current folder. 
 ## Steps
 1. Pick the workspace folder. If the topic is missing, ask for it. Use the current folder only if `ls -A` shows it is empty or it has the `MISSION.md` of a teaching workspace. Otherwise ask for a folder, so that lessons do not fill a working project. If `MISSION.md` names another topic, ask for a different folder. In each command, write `<folder>` as an absolute path in single quotes. If the path holds a single quote, ask for another folder.
    Done when: one absolute path is named and it is empty, new or a teaching workspace for this topic.
-2. If the folder has no `MISSION.md`, run `docs-teach init --dir '<folder>' --topic '<topic>'`. This covers a new folder and an empty one. Remove quote characters from the topic first. Read `MISSION.md`, `NOTES.md`, every file in `learning-records/` and the latest lesson in `lessons/`. Run `docs-teach due --dir '<folder>'`.
+2. If the folder has no `MISSION.md`, run `docs-teach init --dir '<folder>' --topic '<topic>'`. This covers a new folder and an empty one. Remove quote characters from the topic first. Read `MISSION.md`, `NOTES.md`, every file in `learning-records/` and the latest lesson, if there is one: the `lessons/NNNN-*.html` file with the highest number. Run `docs-teach due --dir '<folder>'`.
    Done when: you hold the mission, the notes, the records, the latest lesson and the `due` output, and you reported each bad line.
 3. If `MISSION.md` has empty sections, interview the user about why they want this. Get a concrete goal, what success looks like, the limits (time, money, tools) and what is out of scope. Write the answers to `MISSION.md`. Change a filled mission only after the user agrees.
    Done when: all four sections hold the user's own answers.
-4. Check what the user can do now. If `lessons/` is empty, ask a few short questions before the first lesson, and record stated prior knowledge. If no record names the latest lesson, ask the user to answer its main point from memory before step 5. Ask one question at a time, wait for each answer, and record it as step 8 says.
+4. Check what the user can do now. If there is no `lessons/NNNN-*.html` file, ask a few short questions before the first lesson, and record stated prior knowledge. If no record names the latest lesson, ask the user to answer its main point from memory before step 5. Ask one question at a time, wait for each answer, and record it as step 8 says.
    Done when: the starting level or the latest lesson has an answer from the user, or a record already covers it.
 5. Choose the next step, in this order:
    - A review is due: quiz the user on it, from memory, then go to step 8.

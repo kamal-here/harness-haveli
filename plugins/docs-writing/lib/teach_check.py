@@ -164,6 +164,8 @@ class _Lesson(html.parser.HTMLParser):
             urls = re.split(r"[\s,]+", value) if name.endswith("srcset") else [value]
             if any(_external(u) for u in urls):
                 self.add("remote content: <%s %s> %s" % (shown(tag, 30), name, shown(value, 80)))
+            elif any(u.strip().startswith(("../", "/")) for u in urls):
+                self.add("loads from outside lessons/, which Safari refuses: " + shown(value, 80))
         if name == "srcdoc":
             self.add("srcdoc is not allowed")
 
@@ -241,7 +243,7 @@ class _Lesson(html.parser.HTMLParser):
                 self.add("CSS @import or remote url() in <style>")
             return
         if "<" in text:
-            self.add("script text a browser may end elsewhere (in quiz data, escape every <)")
+            self.add("script text a browser may end elsewhere (in quiz data, write every < as \\u003c)")
         if is_json:
             for box in self.boxes:
                 if box["data"] is None:
@@ -260,7 +262,8 @@ class _Lesson(html.parser.HTMLParser):
         self.add("unreadable markup declaration")
 
 
-def lesson_findings(text):
+def lesson_findings(text, reference=False):
+    """A reference page needs no citation or stylesheet; every other rule applies to it too."""
     page = _Lesson()
     try:
         page.feed(text)
@@ -272,9 +275,9 @@ def lesson_findings(text):
     for box in list(page.boxes):
         page.close_box(box)
     out = head_findings(text)
-    if not page.cited:
+    if not page.cited and not reference:
         out.append("no http(s) citation link")
-    if not page.styled:
+    if not page.styled and not reference:
         out.append("does not link assets/style.css")
     out += page.found
     if page.quiz and not page.quiz_js:

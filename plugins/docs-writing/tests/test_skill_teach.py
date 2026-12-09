@@ -71,6 +71,12 @@ class SkillTeach(unittest.TestCase):
         self.assertRegex(choose, r"A review is due:.*go to step 8")
         self.assertRegex(choose, r"success list.*go to step 9")
 
+    def test_lesson_files_are_told_apart_from_assets_and_reference_pages(self):
+        # lessons/ also holds assets/ and ref-*.html, so "empty" and "latest file" would pick the wrong thing.
+        self.has(2, "latest lesson", "`lessons/NNNN-*.html` file with the highest number")
+        self.has(4, "no `lessons/NNNN-*.html` file")
+        self.assertNotIn("`lessons/` is empty", self.body)
+
     def test_commands_quote_folder_and_topic(self):
         commands = re.findall(r"`(docs-teach [a-z]+[^`]*)`", self.body)
         with_args = [c for c in commands if "--dir" in c]
