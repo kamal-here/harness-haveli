@@ -22,6 +22,20 @@ claude plugin install utility@value-harness
 ```
 Pick any plugin from the table the same way, for example `design@value-harness`. The scripts need Python 3.9 or later. Plugins run Python hooks and put commands in `bin/` on your PATH, so read a plugin's README before you install it.
 
+## What the hooks do
+Installing a plugin adds its hooks to every project you open. They are local scripts that run through `bin/pyrun`, outside Claude Code's sandbox, with your permissions. Each plugin's README lists what its hooks read and write. To switch one plugin off, run `/plugin disable <plugin>@value-harness`.
+
+| Plugin | What its hooks do |
+|---|---|
+| `utility` | Keep the STATE log and handoff files in `WORKDIR/`, check agent briefs, scan your prompt for pasted secrets, and restart a session when you ask (`/utility:fresh`, `/utility:refresh`). |
+| `version-control` | Run the git guard before Bash calls and file edits. It denies pushes to protected branches, destructive git commands and edits that weaken Claude's sandbox settings. |
+| `workflow` | Guard edits and control the loop of `/workflow:afk`. |
+| `coding` | Format a Python or TS/JS file after an edit, when the project's `.claude/checks.json` asks for it. |
+| `design` | Add the G-code checker's report to Claude's context after an edit of a G-code file. It never blocks. |
+| `research` | Deny any launch from `research-lead` except the two researcher agents. |
+| `self-learning` | Record each subagent run in a journal, in every project. |
+| `value-ledger` | Read changed transcripts under `~/.claude/projects` after a session or subagent ends, and update the usage and cost ledger. |
+
 ## Install (local development)
 ```sh
 claude plugin marketplace add ~/Documents/Project-claude-plugin-activity
