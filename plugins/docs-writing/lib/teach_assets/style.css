@@ -1,0 +1,69 @@
+/* style.css: shared look for teaching lessons and reference pages. Text colours meet WCAG AA in both themes. */
+:root {
+  color-scheme: light dark;
+  --page: #ffffff;
+  --panel: #f3f4f6;
+  --text: #1a1a1a;
+  --muted: #4d5560;
+  --link: #0b4f9c;
+  --good: #11602a;
+  --bad: #9b1c1c;
+  --line: #c9ced6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #121316;
+    --panel: #1d1f24;
+    --text: #e8e8e8;
+    --muted: #b4bac4;
+    --link: #8fbcff;
+    --good: #82d698;
+    --bad: #ffa3a3;
+    --line: #3a3f48;
+  }
+}
+
+body {
+  margin: 0 auto;
+  max-width: 42rem;
+  padding: 2rem 1.25rem 4rem;
+  background: var(--page);
+  color: var(--text);
+  font: 1.0625rem/1.65 Georgia, "Times New Roman", serif;
+}
+
+h1, h2, h3 { line-height: 1.25; margin: 2rem 0 0.75rem; }
+a { color: var(--link); }
+.muted, figcaption, footer { color: var(--muted); font-size: 0.9375rem; }
+code, pre { background: var(--panel); border-radius: 4px; font-size: 0.9em; }
+code { padding: 0.1em 0.3em; }
+pre { padding: 0.75rem 1rem; overflow-x: auto; }
+pre code { padding: 0; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid var(--line); padding: 0.4rem 0.6rem; text-align: left; }
+img, svg { max-width: 100%; }
+
+.quiz-question { background: var(--panel); border-radius: 8px; padding: 0.5rem 1rem; margin: 1rem 0; }
+.quiz-answer {
+  display: block;
+  width: 100%;
+  margin: 0.4rem 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--page);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.quiz-answer:disabled { cursor: default; }
+.quiz-answer.is-right { border: 3px solid var(--good); }
+.quiz-answer.is-wrong { border: 3px dashed var(--bad); }
+.quiz-feedback.is-right { color: var(--good); }
+.quiz-feedback.is-wrong { color: var(--bad); }
+
+@media print {
+  body { max-width: none; }
+}

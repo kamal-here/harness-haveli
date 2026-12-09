@@ -1,6 +1,6 @@
 # docs-writing
 
-Write plain docs. This plugin lints prose, writes release notes, audits a CLAUDE.md, and has skills that rewrite or explain text. Status: built, version 0.2.0.
+Write plain docs. This plugin lints prose, writes release notes, audits a CLAUDE.md, and has skills that rewrite, explain or teach. Status: built, version 0.2.0.
 
 ## Install
 ```sh
@@ -9,7 +9,7 @@ claude plugin install docs-writing@value-harness
 ```
 After install, run `/reload-plugins` or start a new session.
 
-`ste`, `claude-md` and `article` are model-invoked. You can type them, and Claude can also start them for a matching request. `explain` and `release-notes` are user-invoked: only you start them, and they cost no context until you do. The descriptions of the three model-invoked skills and of the `docs-reviewer` agent are in context in every session.
+`ste`, `claude-md` and `article` are model-invoked. You can type them, and Claude can also start them for a matching request. `explain`, `release-notes` and `teach` are user-invoked: only you start them, and they cost no context until you do. The descriptions of the three model-invoked skills and of the `docs-reviewer` agent are in context in every session.
 
 ## Commands
 
@@ -47,6 +47,27 @@ It audits a CLAUDE.md and writes nothing. It prints a `tokens:` estimate (words 
 
 Exit 0 when it finds issues. Exit 2 on a usage error, such as a file that does not exist.
 
+### docs-teach
+```sh
+docs-teach init --dir DIR --topic TOPIC
+docs-teach due --dir DIR [--today YYYY-MM-DD]
+docs-teach build --dir DIR
+docs-teach check --dir DIR
+```
+It handles the files of a teaching workspace.
+- `init` creates `MISSION.md`, `RESOURCES.md`, `GLOSSARY.md`, `NOTES.md` and the folders. It never overwrites a file. It refuses a symlinked folder or file.
+- `due` lists learning records whose `review_after` date is today or earlier. It skips superseded records. It reports a bad date or a `review_after` line outside the front matter.
+- `build` wraps each page body in `lessons/` into one file with the style, the quiz script and a `Content-Security-Policy` line. It rewrites those files and replaces each page's `<head>`. It leaves alone a page with text outside the body markers, one that is not UTF-8, and one too large to read back.
+- `check` reads each page. A reference page (`lessons/ref-*.html`) needs no citation. It reports:
+  - a page that is not what `build` writes;
+  - no http(s) citation link;
+  - any script but quiz data, an `on...` attribute, a `javascript:` link, a `<base>` or a redirect;
+  - remote content or CSS, a local file (it would not load), a frame or an embedded object;
+  - quiz markup or data that the quiz script cannot show;
+  - markup that the checker and a browser can read differently.
+
+`due`, `build` and `check` need a folder that holds `MISSION.md`. A `--dir` that starts with `~` is refused. Exit codes: 0 clean, 1 findings, 2 usage error or refused.
+
 ## Skills
 
 - `/docs-writing:ste`: rewrites one procedure in about 80 percent Simplified Technical English, with a ten-rule list. STE here is flavoured, not certified. It writes no file.
@@ -54,6 +75,14 @@ Exit 0 when it finds issues. Exit 2 on a usage error, such as a file that does n
 - `/docs-writing:claude-md`: runs `docs-claude-md`, lists one edit per finding, and edits the file only after you answer yes.
 - `/docs-writing:explain <topic>`: explains a topic at the lowest rung of the output ladder: text, diagram or HTML page. Video is not built yet. For video it asks first, states the cost, makes nothing and offers the HTML page.
 - `/docs-writing:article <notes file> [shape]`: shapes your notes into one article (short post, how-to, explainer or changelog story). It adds no fact the notes lack and marks each gap as `[gap: ...]`. It writes no file.
+- `/docs-writing:teach <topic>`: teaches one topic across many sessions. It writes cited HTML lessons and learning records into a workspace folder, and it uses `docs-teach`.
+
+Limits of `teach`:
+- A lesson is only as good as its sources. `check` looks for a link; it does not open it or compare it with the claim.
+- The `Content-Security-Policy` line in each page lets only the quiz script run. It does not stop a redirect; only `check` reports one. Firefox was not tested.
+- The other checks read the HTML as text. A crafted page can get past them.
+- The quiz shuffles answer order. Nothing checks that the answer marked correct is correct.
+- Nothing sends reminders. A due review shows only when you run `teach` or `docs-teach due`.
 
 ## Agent
 
