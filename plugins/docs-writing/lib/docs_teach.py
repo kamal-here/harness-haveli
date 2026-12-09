@@ -4,8 +4,9 @@ Purpose: the deterministic half of the `teach` skill, so what was learned lives 
 
 Contract:
   docs_teach.py init --dir D --topic T
-      Creates MISSION.md, RESOURCES.md, GLOSSARY.md, NOTES.md, assets/style.css, assets/quiz.js and the folders
-      lessons/, reference/, learning-records/. Prints `created:` or `kept:` per file; an existing file is never
+      Creates MISSION.md, RESOURCES.md, GLOSSARY.md, NOTES.md, lessons/assets/style.css, lessons/assets/quiz.js and
+      the folders lessons/, learning-records/. The assets sit under lessons/ because Safari lets a local page read
+      only its own folder and below. Prints `created:` or `kept:` per file; an existing file is never
       overwritten. A symlinked D, folder or file refuses the whole run before anything is written.
   docs_teach.py due --dir D [--today YYYY-MM-DD]
       One `due:` line per learning-records/*.md whose front matter `review_after` is today or earlier. A record
@@ -13,9 +14,9 @@ Contract:
       bad front matter (also a `review_after:` line outside it) or an unreadable record gets its own line and
       exit 1. Prints `nothing due` otherwise.
   docs_teach.py check --dir D
-      The shared files: assets/style.css and assets/quiz.js exist, quiz.js is the shipped one, and no
-      assets/*.css loads from another host. Each lessons/*.html: the rules in teach_check.py. Each
-      reference/*.html: the Content-Security-Policy head.
+      The shared files in lessons/assets/: style.css and quiz.js exist, quiz.js is the shipped one, and no *.css
+      there loads from another host. Each lessons/*.html: the rules in teach_check.py, except a reference page
+      (lessons/ref-*.html), which needs only the Content-Security-Policy head.
   due and check need D to hold MISSION.md. A D that starts with `~` is refused.
   Exit 0 clean, 1 findings, 2 usage error or refused.
 
@@ -38,7 +39,8 @@ from _vendor import frontmatter, safefs  # noqa: E402
 from teach_check import shown  # noqa: E402
 
 ASSET_DIR = os.path.join(LIB, "teach_assets")
-FOLDERS = ("lessons", "reference", "learning-records", "assets")
+ASSET_PATH = "lessons/assets"
+FOLDERS = ("lessons", "learning-records", ASSET_PATH)
 ASSETS = ("style.css", "quiz.js")
 PAGES = (
     ("MISSION.md", "# Mission: {topic}\n\n## Why\n\n## Success looks like\n\n## Limits\n\n## Out of scope\n"),
@@ -88,7 +90,7 @@ def init(raw_dir, raw_topic):
         raise Refused("--topic is empty")
     root = _folder(raw_dir)
     files = [(rel, text.format(topic=topic)) for rel, text in PAGES]
-    files += [("assets/" + name, _asset(name)) for name in ASSETS]
+    files += [(ASSET_PATH + "/" + name, _asset(name)) for name in ASSETS]
     for rel in FOLDERS:
         _plain(root, rel, True)
     for rel, _ in files:
@@ -181,9 +183,9 @@ def _asset_findings(root):
     """The shared files every lesson relies on."""
     out = []
     for name in ASSETS:
-        rel = "assets/" + name
+        rel = ASSET_PATH + "/" + name
         try:
-            text = safefs.read_text(root, os.path.join(root, "assets", name))
+            text = safefs.read_text(root, os.path.join(root, *rel.split("/")))
         except FileNotFoundError:
             out.append("%s: missing; run init again" % rel)
         except safefs.SafeFsError as exc:
@@ -191,7 +193,7 @@ def _asset_findings(root):
         else:
             if name == "quiz.js" and text.replace("\r\n", "\n") != _asset(name):
                 out.append("%s: differs from the shipped file; delete it and run init again" % rel)
-    for label, text, problem in _entries(root, "assets", ".css"):
+    for label, text, problem in _entries(root, ASSET_PATH, ".css"):
         if problem:
             out.append("%s: %s" % (label, problem))
         elif teach_check.css_remote(text):
@@ -204,10 +206,10 @@ def check(raw_dir):
     count = 0
     lines = _asset_findings(root)
     for label, text, problem in _entries(root, "lessons", ".html"):
-        count += 1
-        lines += ["%s: %s" % (label, f) for f in ([problem] if problem else teach_check.lesson_findings(text))]
-    for label, text, problem in _entries(root, "reference", ".html"):
-        lines += ["%s: %s" % (label, f) for f in ([problem] if problem else teach_check.head_findings(text))]
+        reference = label.startswith("lessons/ref-")
+        count += not reference
+        findings = teach_check.head_findings if reference else teach_check.lesson_findings
+        lines += ["%s: %s" % (label, f) for f in ([problem] if problem else findings(text))]
     for line in lines:
         print(line)
     lessons = "%d lesson%s" % (count, "" if count == 1 else "s")

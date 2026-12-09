@@ -10,7 +10,7 @@ Contract:
   head_findings(html_text) -> a finding unless the file starts with the doctype, <html>, <head>, the charset and
       the exact POLICY.
   lesson_findings(html_text) -> list of short strings, empty when clean:
-      the head_findings; no http(s) citation link; no link to ../assets/style.css; any script but ../assets/quiz.js
+      the head_findings; no http(s) citation link; no link to assets/style.css; any script but assets/quiz.js
       or a
       `type="application/json"` block; <base>, meta refresh, iframe/frame/object/embed; `on*` attributes;
       `javascript:` URLs; CSS `@import` or a remote url() in <style> or an attribute; remote content that loads on
@@ -41,7 +41,7 @@ _EMBEDS = ("iframe", "frame", "object", "embed")
 _NOT_LOADED_RELS = {"canonical", "alternate", "license", "author"}
 # Elements whose content a browser reads as plain text and this parser reads as markup.
 _RAW_TEXT = ("noscript", "noembed", "noframes", "xmp", "plaintext", "textarea")
-_STYLESHEET = re.compile(r"\.\./assets/[A-Za-z0-9_-]+\.css")
+_STYLESHEET = re.compile(r"assets/[A-Za-z0-9_-]+\.css")
 
 POLICY = ("default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; img-src file: data:; "
           "base-uri 'none'; form-action 'none'")
@@ -189,11 +189,11 @@ class _Lesson(html.parser.HTMLParser):
         src = a.get("src", "")
         if src and _external(src):
             self.add("external script: " + shown(src))
-        elif (kind in ("", "text/javascript") and src == "../assets/quiz.js"
+        elif (kind in ("", "text/javascript") and src == "assets/quiz.js"
               and "href" not in a and "xlink:href" not in a):
             self.quiz_js = True
         else:
-            self.add("script not allowed (only ../assets/quiz.js and application/json data)")
+            self.add("script not allowed (only assets/quiz.js and application/json data)")
 
     def _link(self, a):
         rels = set(a.get("rel", "").lower().split())
@@ -201,7 +201,7 @@ class _Lesson(html.parser.HTMLParser):
         if "stylesheet" in rels:
             if _external(href):
                 self.add("external stylesheet: " + shown(href))
-            elif href == "../assets/style.css":
+            elif href == "assets/style.css":
                 self.styled = True
             elif not _STYLESHEET.fullmatch(href):
                 self.add("stylesheet outside assets/: " + shown(href))
@@ -275,8 +275,8 @@ def lesson_findings(text):
     if not page.cited:
         out.append("no http(s) citation link")
     if not page.styled:
-        out.append("does not link ../assets/style.css")
+        out.append("does not link assets/style.css")
     out += page.found
     if page.quiz and not page.quiz_js:
-        out.append("quiz does not use ../assets/quiz.js")
+        out.append("quiz does not use assets/quiz.js")
     return out

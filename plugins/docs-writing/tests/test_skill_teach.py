@@ -55,7 +55,7 @@ class SkillTeach(unittest.TestCase):
         self.has(5, "due", "beyond", "practice", "stop")
         self.has(6, "lesson or practice", "WebSearch", "WebFetch", "RESOURCES.md", "opened", "from memory",
                  "unverified", "`BLOCKED`", "Never link a page you did not open")
-        self.has(7, "ONE short lesson", "`../assets/quiz.js`", "primary source", "ask questions", "reference/",
+        self.has(7, "ONE short lesson", "`assets/quiz.js`", "primary source", "ask questions", "lessons/ref-",
                  "GLOSSARY.md", "docs-teach check")
         self.has(8, "only", "evidence", "review_after", "Add 1 to `passes`", "2 days", "7 days", "21 days")
         self.has(9, "lesson path", "Do not open", "due next", "no review scheduled", "next session", "from memory",
@@ -90,9 +90,9 @@ class SkillTeach(unittest.TestCase):
     def test_formats_reference(self):
         self.assertIn("references/teach-formats.md", self.body)
         text = read(FORMATS)
-        for n in ("review_after", "status:", "superseded", "../assets/style.css", "../assets/quiz.js",
+        for n in ("review_after", "status:", "superseded", "assets/style.css", "assets/quiz.js",
                   'class="quiz"', "application/json", '"answers"', '"correct"', "unverified", "lesson: lessons/",
-                  "Escape text taken from sources", "no script besides `../assets/quiz.js`", "no remote media",
+                  "Escape text taken from sources", "no script besides `assets/quiz.js`", "no remote media",
                   "add no script", chr(92) + "u003c"):
             self.assertIn(n, text, n)
 

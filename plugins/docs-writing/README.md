@@ -54,11 +54,11 @@ docs-teach due --dir DIR [--today YYYY-MM-DD]
 docs-teach check --dir DIR
 ```
 It handles the files of a teaching workspace.
-- `init` creates `MISSION.md`, `RESOURCES.md`, `GLOSSARY.md`, `NOTES.md`, the folders and the shared `assets/style.css` and `assets/quiz.js`. It never overwrites a file. It refuses a symlinked folder or file.
+- `init` creates `MISSION.md`, `RESOURCES.md`, `GLOSSARY.md`, `NOTES.md`, the folders and the shared `lessons/assets/style.css` and `lessons/assets/quiz.js`. It never overwrites a file. It refuses a symlinked folder or file.
 - `due` lists learning records whose `review_after` date is today or earlier. It skips superseded records. It reports a bad date or a `review_after` line outside the front matter.
-- `check` reads each lesson and the shared files. For a page in `reference/` it checks only the first item. It reports:
+- `check` reads each lesson and the shared files. For a reference page (`lessons/ref-*.html`) it checks only the first item. It reports:
   - a page that does not start with the template's `Content-Security-Policy` head;
-  - no http(s) citation link, or no link to `assets/style.css`;
+  - no http(s) citation link, or no link to its `assets/style.css`;
   - any script but `assets/quiz.js` and quiz data, an `on...` attribute, a `javascript:` link or a `<base>`;
   - remote content that loads on open, remote CSS, a frame or an embedded object;
   - quiz markup or data that `quiz.js` cannot show;
@@ -78,7 +78,7 @@ It handles the files of a teaching workspace.
 
 Limits of `teach`:
 - A lesson is only as good as its sources. `check` looks for a link; it does not open it or compare it with the claim.
-- The `Content-Security-Policy` line in each page is what stops script and remote loads. It was tested in Chrome only.
+- The `Content-Security-Policy` line in each page is what stops script and remote loads. It was tested in Chrome, and the quiz in WebKit, Safari's engine. Firefox was not tested.
 - The other checks read the HTML as text. A crafted page can get past them.
 - The quiz shuffles answer order. Nothing checks that the answer marked correct is correct.
 - Nothing sends reminders. A due review shows only when you run `teach` or `docs-teach due`.

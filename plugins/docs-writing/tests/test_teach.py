@@ -12,8 +12,8 @@ BIN = os.path.join(PLUGIN, "bin", "docs-teach")
 ASSETS = os.path.join(PLUGIN, "lib", "teach_assets")
 NODE = shutil.which("node")
 
-FILES = ("MISSION.md", "RESOURCES.md", "GLOSSARY.md", "NOTES.md", "assets/style.css", "assets/quiz.js")
-DIRS = ("lessons", "reference", "learning-records", "assets")
+FILES = ("MISSION.md", "RESOURCES.md", "GLOSSARY.md", "NOTES.md", "lessons/assets/style.css", "lessons/assets/quiz.js")
+DIRS = ("lessons", "learning-records", "lessons/assets")
 
 # Written out here on purpose: a test must notice if the checker's policy is weakened.
 POLICY = ("default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; img-src file: data:; "
@@ -21,10 +21,10 @@ POLICY = ("default-src 'none'; script-src file:; style-src file: 'unsafe-inline'
 HEAD = ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta http-equiv="Content-Security-Policy" content="%s">\n' % POLICY)
 LESSON = HEAD + """<title>t</title>
-<link rel="stylesheet" href="../assets/style.css"></head>
+<link rel="stylesheet" href="assets/style.css"></head>
 <body><h1>t</h1><p>Claim <a href="https://example.org/doc">source</a>.</p>
 <div class="quiz"><script type="application/json">[{"question":"q","answers":["a","b"],"correct":0}]</script></div>
-<script src="../assets/quiz.js"></script>
+<script src="assets/quiz.js"></script>
 </body></html>
 """
 
@@ -72,8 +72,8 @@ class Init(Base):
         self.assertIn("# Mission: Knots", mission)
         for h in ("## Why", "## Success looks like", "## Limits", "## Out of scope"):
             self.assertIn(h, mission)
-        self.assertEqual(read(self.path("assets/quiz.js")), read(os.path.join(ASSETS, "quiz.js")))
-        self.assertEqual(read(self.path("assets/style.css")), read(os.path.join(ASSETS, "style.css")))
+        self.assertEqual(read(self.path("lessons/assets/quiz.js")), read(os.path.join(ASSETS, "quiz.js")))
+        self.assertEqual(read(self.path("lessons/assets/style.css")), read(os.path.join(ASSETS, "style.css")))
 
     def test_never_overwrites(self):
         self.init()
@@ -145,8 +145,8 @@ class Symlinks(Base):
         self.assertFalse(os.path.exists(target))
 
     def test_symlinked_subfolder(self):
-        os.makedirs(self.ws)
-        os.symlink(self.other, self.path("assets"))
+        os.makedirs(self.path("lessons"))
+        os.symlink(self.other, self.path("lessons/assets"))
         self.refused("init", "--dir", self.ws, "--topic", "t")
         self.assertEqual(os.listdir(self.other), [])
 
@@ -270,12 +270,12 @@ class Check(CheckBase):
         self.assertIn("no http(s) citation link", out)
 
     def test_no_stylesheet(self):
-        self.one(LESSON.replace('<link rel="stylesheet" href="../assets/style.css">', ""), "assets/style.css")
+        self.one(LESSON.replace('<link rel="stylesheet" href="assets/style.css">', ""), "assets/style.css")
 
     def test_stylesheet_path_that_does_not_resolve(self):
-        code, out, _ = self.check(LESSON.replace("../assets/style.css", "assets/style.css"))
+        code, out, _ = self.check(LESSON.replace("assets/style.css", "../assets/style.css"))
         self.assertEqual(code, 1, out)
-        self.assertIn("does not link ../assets/style.css", out)
+        self.assertIn("does not link assets/style.css", out)
         self.assertIn("stylesheet outside assets/", out)
 
     def test_external_script(self):
@@ -288,15 +288,15 @@ class Check(CheckBase):
                  "external stylesheet")
 
     def test_quiz_without_quiz_js(self):
-        self.one(LESSON.replace('<script src="../assets/quiz.js"></script>', ""), "quiz")
+        self.one(LESSON.replace('<script src="assets/quiz.js"></script>', ""), "quiz")
 
     def test_hand_made_quiz(self):
-        html = LESSON.replace('<script src="../assets/quiz.js"></script>', "")
+        html = LESSON.replace('<script src="assets/quiz.js"></script>', "")
         html = re.sub(r'<div class="quiz">.*</div>', '<form><input type="radio" name="q"></form>', html)
         self.one(html, "quiz")
 
     def test_lesson_without_quiz_is_clean(self):
-        html = re.sub(r'<div class="quiz">.*</div>', "", LESSON).replace('<script src="../assets/quiz.js"></script>', "")
+        html = re.sub(r'<div class="quiz">.*</div>', "", LESSON).replace('<script src="assets/quiz.js"></script>', "")
         self.assertEqual(self.check(html)[0], 0)
 
 
@@ -314,11 +314,11 @@ class CheckActiveContent(CheckBase):
 
     def test_scripts(self):
         for extra in ("<script>alert(1)</script>",
-                      '<script type="module" src="../assets/quiz.js"></script>',
+                      '<script type="module" src="assets/quiz.js"></script>',
                       '<script type="module">import "x"</script>',
-                      '<script src="../assets/other.js"></script>',
+                      '<script src="assets/other.js"></script>',
                       '<script src="data:text/javascript,alert(1)"></script>',
-                      '<svg><script href="../assets/quiz.js"></script></svg>',
+                      '<svg><script href="assets/quiz.js"></script></svg>',
                       '<svg><script xlink:href="x.js"/></svg>',
                       "<script></script>",
                       '<script type="text/javascript">1</script>'):
@@ -379,9 +379,9 @@ class CheckActiveContent(CheckBase):
     def test_allowed(self):
         extra = ('<p><a href="https://example.org/x">a</a> &lt;script&gt;alert(1)&lt;/script&gt; 1 &lt; 2 and 3 < 4</p>'
                  '<p title="JavaScript: the basics">x</p><!-- a note -->'
-                 '<img src="../assets/a.png" alt="a" srcset="../assets/a.png 1x">'
-                 '<style>p { background: url(../assets/a.png) } q::before { content: "\\201C" }</style>'
-                 '<link rel="stylesheet" href="../assets/extra.css">'
+                 '<img src="assets/a.png" alt="a" srcset="assets/a.png 1x">'
+                 '<style>p { background: url(assets/a.png) } q::before { content: "\\201C" }</style>'
+                 '<link rel="stylesheet" href="assets/extra.css">'
                  '<link rel="canonical" href="https://example.org/">')
         code, out, err = self.check(with_body(extra))
         self.assertEqual(code, 0, out + err)
@@ -412,18 +412,29 @@ class CheckPolicy(CheckBase):
         code, out, err = self.check(page)
         self.assertEqual(code, 0, out + err)
 
+    def test_a_page_loads_only_from_its_own_folder(self):
+        # Safari lets a local page read its own folder and below; a "../" asset gives no style and no quiz.
+        doc = read(os.path.join(PLUGIN, "references", "teach-formats.md"))
+        page = re.search(r"```html\n(.*?)```", doc, re.S).group(1)
+        local = [u for u in re.findall(r'(?:src|href)="([^"]*)"', page) if "://" not in u]
+        self.assertEqual(sorted(local), ["assets/quiz.js", "assets/style.css"])
+        for url in local:
+            self.assertTrue(os.path.isfile(self.path("lessons/" + url)), url)
+        code, out, _ = self.check(LESSON.replace('src="assets/quiz.js"', 'src="../assets/quiz.js"'))
+        self.assertEqual(code, 1, out)
+
     def test_reference_pages_need_the_policy(self):
-        write(self.path("reference/knots.html"), "<!doctype html><p>x</p>")
+        write(self.path("lessons/ref-knots.html"), "<!doctype html><p>x</p>")
         code, out, err = run("check", "--dir", self.ws)
         self.assertEqual(code, 1, out + err)
-        self.assertIn("reference/knots.html: ", out)
-        write(self.path("reference/knots.html"), HEAD + "<title>t</title></head><body></body></html>")
+        self.assertIn("lessons/ref-knots.html: ", out)
+        write(self.path("lessons/ref-knots.html"), HEAD + "<title>t</title></head><body></body></html>")
         code, out, err = run("check", "--dir", self.ws)
         self.assertEqual(code, 0, out + err)
 
     def test_known_bypasses_are_flagged(self):
-        for extra in ('<script src="data:text/javascript,alert(1)//../../../assets/quiz.js"></script>',
-                      '<script src="x/../../assets/quiz.js"></script>',
+        for extra in ('<script src="data:text/javascript,alert(1)//../../assets/quiz.js"></script>',
+                      '<script src="x/../assets/quiz.js"></script>',
                       '<noscript><p title="</noscript><script>alert(1)</script>">x</p>',
                       '<textarea><p title="</textarea><img src=x onerror=alert(1)>"></p>',
                       '<xmp><p></xmp>',
@@ -472,7 +483,7 @@ class CheckAssets(CheckBase):
         return run("check", "--dir", self.ws)
 
     def test_missing(self):
-        for name in ("assets/quiz.js", "assets/style.css"):
+        for name in ("lessons/assets/quiz.js", "lessons/assets/style.css"):
             os.remove(self.path(name))
             code, out, err = self.run_check()
             self.assertEqual(code, 1, out + err)
@@ -480,20 +491,20 @@ class CheckAssets(CheckBase):
             self.init()
 
     def test_changed_quiz_js(self):
-        write(self.path("assets/quiz.js"), "alert(1)\n")
+        write(self.path("lessons/assets/quiz.js"), "alert(1)\n")
         code, out, _ = self.run_check()
         self.assertEqual(code, 1, out)
         self.assertIn("assets/quiz.js", out)
         self.assertIn("delete it and run init again", out)
 
     def test_own_style_is_fine(self):
-        write(self.path("assets/style.css"), "body { background: url(paper.png) }\n")
+        write(self.path("lessons/assets/style.css"), "body { background: url(paper.png) }\n")
         self.assertEqual(self.run_check()[0], 0)
 
     def test_remote_css_in_assets(self):
-        for name, text in (("assets/style.css", '@import "https://f.example/a.css";\n'),
-                           ("assets/style.css", "body{background:url(//x.example/a.png)}\n"),
-                           ("assets/extra.css", "@import url(https://f.example/a.css);\n")):
+        for name, text in (("lessons/assets/style.css", '@import "https://f.example/a.css";\n'),
+                           ("lessons/assets/style.css", "body{background:url(//x.example/a.png)}\n"),
+                           ("lessons/assets/extra.css", "@import url(https://f.example/a.css);\n")):
             write(self.path(name), text)
             code, out, _ = self.run_check()
             self.assertEqual(code, 1, out)
