@@ -51,21 +51,22 @@ Exit 0 when it finds issues. Exit 2 on a usage error, such as a file that does n
 ```sh
 docs-teach init --dir DIR --topic TOPIC
 docs-teach due --dir DIR [--today YYYY-MM-DD]
+docs-teach build --dir DIR
 docs-teach check --dir DIR
 ```
 It handles the files of a teaching workspace.
-- `init` creates `MISSION.md`, `RESOURCES.md`, `GLOSSARY.md`, `NOTES.md`, the folders and the shared `lessons/assets/style.css` and `lessons/assets/quiz.js`. It never overwrites a file. It refuses a symlinked folder or file.
+- `init` creates `MISSION.md`, `RESOURCES.md`, `GLOSSARY.md`, `NOTES.md` and the folders. It never overwrites a file. It refuses a symlinked folder or file.
 - `due` lists learning records whose `review_after` date is today or earlier. It skips superseded records. It reports a bad date or a `review_after` line outside the front matter.
-- `check` reads each lesson and the shared files. A reference page (`lessons/ref-*.html`) needs no citation or stylesheet. It reports:
-  - a page that does not start with the template's `Content-Security-Policy` head;
-  - no http(s) citation link, or no link to its `assets/style.css`;
-  - any script but `assets/quiz.js` and quiz data, an `on...` attribute, a `javascript:` link or a `<base>`;
-  - remote content that loads on open, remote CSS, a frame or an embedded object;
-  - quiz markup or data that `quiz.js` cannot show;
-  - a missing shared file, or a changed `assets/quiz.js` (delete it and run `init` again);
+- `build` wraps each page body in `lessons/` into one file with the style, the quiz script and a `Content-Security-Policy` line. It rewrites those files, and leaves alone any file where text would be lost.
+- `check` reads each page. A reference page (`lessons/ref-*.html`) needs no citation. It reports:
+  - a page that is not what `build` writes;
+  - no http(s) citation link;
+  - any script but quiz data, an `on...` attribute, a `javascript:` link, a `<base>` or a redirect;
+  - remote content or CSS, a local file (it would not load), a frame or an embedded object;
+  - quiz markup or data that the quiz script cannot show;
   - markup that the checker and a browser can read differently.
 
-`due` and `check` need a folder that holds `MISSION.md`. A `--dir` that starts with `~` is refused. Exit codes: 0 clean, 1 findings, 2 usage error or refused.
+`due`, `build` and `check` need a folder that holds `MISSION.md`. A `--dir` that starts with `~` is refused. Exit codes: 0 clean, 1 findings, 2 usage error or refused.
 
 ## Skills
 
@@ -78,7 +79,7 @@ It handles the files of a teaching workspace.
 
 Limits of `teach`:
 - A lesson is only as good as its sources. `check` looks for a link; it does not open it or compare it with the claim.
-- The `Content-Security-Policy` line in each page is what stops script and remote loads. It does not stop a redirect; only `check` reports one. It was tested in Chrome, and the quiz in WebKit, Safari's engine. Firefox was not tested.
+- The `Content-Security-Policy` line in each page lets only the quiz script run. It does not stop a redirect; only `check` reports one. Firefox was not tested.
 - The other checks read the HTML as text. A crafted page can get past them.
 - The quiz shuffles answer order. Nothing checks that the answer marked correct is correct.
 - Nothing sends reminders. A due review shows only when you run `teach` or `docs-teach due`.

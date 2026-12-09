@@ -55,7 +55,7 @@ class SkillTeach(unittest.TestCase):
         self.has(5, "due", "beyond", "practice", "stop")
         self.has(6, "lesson or practice", "WebSearch", "WebFetch", "RESOURCES.md", "opened", "from memory",
                  "unverified", "`BLOCKED`", "Never link a page you did not open")
-        self.has(7, "ONE short lesson", "`assets/quiz.js`", "primary source", "ask questions", "lessons/ref-",
+        self.has(7, "ONE short lesson", "only the body", "docs-teach build", "teach:body", "primary source", "ask questions", "lessons/ref-",
                  "GLOSSARY.md", "docs-teach check")
         self.has(8, "only", "evidence", "review_after", "Add 1 to `passes`", "2 days", "7 days", "21 days")
         self.has(9, "lesson path", "Do not open", "due next", "no review scheduled", "next session", "from memory",
@@ -80,7 +80,7 @@ class SkillTeach(unittest.TestCase):
     def test_commands_quote_folder_and_topic(self):
         commands = re.findall(r"`(docs-teach [a-z]+[^`]*)`", self.body)
         with_args = [c for c in commands if "--dir" in c]
-        self.assertEqual(sorted({c.split()[1] for c in with_args}), ["check", "due", "init"])
+        self.assertEqual(sorted({c.split()[1] for c in with_args}), ["build", "check", "due", "init"])
         for command in with_args:
             self.assertIn("--dir '<folder>'", command)
         for command in (c for c in commands if c.startswith("docs-teach init")):
@@ -96,10 +96,10 @@ class SkillTeach(unittest.TestCase):
     def test_formats_reference(self):
         self.assertIn("references/teach-formats.md", self.body)
         text = read(FORMATS)
-        for n in ("review_after", "status:", "superseded", "assets/style.css", "assets/quiz.js",
+        for n in ("review_after", "status:", "superseded", "docs-teach build", "only the body",
                   'class="quiz"', "application/json", '"answers"', '"correct"', "unverified", "lesson: lessons/",
-                  "Escape text taken from sources", "no script besides `assets/quiz.js`", "no remote media",
-                  "add no script", chr(92) + "u003c"):
+                  "Escape text taken from sources", "no script besides the quiz data block", "no remote media",
+                  chr(92) + "u003c"):
             self.assertIn(n, text, n)
 
     def test_lesson_template_passes_check(self):
@@ -110,6 +110,7 @@ class SkillTeach(unittest.TestCase):
             subprocess.run(["sh", BIN, "init", "--dir", ws, "--topic", "t"], check=True, capture_output=True)
             with open(os.path.join(ws, "lessons", "0001-a.html"), "w", encoding="utf-8") as fh:
                 fh.write(block)
+            subprocess.run(["sh", BIN, "build", "--dir", ws], check=True, capture_output=True)
             r = subprocess.run(["sh", BIN, "check", "--dir", ws], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 

@@ -1,23 +1,18 @@
-"""Static checks of one teaching lesson and of workspace CSS (stdlib only, Python 3.9).
+"""Static checks of one teaching page body and of CSS inside it (stdlib only, Python 3.9).
 
-Purpose: `docs-teach check`. A lesson is written from web sources and opened from a local file, so nothing in it may
-run, or load from another host, except the shipped assets/quiz.js.
-
-What enforces that is the Content-Security-Policy that must start every page: the browser applies it however it reads
-the rest. The other checks catch ordinary mistakes; this parser and a browser differ, so they are not a boundary.
+Purpose: `docs-teach check`. A lesson is written from web sources. What stops script and remote loads is the policy
+that teach_page.py puts in every page. These checks catch ordinary mistakes and what the policy does not cover, such as
+a redirect. This parser and a browser differ, so they are not a boundary.
 
 Contract:
-  head_findings(html_text) -> a finding unless the file starts with the doctype, <html>, <head>, the charset and
-      the exact POLICY.
-  lesson_findings(html_text) -> list of short strings, empty when clean:
-      the head_findings; no http(s) citation link; no link to assets/style.css; any script but assets/quiz.js
-      or a
-      `type="application/json"` block; <base>, meta refresh, iframe/frame/object/embed; `on*` attributes;
-      `javascript:` URLs; CSS `@import` or a remote url() in <style> or an attribute; remote content that loads on
-      open; a stylesheet outside assets/; quiz markup quiz.js will not render, or data it will not accept; and
-      markup that this parser and a browser can read differently (reported, because it could hide the rest).
-  css_remote(css_text) -> True when a stylesheet imports or loads something from another host.
-It parses text; it opens no file and no link. It is a lint, not a sandbox.
+  lesson_findings(body, reference=False) -> list of short strings, empty when clean:
+      no http(s) citation link (not asked of a reference page); any script but a `type="application/json"` block;
+      <base>, meta refresh, iframe/frame/object/embed; `on*` attributes; `javascript:` URLs; a stylesheet link; CSS
+      `@import` or a remote url(); remote content, and local files, which the policy does not load; quiz markup the
+      quiz script will not render, or data it will not accept; and markup that this parser and a browser can read
+      differently (reported, because it could hide the rest).
+  css_remote(css_text) -> True when CSS imports or loads something from another host.
+It parses text; it opens no file and no link.
 
 adapted-from: none (original implementation)
 """
@@ -41,15 +36,6 @@ _EMBEDS = ("iframe", "frame", "object", "embed")
 _NOT_LOADED_RELS = {"canonical", "alternate", "license", "author"}
 # Elements whose content a browser reads as plain text and this parser reads as markup.
 _RAW_TEXT = ("noscript", "noembed", "noframes", "xmp", "plaintext", "textarea")
-_STYLESHEET = re.compile(r"assets/[A-Za-z0-9_-]+\.css")
-
-POLICY = ("default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; img-src file: data:; "
-          "base-uri 'none'; form-action 'none'")
-# ASCII whitespace only: any other character before the policy moves it into <body>, where a browser ignores it.
-_WS = "[ \\t\\r\\n]*"
-_HEAD = re.compile("\ufeff?" + _WS.join((
-    "(?i:<!doctype html>)", '<html(?: lang="[A-Za-z0-9-]+")?>', "<head>", '<meta charset="utf-8">',
-    re.escape('<meta http-equiv="Content-Security-Policy" content="%s">' % POLICY))))
 
 
 def shown(text, limit=120):
@@ -59,12 +45,6 @@ def shown(text, limit=120):
 def _external(url):
     url = _URL_NOISE.sub("", url).replace("\\", "/").lower()
     return url.startswith(("http:", "https:", "//"))
-
-
-def head_findings(text):
-    if _HEAD.match(text):
-        return []
-    return ["does not start with the Content-Security-Policy head from the lesson template"]
 
 
 def _unescape_css(css):
@@ -87,7 +67,7 @@ def _reject(name):
 
 
 def usable_quiz(text):
-    """The same rules as `usable` in teach_assets/quiz.js."""
+    """The same rules as `usable` in the quiz script."""
     try:
         items = json.loads(text, parse_constant=_reject)
     except (ValueError, RecursionError):
@@ -113,7 +93,7 @@ class _Lesson(html.parser.HTMLParser):
     def __init__(self):
         # Keep character references apart from text, so a "<" left in text really is a "<" in the file.
         super().__init__(convert_charrefs=False)
-        self.cited = self.styled = self.quiz = self.quiz_js = False
+        self.cited = self.quiz = False
         self.found = []
         self.boxes = []  # open class="quiz" elements, as quiz.js will see them
         self.raw = None  # (tag, is_json, text parts) inside <script> or <style>
@@ -164,8 +144,8 @@ class _Lesson(html.parser.HTMLParser):
             urls = re.split(r"[\s,]+", value) if name.endswith("srcset") else [value]
             if any(_external(u) for u in urls):
                 self.add("remote content: <%s %s> %s" % (shown(tag, 30), name, shown(value, 80)))
-            elif any(u.strip().startswith(("../", "/")) for u in urls):
-                self.add("loads from outside lessons/, which Safari refuses: " + shown(value, 80))
+            elif not name.endswith("srcset") and value.strip() and not value.strip().lower().startswith(("data:", "#")):
+                self.add("a local file does not load (use inline SVG or a data: URL): " + shown(value, 80))
         if name == "srcdoc":
             self.add("srcdoc is not allowed")
 
@@ -185,28 +165,20 @@ class _Lesson(html.parser.HTMLParser):
             self.boxes.append({"tag": tag, "depth": 1, "data": None})
 
     def _script(self, a):
-        kind = a.get("type", "").strip().lower()
-        if kind == "application/json":
+        if a.get("type", "").strip().lower() == "application/json":
             return
         src = a.get("src", "")
         if src and _external(src):
             self.add("external script: " + shown(src))
-        elif (kind in ("", "text/javascript") and src == "assets/quiz.js"
-              and "href" not in a and "xlink:href" not in a):
-            self.quiz_js = True
         else:
-            self.add("script not allowed (only assets/quiz.js and application/json data)")
+            self.add("script not allowed (the built page already has the quiz script)")
 
     def _link(self, a):
         rels = set(a.get("rel", "").lower().split())
         href = a.get("href", "")
         if "stylesheet" in rels:
-            if _external(href):
-                self.add("external stylesheet: " + shown(href))
-            elif href == "assets/style.css":
-                self.styled = True
-            elif not _STYLESHEET.fullmatch(href):
-                self.add("stylesheet outside assets/: " + shown(href))
+            kind = "external stylesheet" if _external(href) else "stylesheet link not allowed (the page has its style)"
+            self.add("%s: %s" % (kind, shown(href)))
         elif _external(href) and not (rels and rels <= _NOT_LOADED_RELS):
             self.add("remote content: <link href> " + shown(href, 80))
 
@@ -262,11 +234,10 @@ class _Lesson(html.parser.HTMLParser):
         self.add("unreadable markup declaration")
 
 
-def lesson_findings(text, reference=False):
-    """A reference page needs no citation or stylesheet; every other rule applies to it too."""
+def lesson_findings(body, reference=False):
     page = _Lesson()
     try:
-        page.feed(text)
+        page.feed(body)
         page.close()
     except Exception:  # noqa: BLE001 - html.parser can raise on broken markup; that is itself the finding
         return ["cannot parse the HTML"]
@@ -274,12 +245,5 @@ def lesson_findings(text, reference=False):
         page.add("unclosed <script>, <style>, comment or tag")
     for box in list(page.boxes):
         page.close_box(box)
-    out = head_findings(text)
-    if not page.cited and not reference:
-        out.append("no http(s) citation link")
-    if not page.styled and not reference:
-        out.append("does not link assets/style.css")
-    out += page.found
-    if page.quiz and not page.quiz_js:
-        out.append("quiz does not use assets/quiz.js")
-    return out
+    out = [] if page.cited or reference else ["no http(s) citation link"]
+    return out + page.found
