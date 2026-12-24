@@ -11,7 +11,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
-PYRUN = os.path.join(PLUGIN, "bin", "pyrun")
+PYRUN = os.path.join(PLUGIN, "scripts", "pyrun")
 HOOK = os.path.join(PLUGIN, "hooks", "gcode_hook.py")
 HOOKS_JSON = os.path.join(PLUGIN, "hooks", "hooks.json")
 
@@ -401,13 +401,14 @@ class HooksJson(unittest.TestCase):
     def test_hooks_json_shape(self):
         with open(HOOKS_JSON) as f:
             data = json.load(f)
-        self.assertEqual(list(data["hooks"]), ["PostToolUse"])
+        # SessionStart only puts scripts/ on the PATH (export_path.sh); the G-code check is the one PostToolUse hook.
+        self.assertEqual(sorted(data["hooks"]), ["PostToolUse", "SessionStart"])
         entry = data["hooks"]["PostToolUse"][0]
         self.assertEqual(entry["matcher"], "Edit|Write|MultiEdit")
         hook = entry["hooks"][0]
         self.assertEqual(hook["type"], "command")
         self.assertEqual(hook["command"], "/bin/sh")
-        self.assertEqual(hook["args"], ["${CLAUDE_PLUGIN_ROOT}/bin/pyrun", "${CLAUDE_PLUGIN_ROOT}/hooks/gcode_hook.py"])
+        self.assertEqual(hook["args"], ["${CLAUDE_PLUGIN_ROOT}/scripts/pyrun", "${CLAUDE_PLUGIN_ROOT}/hooks/gcode_hook.py"])
         self.assertEqual(hook["timeout"], 15)
         self.assertNotIn("onFailure", hook)  # a failure must never block a write
 

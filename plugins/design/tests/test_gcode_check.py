@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 
 import gcode_check  # noqa: E402
 
-BIN = os.path.join(PLUGIN, "bin", "design-gcode-check")
+BIN = os.path.join(PLUGIN, "scripts", "design-gcode-check")
 BOUNDS = "300,200,-20:10"
 
 GOOD = """(a small part)
