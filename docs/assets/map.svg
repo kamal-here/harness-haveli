@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 380" role="img" aria-labelledby="t d">
+  <title id="t">The nine plugins of harness-haveli, grouped by the job they do</title>
+  <desc id="d">Three groups. Run the work: utility, workflow, version-control, coding. Make things: design, docs-writing. Know and improve: research, self-learning, value-ledger.</desc>
+  <style>
+    .bg { fill: #fdf8f1; }
+    .box { fill: #f6ede0; stroke: #5f5044; stroke-width: 1.5; }
+    .group { fill: #9a3412; font: 700 16px system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    .plug { fill: #2b211a; font: 700 16px ui-monospace, 'SF Mono', Menlo, monospace; }
+    .what { fill: #5f5044; font: 400 14px system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #1a1512; }
+      .box { fill: #26201b; stroke: #c4b5a5; }
+      .group { fill: #fdba74; }
+      .plug { fill: #f5ebdd; }
+      .what { fill: #c4b5a5; }
+    }
+  </style>
+  <rect class="bg" width="800" height="380"/>
+
+  <text class="group" x="24" y="34">Run the work</text>
+  <rect class="box" x="24" y="48" width="236" height="304" rx="8"/>
+  <text class="plug" x="42" y="82">utility</text>
+  <text class="what" x="42" y="104">skills, routing, state</text>
+  <text class="plug" x="42" y="150">workflow</text>
+  <text class="what" x="42" y="172">plan and run slices</text>
+  <text class="plug" x="42" y="218">version-control</text>
+  <text class="what" x="42" y="240">git guard, commits, PRs</text>
+  <text class="plug" x="42" y="286">coding</text>
+  <text class="what" x="42" y="308">test-first builds, reviews</text>
+
+  <text class="group" x="282" y="34">Make things</text>
+  <rect class="box" x="282" y="48" width="236" height="304" rx="8"/>
+  <text class="plug" x="300" y="82">design</text>
+  <text class="what" x="300" y="104">UI, diagrams, CAD, CAM</text>
+  <text class="plug" x="300" y="150">docs-writing</text>
+  <text class="what" x="300" y="172">writing, lessons, doc lint</text>
+
+  <text class="group" x="540" y="34">Know and improve</text>
+  <rect class="box" x="540" y="48" width="236" height="304" rx="8"/>
+  <text class="plug" x="558" y="82">research</text>
+  <text class="what" x="558" y="104">answers with checked quotes</text>
+  <text class="plug" x="558" y="150">self-learning</text>
+  <text class="what" x="558" y="172">agents and lesson drafts</text>
+  <text class="plug" x="558" y="218">value-ledger</text>
+  <text class="what" x="558" y="240">token cost and payoff</text>
+</svg>
