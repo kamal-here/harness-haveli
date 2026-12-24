@@ -2,7 +2,7 @@
 
 created_by: skill-manager
 created: 2026-12-05
-Usage (from hooks.json, through bin/pyrun): journal_hook.py start|stop --data ${CLAUDE_PLUGIN_DATA}, hook input as JSON
+Usage (from hooks.json, through scripts/pyrun): journal_hook.py start|stop --data ${CLAUDE_PLUGIN_DATA}, hook input as JSON
 on stdin. Python 3.9 stdlib only.
   start  journals the start through lib/ledger.py. For an agent with an approved goal it then adds a note of at most
          NOTE_CAP characters to the subagent's context.

@@ -388,7 +388,7 @@ class Cli(Base):
         self.assertIn("grep-first", err)
 
     def test_wrapper_help(self):
-        done = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "sl-curate"), "--help"], capture_output=True,
+        done = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "sl-curate"), "--help"], capture_output=True,
                               text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("sl-curate", done.stdout)

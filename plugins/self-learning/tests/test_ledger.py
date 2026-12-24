@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 import ledger  # noqa: E402
 
 SCRIPT = os.path.join(PLUGIN, "lib", "ledger.py")
-LAUNCHER = os.path.join(PLUGIN, "bin", "sl-ledger")
+LAUNCHER = os.path.join(PLUGIN, "scripts", "sl-ledger")
 START_KEYS = {"v", "n", "ts", "event", "session", "run"}
 STOP_KEYS = START_KEYS | {"outcome", "turns", "tools"}
 
