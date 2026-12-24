@@ -8,7 +8,7 @@ import unittest
 
 from _helpers import PLUGIN, clean_env
 
-BIN = os.path.join(PLUGIN, "bin")
+BIN = os.path.join(PLUGIN, "scripts")
 # vc-sandbox reads ~/.claude/settings.json (audit P2-4): the tools run with an empty home, never the developer's own
 EMPTY_HOME = tempfile.mkdtemp(prefix="vc-test-home-")
 atexit.register(shutil.rmtree, EMPTY_HOME, True)

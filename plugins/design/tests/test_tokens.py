@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 
 import design_contrast  # noqa: E402
 
-BIN = os.path.join(PLUGIN, "bin", "design-tokens")
+BIN = os.path.join(PLUGIN, "scripts", "design-tokens")
 SKILL = os.path.join(PLUGIN, "skills", "design-tokens", "SKILL.md")
 LOOKS = ("neutral", "warm", "cool")
 

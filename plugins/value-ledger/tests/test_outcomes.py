@@ -12,7 +12,7 @@ from decimal import Decimal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
-BIN = os.path.join(PLUGIN, "bin", "vl-outcome")
+BIN = os.path.join(PLUGIN, "scripts", "vl-outcome")
 SKILL = os.path.join(PLUGIN, "skills", "log", "SKILL.md")
 # a fake key in the Anthropic format, built so this file holds no literal token
 FAKE_KEY = "sk-" + "ant-" + "api03-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4"

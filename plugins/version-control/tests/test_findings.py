@@ -120,14 +120,14 @@ class Findings(Base):
 
     def test_F14_fails_open_without_python(self):
         env = {"PATH": "/nonexistent", "PYRUN_SYSTEM_DIRS": "/nonexistent", "HOME": "/tmp"}
-        p = subprocess.run(["/bin/sh", os.path.join(PLUGIN, "bin", "pyrun"), "--strict", "x.py"], env=env,
+        p = subprocess.run(["/bin/sh", os.path.join(PLUGIN, "scripts", "pyrun"), "--strict", "x.py"], env=env,
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 2)
         self.assertIn("Python 3.9", p.stderr)
-        p = subprocess.run(["/bin/sh", os.path.join(PLUGIN, "bin", "pyrun"), "x.py"], env=env, capture_output=True, text=True)
+        p = subprocess.run(["/bin/sh", os.path.join(PLUGIN, "scripts", "pyrun"), "x.py"], env=env, capture_output=True, text=True)
         self.assertEqual(p.returncode, 0)
         env["PYRUN_ON_MISSING"] = "ask"
-        p = subprocess.run(["/bin/sh", os.path.join(PLUGIN, "bin", "pyrun"), "x.py"], env=env, capture_output=True, text=True)
+        p = subprocess.run(["/bin/sh", os.path.join(PLUGIN, "scripts", "pyrun"), "x.py"], env=env, capture_output=True, text=True)
         self.assertEqual(json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
         with open(os.path.join(PLUGIN, "hooks", "hooks.json")) as fh:
             for group in json.load(fh)["hooks"]["PreToolUse"]:

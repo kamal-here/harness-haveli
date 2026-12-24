@@ -21,7 +21,7 @@ import gate  # noqa: E402
 import ledger  # noqa: E402
 
 SCRIPT = os.path.join(PLUGIN, "lib", "gate.py")
-LAUNCHER = os.path.join(PLUGIN, "bin", "sl-gate")
+LAUNCHER = os.path.join(PLUGIN, "scripts", "sl-gate")
 AGENT = "scout"
 
 GOOD = [

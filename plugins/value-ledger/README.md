@@ -7,7 +7,7 @@ Token use, model mix, cost and outcomes per session, read from your Claude Code 
 claude plugin marketplace add ~/Documents/Project-claude-plugin-activity
 claude plugin install value-ledger@value-harness
 ```
-The skills run the `bin/` commands for you. To run one by hand, use `sh plugins/value-ledger/bin/<command>`.
+The skills run the `scripts/` commands for you. To run one by hand, use `sh plugins/value-ledger/scripts/<command>`.
 
 ## Data folder
 The ledger lives in the plugin data folder, `${CLAUDE_PLUGIN_DATA}`, passed to every command as `--data DIR`:

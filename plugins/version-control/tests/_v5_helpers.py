@@ -10,7 +10,7 @@ from _helpers import PLUGIN, clean_env, git, run_hook
 import vc_engine
 from vc_state import RealState
 
-BIN = os.path.join(PLUGIN, "bin")
+BIN = os.path.join(PLUGIN, "scripts")
 GIT = "/usr/bin/git"
 AKIA = "AKI" + "AABCDEFGHIJKLMNOP"
 SETTINGS = {"home": "/home/test", "layer2": False}

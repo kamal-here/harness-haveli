@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 
 import design_playground  # noqa: E402
 
-BIN = os.path.join(PLUGIN, "bin", "design-playground")
+BIN = os.path.join(PLUGIN, "scripts", "design-playground")
 SKILL = os.path.join(PLUGIN, "skills", "playground", "SKILL.md")
 MARKS = (("<!-- controls:start -->", "<!-- controls:end -->"),
          ("<!-- preview:start -->", "<!-- preview:end -->"),

@@ -2,7 +2,7 @@
 
 Purpose: the guard runs outside the sandbox. A repo, or a sandboxed Claude, can plant config, attributes, nested
 bare repos and binaries (audit P2-1, P2-2). None of them may run. Every git call, and every external tool the
-guard starts, goes through this module; a test fails if any other file in hooks/, lib/ or bin/ imports
+guard starts, goes through this module; a test fails if any other file in hooks/, lib/ or scripts/ imports
 subprocess.
 
 Contract:
