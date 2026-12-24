@@ -369,7 +369,7 @@ def _check_hooks(c):
                     full = os.path.join(c.dir, rel)
                     if not os.path.isfile(full):
                         c.err("SV405", hpath, "hook script '%s' does not exist" % rel)
-                    elif rel != "bin/pyrun" and rel not in seen_scripts:
+                    elif rel not in ("bin/pyrun", "scripts/pyrun") and rel not in seen_scripts:
                         seen_scripts.add(rel)
                         if not _tests_mention(c, full):
                             c.err("SV407", hpath, "hook script '%s' has no test under tests/" % rel)
@@ -489,7 +489,7 @@ def _check_provenance(c):
     credits = _credits_text(c)
     squashed = _squash(credits) if credits is not None else None
     for p in _walk(c.dir):
-        if not (p.endswith((".md", ".py", ".sh", ".json", ".txt")) or os.path.basename(os.path.dirname(p)) == "bin"):
+        if not (p.endswith((".md", ".py", ".sh", ".json", ".txt")) or os.path.basename(os.path.dirname(p)) in ("bin", "scripts")):
             continue
         if os.path.getsize(p) > 500000:
             continue

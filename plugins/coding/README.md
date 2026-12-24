@@ -4,9 +4,11 @@ Coding discipline for Claude Code: run a project's checks from one config, prove
 
 ## Install
 ```sh
-claude plugin marketplace add ~/Documents/Project-claude-plugin-activity
+claude plugin marketplace add kamal-here/harness-haveli
 claude plugin install coding@value-harness
 ```
+The helpers live in `scripts/`, not `bin/`, because claude.ai and Cowork refuse a plugin that has a `bin/` folder. The skills call them by full path (`"${CLAUDE_PLUGIN_ROOT}/scripts/code-check"`). From a terminal, run them by path too: `sh "<plugin folder>/scripts/code-check" --help`.
+
 After an edit, run `/reload-plugins` or start a new session. Use the plugin only in projects you trust: `code-check` runs the commands your project names, and the hook runs a formatter with your permissions.
 
 ## .claude/checks.json

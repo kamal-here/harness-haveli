@@ -51,12 +51,12 @@ class ImplementSkill(unittest.TestCase):
         tools = re.findall(r"[A-Za-z]+(?:\([^)]*\))?", raw)
         self.assertNotIn("Bash", tools)
         self.assertEqual(sorted(tools), sorted(
-            ["Read", "Grep", "Glob", "Edit", "Write", "Bash(code-check *)",
-             "Bash(code-redfirst *)", "Bash(wf-gate *)"]))
+            ["Read", "Grep", "Glob", "Edit", "Write", 'Bash("${CLAUDE_PLUGIN_ROOT}/scripts/code-check" *)',
+             'Bash("${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" *)', "Bash(wf-gate *)"]))
 
     def test_names_the_commands(self):
         t = text()
-        for cmd in ("code-check", "code-redfirst red", "code-redfirst green", "wf-gate", "/coding:tdd"):
+        for cmd in ("code-check", '"${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" red', '"${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" green', "wf-gate", "/coding:tdd"):
             self.assertIn(cmd, t)
 
     def test_points_to_standards_and_never_inlines_them(self):
@@ -71,7 +71,7 @@ class ImplementSkill(unittest.TestCase):
         self.assertIn("per behaviour", s[0])
 
     def test_red_failure_must_show_the_behaviour_not_a_typo(self):
-        s = step_with("code-redfirst red")[0]
+        s = step_with('"${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" red')[0]
         self.assertIn("shows the behaviour", s)
         self.assertIn("not a typo or an import error", s)
         self.assertIn("Exit 1 means the test passed before", s)
@@ -79,7 +79,7 @@ class ImplementSkill(unittest.TestCase):
         self.assertIn("Exit 2 means the command did not run", s)
 
     def test_green_reuses_red_argv(self):
-        self.assertIn("exactly the argv of the red step", step_with("code-redfirst green")[0])
+        self.assertIn("exactly the argv of the red step", step_with('"${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" green')[0])
 
     def test_never_edit_a_test_to_pass(self):
         self.assertIn("never edit a test", text().lower())
@@ -87,7 +87,7 @@ class ImplementSkill(unittest.TestCase):
     def test_code_check_on_changed_files_with_exit_3(self):
         s = [b for b in step_with("code-check") if "Exit 3" in b]
         self.assertEqual(len(s), 1)
-        self.assertIn("code-check <changed files>", s[0])
+        self.assertIn('"${CLAUDE_PLUGIN_ROOT}/scripts/code-check" <changed files>', s[0])
         self.assertIn("with no files checks the whole project", s[0])
         self.assertIn("Exit 3 means no check is configured", s[0])
 

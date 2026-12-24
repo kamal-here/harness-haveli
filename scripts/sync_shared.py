@@ -15,10 +15,10 @@ Contract:
   (a `../` name in vendor.json is an error); `--plugin NAME` with no such plugin
   is an error (exit 2).
   --check changes nothing; exits 1 listing drifted, missing or extra files.
-  shared/pyrun is the one source of every plugin's launcher: sync copies it to plugins/<p>/bin/pyrun (mode 0755) for
-  every plugin that has a bin/ folder, and --check lists a missing, drifted, non-executable or symlinked copy.
+  shared/pyrun is the one source of every plugin's launcher: sync copies it to plugins/<p>/scripts/pyrun (or bin/pyrun) (mode 0755) for
+  every plugin that has a scripts/ or bin/ folder, and --check lists a missing, drifted, non-executable or symlinked copy.
   With such a plugin and no shared/pyrun the script exits 2. A plugin folder or bin/ reached through a symlink is
-  never written (it would put pyrun outside plugins/<p>/bin/): it is listed as `unsafe` and both modes exit 1.
+  never written (it would put pyrun outside plugins/<p>/scripts/): it is listed as `unsafe` and both modes exit 1.
   Usage: python3 -I scripts/sync_shared.py [--check] [--root DIR] [--plugin NAME]
 
 adapted-from: none (original implementation)
@@ -108,13 +108,26 @@ def plugins(root, only=None, found=None):
             yield name, os.path.join(pdir, name, "lib", "_vendor"), mods
 
 
+# A plugin keeps its launcher and helpers in scripts/ (claude.ai and Cowork refuse a plugin that has a bin/ folder) or,
+# until it is moved, in bin/. scripts/ wins when both exist.
+HELPER_DIRS = ("scripts", "bin")
+
+
+def helper_dir(root, name):
+    """The folder (scripts or bin) that holds the helpers of plugin `name`, or None."""
+    for d in HELPER_DIRS:
+        if os.path.isdir(os.path.join(root, "plugins", name, d)):
+            return d
+    return None
+
+
 def bin_plugins(root, only=None):
-    """Names of the plugins that have a bin/ folder (each one gets bin/pyrun)."""
+    """Names of the plugins that have a scripts/ or bin/ folder (each one gets pyrun in it)."""
     pdir = os.path.join(root, "plugins")
     if not os.path.isdir(pdir):
         return []
     return [n for n in sorted(os.listdir(pdir))
-            if (not only or n == only) and os.path.isdir(os.path.join(pdir, n, "bin"))]
+            if (not only or n == only) and helper_dir(root, n)]
 
 
 def pyrun_problem(shared_data, path):
@@ -186,27 +199,28 @@ def main(argv=None):
     shared_pyrun = os.path.join(shared_dir, "pyrun")
     if with_bin:
         if not os.path.isfile(shared_pyrun):
-            print("error: shared/pyrun does not exist (plugins/%s/bin needs a copy of it)" % with_bin[0], file=sys.stderr)
+            print("error: shared/pyrun does not exist (plugins/%s/%s needs a copy of it)" % (with_bin[0], helper_dir(a.root, with_bin[0])), file=sys.stderr)
             return 2
         with open(shared_pyrun, "rb") as fh:
             pyrun_data = fh.read()
         real_plugins = os.path.realpath(os.path.join(a.root, "plugins"))
         for name in with_bin:
-            bindir = os.path.join(a.root, "plugins", name, "bin")
+            hdir = helper_dir(a.root, name)
+            bindir = os.path.join(a.root, "plugins", name, hdir)
             path = os.path.join(bindir, "pyrun")
-            if os.path.realpath(bindir) != os.path.join(real_plugins, name, "bin"):
-                # plugins/<p> or its bin/ is a symlink: writing there would put pyrun outside plugins/<p>/bin/.
-                unsafe.append("unsafe: plugins/%s/bin is reached through a symlink; pyrun not written" % name)
+            if os.path.realpath(bindir) != os.path.join(real_plugins, name, hdir):
+                # plugins/<p> or its helper folder is a symlink: writing there would put pyrun outside plugins/<p>/<dir>/.
+                unsafe.append("unsafe: plugins/%s/%s is reached through a symlink; pyrun not written" % (name, hdir))
                 continue
             why = pyrun_problem(pyrun_data, path)
             if why:
-                problems.append("%s: plugins/%s/bin/pyrun%s" % (why[0], name, why[1]))
+                problems.append("%s: plugins/%s/%s/pyrun%s" % (why[0], name, hdir, why[1]))
             if not a.check:
                 if why:
                     write_pyrun(pyrun_data, path)
-                changed.append(name + "/bin/pyrun")
+                changed.append("%s/%s/pyrun" % (name, hdir))
     if a.plugin and not found[0] and not with_bin:
-        print("error: no plugin %r with lib/vendor.json or a bin/ folder under %s" % (a.plugin, os.path.join(a.root, "plugins")), file=sys.stderr)
+        print("error: no plugin %r with lib/vendor.json or a scripts/ or bin/ folder under %s" % (a.plugin, os.path.join(a.root, "plugins")), file=sys.stderr)
         return 2
     problems.extend(unsafe)
     if unsafe and not a.check:

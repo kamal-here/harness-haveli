@@ -8,7 +8,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
-WRAPPER = os.path.join(PLUGIN, "bin", "code-check")
+WRAPPER = os.path.join(PLUGIN, "scripts", "code-check")
 FIXTURES = os.path.join(HERE, "fixtures")
 
 
