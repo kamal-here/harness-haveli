@@ -7,7 +7,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
-BIN = os.path.join(PLUGIN, "bin")
+BIN = os.path.join(PLUGIN, "scripts")
 
 
 def ingest(*args):
@@ -83,7 +83,7 @@ class SkillRule(unittest.TestCase):
                 text = f.read()
             self.assertIn("Operation not permitted", text, s)
             self.assertIn("`! ` prefix", text, s)
-            self.assertIn("bin/", text, s)
+            self.assertIn("scripts/", text, s)
 
 
 if __name__ == "__main__":

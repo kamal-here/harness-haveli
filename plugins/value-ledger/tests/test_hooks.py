@@ -1,6 +1,6 @@
 """V6: hooks/ledger_hook.py keeps the ledger current from Stop, SubagentStop and SessionStart, and never blocks or prints.
 
-Every test runs the real hook script through bin/pyrun as a subprocess with a temp HOME and data dir, never the real
+Every test runs the real hook script through scripts/pyrun as a subprocess with a temp HOME and data dir, never the real
 ~/.claude. HOOK and PYRUN can be pointed at a copy of the plugin (VL_PLUGIN_UNDER_TEST) for the mutation check.
 """
 import ast
@@ -19,7 +19,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.environ.get("VL_PLUGIN_UNDER_TEST") or os.path.dirname(HERE)
 FIX = os.path.join(HERE, "fixtures")
-PYRUN = os.path.join(PLUGIN, "bin", "pyrun")
+PYRUN = os.path.join(PLUGIN, "scripts", "pyrun")
 HOOK = os.path.join(PLUGIN, "hooks", "ledger_hook.py")
 HOOKS_JSON = os.path.join(PLUGIN, "hooks", "hooks.json")
 LIB = os.path.join(PLUGIN, "lib")
@@ -1132,12 +1132,14 @@ class HooksJson(unittest.TestCase):
     def test_each_event_runs_the_hook_in_exec_form_through_pyrun(self):
         modes = {"Stop": "stop", "SubagentStop": "subagent-stop", "SessionStart": "sweep"}
         for event, groups in self.cfg["hooks"].items():
+            # SessionStart also runs export_path.sh (puts scripts/ on the PATH); this test is about the ledger hook.
+            groups = [g for g in groups if "export_path.sh" not in json.dumps(g)]
             self.assertEqual(len(groups), 1)
             self.assertEqual(len(groups[0]["hooks"]), 1)
             h = groups[0]["hooks"][0]
             self.assertEqual(h["type"], "command")
             self.assertEqual(h["command"], "/bin/sh")
-            self.assertEqual(h["args"], ["${CLAUDE_PLUGIN_ROOT}/bin/pyrun", "${CLAUDE_PLUGIN_ROOT}/hooks/ledger_hook.py",
+            self.assertEqual(h["args"], ["${CLAUDE_PLUGIN_ROOT}/scripts/pyrun", "${CLAUDE_PLUGIN_ROOT}/hooks/ledger_hook.py",
                                          modes[event], "--data", "${CLAUDE_PLUGIN_DATA}"])
             self.assertNotIn("onFailure", h)                              # a failing hook never blocks anything
             self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "hooks", "ledger_hook.py")))
