@@ -31,6 +31,7 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/version-control:branch`: Start a new feature branch from main
 - `/version-control:clean-gone`: List local branches whose upstream is gone
 - `/version-control:commit`: Commit changes with a Conventional Commit message
+- `/version-control:issue`: Raise a GitHub bug report or feature request for this marketplace
 - `/version-control:merge-conflict`: Resolves each file on a feature branch and continues
 - `/version-control:pr`: Write the PR description and prep the merge
 - `/version-control:release`: Prepare a release: pick the next version from Conventional Commits
@@ -66,6 +67,7 @@ Skills run as `/plugin:skill`. Agents run through the Agent tool or `/utility:de
 - `/docs-writing:explain`: User-invoked: explain a topic at the lowest output rung that works (text...
 - `/docs-writing:release-notes`: Turn a plugin's .changes fragments into plain release notes
 - `/docs-writing:ste`: Rewrite a procedure or steps in plain, simple steps
+- `/docs-writing:teach`: Teach one topic across many sessions, from files in a workspace folder
 - `docs-writing:docs-reviewer`: Review a doc against our writing rules
 
 ## research

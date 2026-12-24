@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import util_relaunch as ur  # noqa: E402
 from _helpers import PLUGIN, clean_env  # noqa: E402
 
-LAUNCHER = os.path.join(PLUGIN, "bin", "claude-session")
+LAUNCHER = os.path.join(PLUGIN, "scripts", "claude-session")
 START, END = ur.BLOCK_START, ur.BLOCK_END
 
 
@@ -21,7 +21,7 @@ def install_helper(home):
     d = os.path.join(home, ".local", "share", "claude-utility")
     os.makedirs(d)
     shutil.copyfile(os.path.join(PLUGIN, "lib", "relaunch_argv.py"), os.path.join(d, "relaunch_argv.py"))
-    shutil.copyfile(os.path.join(PLUGIN, "bin", "pyrun"), os.path.join(d, "pyrun"))
+    shutil.copyfile(os.path.join(PLUGIN, "scripts", "pyrun"), os.path.join(d, "pyrun"))
 
 
 def make_project(parent):
@@ -287,7 +287,7 @@ class InstallerTests(unittest.TestCase):
 
     def cli(self, shell, rc, *extra):
         env = clean_env(HOME=self.home, XDG_STATE_HOME=os.path.join(self.home, "state"))
-        p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "util-relaunch"), "install-wrapper", "--shell", shell,
+        p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "util-relaunch"), "install-wrapper", "--shell", shell,
                             "--rc", rc] + list(extra), env=env, capture_output=True, text=True)
         return p.returncode, p.stdout, p.stderr
 

@@ -815,7 +815,7 @@ def cmd_install(args):
             return 0
         if not args.uninstall:
             os.makedirs(dest_dir, exist_ok=True)
-            _install_file(os.path.join(PLUGIN_ROOT, "bin", script), dest, 0o755)
+            _install_file(os.path.join(PLUGIN_ROOT, "scripts", script), dest, 0o755)
             sd = state_dir()
             os.makedirs(sd, exist_ok=True)
             with open(os.path.join(sd, "plugin-root"), "w", encoding="utf-8") as fh:
@@ -825,7 +825,7 @@ def cmd_install(args):
                 os.makedirs(hdir, exist_ok=True)
                 _install_file(os.path.join(PLUGIN_ROOT, "lib", "relaunch_argv.py"),
                               os.path.join(hdir, "relaunch_argv.py"), 0o644)
-                _install_file(os.path.join(PLUGIN_ROOT, "bin", "pyrun"), os.path.join(hdir, "pyrun"), 0o755)
+                _install_file(os.path.join(PLUGIN_ROOT, "scripts", "pyrun"), os.path.join(hdir, "pyrun"), 0o755)
                 print("helper: %s" % hdir)
         if changed:
             if exists:

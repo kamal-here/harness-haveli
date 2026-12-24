@@ -7,12 +7,24 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py",
               "--data",
               "${CLAUDE_PLUGIN_DATA}"
             ],
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/export_path.sh"
+            ],
+            "timeout": 5
           }
         ]
       }
@@ -24,7 +36,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/agent_brief.py",
               "--data",
               "${CLAUDE_PLUGIN_DATA}"
@@ -42,7 +54,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/precompact.py",
               "--data",
               "${CLAUDE_PLUGIN_DATA}"
@@ -59,7 +71,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/subagent_start.py",
               "--data",
               "${CLAUDE_PLUGIN_DATA}"
@@ -76,7 +88,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/posttool.py",
               "--data",
               "${CLAUDE_PLUGIN_DATA}"
@@ -94,7 +106,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/prompt_secret.py",
               "--data",
               "${CLAUDE_PLUGIN_DATA}"
@@ -112,7 +124,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/stop.py",
               "--data",
               "${CLAUDE_PLUGIN_DATA}"
@@ -123,7 +135,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/relaunch_stop.py",
               "--data",
               "${CLAUDE_PLUGIN_DATA}"

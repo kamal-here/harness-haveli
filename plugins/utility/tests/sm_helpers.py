@@ -8,7 +8,7 @@ import tempfile
 TESTS = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(TESTS)
 LIB = os.path.join(PLUGIN, "lib")
-BIN = os.path.join(PLUGIN, "bin")
+BIN = os.path.join(PLUGIN, "scripts")
 FIXTURES = os.path.join(TESTS, "fixtures")
 VALID = os.path.join(FIXTURES, "valid")
 INVALID = os.path.join(FIXTURES, "invalid")

@@ -105,11 +105,14 @@ select_helper() {
   try_helper "$here/../share/claude-utility/relaunch_argv.py" "$here/../share/claude-utility/pyrun" && return 0
   try_helper "$share/relaunch_argv.py" "$share/pyrun" && return 0
   if [ -n "${CLAUDE_UTILITY_ROOT:-}" ]; then
+    try_helper "$CLAUDE_UTILITY_ROOT/lib/relaunch_argv.py" "$CLAUDE_UTILITY_ROOT/scripts/pyrun" && return 0
     try_helper "$CLAUDE_UTILITY_ROOT/lib/relaunch_argv.py" "$CLAUDE_UTILITY_ROOT/bin/pyrun" && return 0
   fi
+  try_helper "$here/../lib/relaunch_argv.py" "$here/../scripts/pyrun" && return 0
   try_helper "$here/../lib/relaunch_argv.py" "$here/../bin/pyrun" && return 0
   if [ -f "$state/plugin-root" ]; then
     sh_root=$(cat "$state/plugin-root")
+    try_helper "$sh_root/lib/relaunch_argv.py" "$sh_root/scripts/pyrun" && return 0
     try_helper "$sh_root/lib/relaunch_argv.py" "$sh_root/bin/pyrun" && return 0
   fi
   return 1

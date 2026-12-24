@@ -49,7 +49,7 @@ class PromptSecretTests(unittest.TestCase):
         self.assertEqual(self.run_ps("fix the failing test in foo.py")[:2], (0, ""))
 
     def test_fail_closed(self):
-        p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "pyrun"), os.path.join(PLUGIN, "hooks", "prompt_secret.py"),
+        p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "pyrun"), os.path.join(PLUGIN, "hooks", "prompt_secret.py"),
                             "--data", self.data], input="not json", capture_output=True, text=True, env=clean_env())
         self.assertEqual(p.returncode, 0)
         self.assertEqual(json.loads(p.stdout)["decision"], "block")

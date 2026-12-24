@@ -9,7 +9,7 @@ The base plugin of value-harness. Install it first; the other plugins are writte
 - **Work folders**: `/utility:work new|switch|list|close` manages `WORKDIR/<YYYY-MM-DD-slug>/`.
 - **Restart**: `/utility:fresh` (new session + handoff) and `/utility:refresh` (restart + resume).
 - **Link-safe hooks**: hooks run outside the sandbox, and everything under the project can be written by a sandboxed Claude or shipped by a hostile repo. So the hooks never follow a symlink or `..` out of the project. A STATE, INDEX, session binding, handoff pointer, log or arm file that links outside the project is skipped, and one line goes to stderr. This includes a `WORKDIR/` that is itself a symlink to a folder outside the project: keep `WORKDIR/` inside the project.
-- **Binaries from outside the project only**: the hooks run `python3`, `ps`, `git` and `claude` by absolute path. `bin/pyrun` and the restart code try `/usr/bin` and `/bin` first, then the entries of your PATH, and skip empty and relative entries and anything inside the project or the plugin folder (an activated `.venv`, `node_modules/.bin`, the in-place `plugins/utility/bin`). If the only Python 3.9+ on your PATH is inside the project, hooks do nothing and say "Python 3.9+ not found". When your project folder is your home folder, everything under it is skipped, including a `claude` in `~/.local/bin`.
+- **Binaries from outside the project only**: the hooks run `python3`, `ps`, `git` and `claude` by absolute path. `scripts/pyrun` and the restart code try `/usr/bin` and `/bin` first, then the entries of your PATH, and skip empty and relative entries and anything inside the project or the plugin folder (an activated `.venv`, `node_modules/.bin`, the in-place `plugins/utility/scripts`). If the only Python 3.9+ on your PATH is inside the project, hooks do nothing and say "Python 3.9+ not found". When your project folder is your home folder, everything under it is skipped, including a `claude` in `~/.local/bin`.
 
 ## Install
 ```sh
@@ -26,33 +26,33 @@ Create the file `DISABLED` in the plugin's data folder (`~/.claude/plugins/data/
 ## Shell wrapper for automatic restart
 `/utility:fresh` and `/utility:refresh` restart Claude by themselves when you start it through `claude-session`, a small launcher. The built-in `/restart` is untouched. The installer does four things: it copies the launcher, copies two helper files (`relaunch_argv.py` and `pyrun`) next to it into `~/.local/share/claude-utility/`, adds a marked block to your shell's rc file that makes `claude` call the launcher, and saves a backup of the rc file first (it prints the backup path). Running it again changes nothing. Open a new shell afterwards.
 
-The block sits between `# >>> value-harness claude-session >>>` and `# <<< value-harness claude-session <<<`. `--uninstall` removes only that block. `--dry-run` shows what would change. Run these from the plugin folder, or use the full path to `bin/util-relaunch`.
+The block sits between `# >>> value-harness claude-session >>>` and `# <<< value-harness claude-session <<<`. `--uninstall` removes only that block. `--dry-run` shows what would change. Run these from the plugin folder, or use the full path to `scripts/util-relaunch`.
 
 **Under the Claude Code sandbox.** The installer writes `~/.bashrc` (or your shell's rc file) and `~/.local/bin`, which the sandbox blocks for Bash-tool commands. Run it yourself in your own terminal, or at the Claude prompt with `!`: `! util-relaunch install-wrapper --shell bash` (use `sh /full/path/to/bin/util-relaunch` if `util-relaunch` is not on your PATH). `/utility:fresh` and `/utility:refresh` themselves need no such step: arming, disarming and status write only to `WORKDIR/.sessions/relaunch/` in the project (a linked worktree shares the main checkout's `WORKDIR/`). The Stop hook, which runs outside the sandbox, reads the arm file from there and writes the launcher state in `~/.local/state/claude-utility/`. An arm file left in the old plugin data folder is still read for one release.
 
 **bash**
 ```sh
-sh bin/util-relaunch install-wrapper --shell bash        # edits ~/.bashrc
-sh bin/util-relaunch install-wrapper --shell bash --uninstall
+sh scripts/util-relaunch install-wrapper --shell bash        # edits ~/.bashrc
+sh scripts/util-relaunch install-wrapper --shell bash --uninstall
 ```
 **zsh**
 ```sh
-sh bin/util-relaunch install-wrapper --shell zsh         # edits ~/.zshrc
-sh bin/util-relaunch install-wrapper --shell zsh --uninstall
+sh scripts/util-relaunch install-wrapper --shell zsh         # edits ~/.zshrc
+sh scripts/util-relaunch install-wrapper --shell zsh --uninstall
 ```
 **fish**
 ```sh
-sh bin/util-relaunch install-wrapper --shell fish        # edits ~/.config/fish/config.fish
-sh bin/util-relaunch install-wrapper --shell fish --uninstall
+sh scripts/util-relaunch install-wrapper --shell fish        # edits ~/.config/fish/config.fish
+sh scripts/util-relaunch install-wrapper --shell fish --uninstall
 ```
 **PowerShell** (copies `claude-session.ps1` to `%USERPROFILE%\bin`, edits your profile)
 ```sh
-sh bin/util-relaunch install-wrapper --shell pwsh
-sh bin/util-relaunch install-wrapper --shell pwsh --uninstall
+sh scripts/util-relaunch install-wrapper --shell pwsh
+sh scripts/util-relaunch install-wrapper --shell pwsh --uninstall
 ```
 Pass `--rc FILE` to use a different rc or profile file.
 
-**By hand.** Copy `bin/claude-session` to `~/.local/bin/` and make it executable. For bash, zsh and fish also copy `lib/relaunch_argv.py` and `bin/pyrun` to `~/.local/share/claude-utility/`. Then add one of these to your rc file.
+**By hand.** Copy `scripts/claude-session` to `~/.local/bin/` and make it executable. For bash, zsh and fish also copy `lib/relaunch_argv.py` and `scripts/pyrun` to `~/.local/share/claude-utility/`. Then add one of these to your rc file.
 ```sh
 # bash, zsh
 claude() { "$HOME/.local/bin/claude-session" "$@"; }

@@ -38,7 +38,7 @@ plugin list: !`claude plugin list || true`
 ## Steps
 1. Mark each check from the evidence. An empty line means `missing`. If the model line is empty, ask the user for their model setting.
    Done when: every table row has a status.
-2. For each `missing` item, give one `action`: `brew install gitleaks`, `sh bin/util-relaunch install-wrapper --shell zsh` (see `README.md` of this plugin), or the plugin install command.
+2. For each `missing` item, give one `action`: `brew install gitleaks`, `sh "${CLAUDE_PLUGIN_ROOT}/scripts/util-relaunch" install-wrapper --shell zsh` (see `README.md` of this plugin), or the plugin install command.
    Done when: every `missing` row names an action.
 3. If the model is not `opusplan`, show this change to `~/.claude/settings.json` and ask before editing: set `"model": "opusplan"`.
    Done when: the user answered yes or no. Edit the file only after a yes, and keep every other key.

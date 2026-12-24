@@ -16,13 +16,13 @@ def run_tool(tool, args, cwd, sid=None, stdin=None):
     env = clean_env()
     if sid:
         env["CLAUDE_CODE_SESSION_ID"] = sid
-    p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", tool)] + list(args), cwd=cwd, env=env,
+    p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", tool)] + list(args), cwd=cwd, env=env,
                        input=stdin, capture_output=True, text=True)
     return p.returncode, p.stdout, p.stderr
 
 
 def run_hook(script, event, data, cwd=None, env_extra=None):
-    p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "pyrun"), os.path.join(PLUGIN, "hooks", script),
+    p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "pyrun"), os.path.join(PLUGIN, "hooks", script),
                         "--data", data], input=json.dumps(event), capture_output=True, text=True,
                        cwd=cwd, env=clean_env(**(env_extra or {})))
     return p.returncode, p.stdout.strip(), p.stderr

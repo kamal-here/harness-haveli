@@ -418,7 +418,7 @@ class AllowList(GateBase):
         with open(os.path.join(shim, "wf-dag"), "w") as fh:  # wf-dag is not executable in the tree, so shim it
             fh.write('#!/bin/sh\nexec sh "%s" "$@"\n' % os.path.join(PLUGIN, "bin", "wf-dag"))
         os.chmod(os.path.join(shim, "wf-dag"), 0o755)
-        util = os.path.join(PLUGIN, "..", "utility", "bin")
+        util = os.path.join(PLUGIN, "..", "utility", "scripts")
         return {"PATH": "%s:%s:%s" % (shim, os.path.realpath(util), os.environ.get("PATH", ""))}
 
     def test_a_script_written_by_one_check_is_never_written_or_run(self):

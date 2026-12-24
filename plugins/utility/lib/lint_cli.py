@@ -1,6 +1,6 @@
 """brief-lint and doc-lint command lines over the vendored linters.
 
-Purpose: one entry module behind `bin/brief-lint` and `bin/doc-lint`.
+Purpose: one entry module behind `scripts/brief-lint` and `scripts/doc-lint`.
 
 Contract:
   lint_cli.py brief [--kind K] [--tiers FILE] [--json] FILE...

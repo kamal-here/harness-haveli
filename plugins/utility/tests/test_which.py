@@ -40,7 +40,7 @@ class WhichTests(unittest.TestCase):
             self.assertLessEqual(len(purpose.rstrip(".").split()), 12, purpose)
 
     def test_check_passes(self):
-        p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "sm-index"), "--check"],
+        p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "sm-index"), "--check"],
                            capture_output=True, text=True, env=clean_env())
         self.assertEqual(p.returncode, 0, p.stderr)
 

@@ -375,7 +375,7 @@ class RelaunchLogTests(Base):
         os.symlink(self.victim, self.wd(".sessions", "relaunch", "log"))
         self.freeze()
         env = clean_env(CLAUDE_CODE_SESSION_ID="sess1", CLAUDE_JOB_DIR=job)
-        p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "util-relaunch"), "arm", "--mode", "refresh"], env=env,
+        p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "util-relaunch"), "arm", "--mode", "refresh"], env=env,
                            cwd=self.root, capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertOutsideIntact()

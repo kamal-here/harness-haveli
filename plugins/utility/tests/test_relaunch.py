@@ -76,7 +76,7 @@ def arm_env(sid="sess1", **extra):
 
 
 def run_cli(args, env, cwd):
-    p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "util-relaunch")] + args, env=env, cwd=cwd,
+    p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "util-relaunch")] + args, env=env, cwd=cwd,
                        capture_output=True, text=True)
     return p.returncode, p.stdout.strip(), p.stderr.strip()
 
