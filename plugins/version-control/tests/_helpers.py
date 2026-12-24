@@ -66,7 +66,7 @@ def make_repo(branch="main", commits=True, name=None):
 
 
 def run_hook(script, event, data=None, cwd=None, env_extra=None):
-    cmd = ["sh", os.path.join(PLUGIN, "bin", "pyrun"), "--strict", os.path.join(PLUGIN, "hooks", script)]
+    cmd = ["sh", os.path.join(PLUGIN, "scripts", "pyrun"), "--strict", os.path.join(PLUGIN, "hooks", script)]
     if data:
         cmd += ["--data", data]
     p = subprocess.run(cmd, input=json.dumps(event), capture_output=True, text=True, cwd=cwd,

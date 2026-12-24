@@ -7,7 +7,7 @@ import urllib.parse
 
 from _helpers import GIT, PLUGIN
 
-BIN = os.path.join(PLUGIN, "bin", "vc-issue")
+BIN = os.path.join(PLUGIN, "scripts", "vc-issue")
 REPO = "kamal-here/harness-haveli"
 CLEAN = "Plugin: coding 0.3.0\n\nThe hook exits 2 on an empty file.\n"
 # built from parts so the test file itself does not hold a scannable key

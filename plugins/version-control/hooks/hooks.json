@@ -7,7 +7,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "--strict",
               "${CLAUDE_PLUGIN_ROOT}/hooks/vc_guard.py",
               "--data",
@@ -25,7 +25,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "--strict",
               "${CLAUDE_PLUGIN_ROOT}/hooks/file_guard.py",
               "--data",
@@ -36,6 +36,20 @@
           }
         ],
         "matcher": "Edit|Write|NotebookEdit|MultiEdit"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/export_path.sh"
+            ],
+            "timeout": 5
+          }
+        ]
       }
     ]
   }
