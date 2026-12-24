@@ -164,7 +164,7 @@ class MoneyPath(unittest.TestCase):
 class Command(Base):
     def run_ladder(self, *args):
         env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
-        return subprocess.run(["sh", os.path.join(PLUGIN, "bin", "sl-ladder"), *args], stdout=subprocess.PIPE,
+        return subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "sl-ladder"), *args], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, universal_newlines=True, cwd=self.tmp, env=env)
 
     def shown(self):
@@ -211,7 +211,7 @@ class Command(Base):
         out = self.run_ladder(AGENT, "--data", self.data, "--project", self.project).stdout
         self.assertIn("level: manual", out)
         self.assertIn("reason: money-path agent", out)
-        done = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "sl-ladder"), AGENT, "--data", self.data],
+        done = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "sl-ladder"), AGENT, "--data", self.data],
                               capture_output=True, text=True, cwd=self.tmp,
                               env=dict(os.environ, CLAUDE_PROJECT_DIR=self.project))
         self.assertIn("reason: money-path agent", done.stdout)          # the default project
