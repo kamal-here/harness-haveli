@@ -7,7 +7,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/ledger_hook.py",
               "stop",
               "--data",
@@ -26,7 +26,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/ledger_hook.py",
               "subagent-stop",
               "--data",
@@ -45,7 +45,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/ledger_hook.py",
               "sweep",
               "--data",
@@ -53,6 +53,18 @@
             ],
             "async": true,
             "timeout": 15
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/export_path.sh"
+            ],
+            "timeout": 5
           }
         ]
       }

@@ -73,7 +73,7 @@ For a money path:
 - `sl-review` still runs, because it writes drafts only.
 - **`sl-curate --apply` asks nothing at a terminal.** It moves a due money-path lesson out of `learned/` like any other. The permission rules above do not cover it.
 
-Run these commands from your own terminal, outside Claude Code, by full path: `<plugin folder>/bin/sl-promote`, with `--data` and `--project`. The `learning` skill prints the filled-in command.
+Run these commands from your own terminal, outside Claude Code, by full path: `<plugin folder>/scripts/sl-promote`, with `--data` and `--project`. The `learning` skill prints the filled-in command.
 
 ## Trust ladder
 `sl-ladder` computes a level from your decisions in the agent's lesson ledger. **The level is information only**, `automatic` included. Every lesson still needs a verifier pass and your approval.

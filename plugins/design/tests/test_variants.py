@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.path.join(PLUGIN, "bin", "design-variants")
+BIN = os.path.join(PLUGIN, "scripts", "design-variants")
 SKILL = os.path.join(PLUGIN, "skills", "ui-variants", "SKILL.md")
 VARIANTS = ["variant-a.html", "variant-b.html", "variant-c.html"]
 PAGES = ["index.html"] + VARIANTS

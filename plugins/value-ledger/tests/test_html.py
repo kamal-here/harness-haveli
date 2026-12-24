@@ -21,7 +21,7 @@ import vl_html  # noqa: E402
 import vl_report  # noqa: E402
 
 SKILL = os.path.join(PLUGIN, "skills", "html", "SKILL.md")
-BIN = os.path.join(PLUGIN, "bin", "vl-html")
+BIN = os.path.join(PLUGIN, "scripts", "vl-html")
 TODAY = datetime.date(2026, 11, 20)
 # obviously fake prices, USD per million tokens
 FAKE = {"currency": "USD", "tables": [{"from": "2026-01-01", "models": {"model-alpha": {

@@ -7,8 +7,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
-NOTE = os.path.join(PLUGIN, "bin", "research-note")
-SOURCES = os.path.join(PLUGIN, "bin", "research-sources")
+NOTE = os.path.join(PLUGIN, "scripts", "research-note")
+SOURCES = os.path.join(PLUGIN, "scripts", "research-sources")
 
 PAGE = "The cache is warm.\nRebuilds   take 3 seconds.\n-O2 is the default.\n"
 

@@ -27,7 +27,7 @@ import promote  # noqa: E402
 import review  # noqa: E402
 from _vendor import safefs  # noqa: E402
 
-CLI = os.path.join(PLUGIN, "bin", "sl-review")
+CLI = os.path.join(PLUGIN, "scripts", "sl-review")
 AGENT = "scout"
 SESSION = "sess-1"
 RULE = "Grep the tests for a symbol before changing its signature"
