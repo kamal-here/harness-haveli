@@ -13,7 +13,7 @@ Contract:
       skill        skills/<name>/SKILL.md           (user-invoked unless --model-invoked)
       agent        agents/<name>.md                 (model and effort from --tier, default builder)
       hook         hooks/<name_>.py, tests/test_hook_<name_>.py, handler in hooks/hooks.json,
-                   bin/pyrun when the plugin has none; --guard adds onFailure block + data/guards.json
+                   scripts/pyrun when the plugin has none; --guard adds onFailure block + data/guards.json
       guard-rule   rules/<name>.md
       context-rule rules/<name>.md
       check        checks/<name_>.py, tests/test_check_<name_>.py
@@ -158,7 +158,7 @@ def scaffold(kind, name, plugin_dir, model_invoked=False, tier=None, event=None,
         pyrun = os.path.join(plugin_dir, hdir, "pyrun")
         if not os.path.isfile(pyrun):
             os.makedirs(os.path.dirname(pyrun), exist_ok=True)
-            shutil.copyfile(os.path.join(sm_common.OWN_PLUGIN, "bin", "pyrun"), pyrun)
+            shutil.copyfile(os.path.join(sm_common.OWN_PLUGIN, "scripts", "pyrun"), pyrun)
             os.chmod(pyrun, os.stat(pyrun).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
             created.append(pyrun)
         if not os.path.isdir(os.path.join(plugin_dir, "lib", "_vendor")):

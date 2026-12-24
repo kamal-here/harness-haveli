@@ -182,9 +182,9 @@ ALLOWED = [
     "python3 -I -c 'import sys; print(sys.version_info[:2])'",
     "python3 tools/mark.py",
     # shells on the repo's own tools
-    "sh plugins/utility/bin/sm-validate plugins/workflow",
-    "sh plugins/utility/bin/pyrun -c 'import sys; print(sys.version_info[:2])'",
-    "sh -n plugins/utility/bin/pyrun",
+    "sh plugins/utility/scripts/sm-validate plugins/workflow",
+    "sh plugins/utility/scripts/pyrun -c 'import sys; print(sys.version_info[:2])'",
+    "sh -n plugins/utility/scripts/pyrun",
     "sh -n p.sh",
     "sh bin/tool --help",
     "sh ./bin/tool --help",

@@ -26,7 +26,7 @@ class SmIndexTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def index(self, *args):
-        p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "sm-index"), "--plugin", self.dir] + list(args),
+        p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "sm-index"), "--plugin", self.dir] + list(args),
                            capture_output=True, text=True, env=clean_env())
         return p.returncode, p.stdout, p.stderr
 

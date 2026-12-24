@@ -331,7 +331,7 @@ ALLOWED = [
     "python3 -I -m unittest discover -s plugins/workflow/tests",
     "python3 -I -c 'import sys; print(sys.version_info[:2])'",
     "python3 plugins/workflow/lib/wf_dag.py check x",
-    "sh plugins/utility/bin/sm-validate plugins/workflow",
+    "sh plugins/utility/scripts/sm-validate plugins/workflow",
     "sh plugins/workflow/scripts/wf-dag board --batches WORKDIR/x/WORK-PLAN",
     "sh -c 'ls'",
     "sh -n plugins/workflow/scripts/wf-dag",

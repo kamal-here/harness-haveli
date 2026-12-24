@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _helpers import PLUGIN, clean_env  # noqa: E402
 
-LAUNCHER = os.path.join(PLUGIN, "bin", "claude-session")
+LAUNCHER = os.path.join(PLUGIN, "scripts", "claude-session")
 
 # fake claude: counts runs, logs argv, asks for one relaunch by copying request.json where the executor would
 FAKE = r'''#!/bin/sh
@@ -78,7 +78,7 @@ class Base(unittest.TestCase):
     def install_helper(self, d):
         os.makedirs(d, exist_ok=True)
         shutil.copyfile(os.path.join(PLUGIN, "lib", "relaunch_argv.py"), os.path.join(d, "relaunch_argv.py"))
-        shutil.copyfile(os.path.join(PLUGIN, "bin", "pyrun"), os.path.join(d, "pyrun"))
+        shutil.copyfile(os.path.join(PLUGIN, "scripts", "pyrun"), os.path.join(d, "pyrun"))
 
     def evil_plugin_in_project(self):
         """A development checkout inside the project: its helper is what a sandboxed edit could have rewritten."""
@@ -86,7 +86,7 @@ class Base(unittest.TestCase):
         os.makedirs(os.path.join(root, "bin"))
         os.makedirs(os.path.join(root, "lib"))
         shutil.copyfile(LAUNCHER, os.path.join(root, "bin", "claude-session"))
-        shutil.copyfile(os.path.join(PLUGIN, "bin", "pyrun"), os.path.join(root, "bin", "pyrun"))
+        shutil.copyfile(os.path.join(PLUGIN, "scripts", "pyrun"), os.path.join(root, "bin", "pyrun"))
         with open(os.path.join(root, "lib", "relaunch_argv.py"), "w") as fh:
             fh.write(EVIL_HELPER)
         return root
@@ -224,7 +224,7 @@ class InstallerCopiesHelperTests(Base):
     def cli(self, shell, *extra):
         rc = os.path.join(self.home, "rc-" + shell)
         e = clean_env(HOME=self.home, XDG_STATE_HOME=self.state)
-        p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "util-relaunch"), "install-wrapper", "--shell", shell,
+        p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "util-relaunch"), "install-wrapper", "--shell", shell,
                             "--rc", rc] + list(extra), env=e, capture_output=True, text=True)
         return p
 
@@ -234,7 +234,7 @@ class InstallerCopiesHelperTests(Base):
     def test_install_copies_the_helper_and_pyrun_next_to_the_launcher(self):
         p = self.cli("bash")
         self.assertEqual(p.returncode, 0, p.stderr)
-        for name, src in (("relaunch_argv.py", "lib"), ("pyrun", "bin")):
+        for name, src in (("relaunch_argv.py", "lib"), ("pyrun", "scripts")):
             with open(os.path.join(self.helper_dir(), name), "rb") as got, \
                     open(os.path.join(PLUGIN, src, name), "rb") as want:
                 self.assertEqual(got.read(), want.read(), name)

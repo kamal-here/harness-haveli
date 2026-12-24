@@ -23,7 +23,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable or "python3"
-UTILITY_BIN = os.path.join(ROOT, "plugins", "utility", "bin")
+UTILITY_BIN = os.path.join(ROOT, "plugins", "utility", "scripts")
 
 
 def plugins():

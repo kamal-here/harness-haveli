@@ -412,7 +412,7 @@ class ArmCliTests(Base):
         with open(os.path.join(job, "state.json"), "w") as fh:
             json.dump({"sessionId": "sess1"}, fh)
         env = clean_env(CLAUDE_CODE_SESSION_ID="sess1", CLAUDE_JOB_DIR=job)
-        p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "util-relaunch"), "arm"] + list(extra), env=env,
+        p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "util-relaunch"), "arm"] + list(extra), env=env,
                            cwd=self.root, capture_output=True, text=True)
         return p.returncode, p.stdout.strip(), p.stderr.strip()
 

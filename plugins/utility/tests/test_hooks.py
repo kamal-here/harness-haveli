@@ -40,11 +40,14 @@ class HookTests(unittest.TestCase):
         for event, groups in h.items():
             for g in groups:
                 for hk in g["hooks"]:
+                    if "export_path.sh" in json.dumps(hk):  # the PATH hook that replaces bin/ (issue #1)
+                        self.assertEqual((event, hk["command"], hk["timeout"]), ("SessionStart", "/bin/sh", 5))
+                        continue
                     self.assertEqual(hk["timeout"], 5 if event == "UserPromptSubmit" else 10)
                     if event == "UserPromptSubmit":
                         self.assertEqual(hk["onFailure"], "block")
                     self.assertEqual(hk["command"], "/bin/sh")
-                    self.assertTrue(hk["args"][0].endswith("bin/pyrun"))
+                    self.assertTrue(hk["args"][0].endswith("scripts/pyrun"))
 
     def test_session_start(self):
         rc, out, _ = run_hook("session_start.py", self.ev("SessionStart", source="compact"), self.data)
@@ -90,7 +93,7 @@ class HookTests(unittest.TestCase):
 
     def test_garbage_stdin_silent(self):
         import subprocess
-        p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "pyrun"), os.path.join(PLUGIN, "hooks", "stop.py"),
+        p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "pyrun"), os.path.join(PLUGIN, "hooks", "stop.py"),
                             "--data", self.data], input="not json", capture_output=True, text=True)
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
 

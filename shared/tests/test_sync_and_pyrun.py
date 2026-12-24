@@ -8,7 +8,7 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SYNC = os.path.join(REPO, "scripts", "sync_shared.py")
-PYRUN = os.path.join(REPO, "plugins", "utility", "bin", "pyrun")
+PYRUN = os.path.join(REPO, "plugins", "utility", "scripts", "pyrun")
 
 
 class SyncTests(unittest.TestCase):

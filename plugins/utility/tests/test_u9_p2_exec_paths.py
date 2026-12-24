@@ -1,7 +1,7 @@
 """U9 / audit P2-2 (utility side): hooks and the launcher never run a binary a sandboxed process could have planted.
 
 The user's PATH really can hold a directory inside the project (the in-place marketplace puts
-<project>/plugins/utility/bin on it; an activated .venv does the same). Every fake tool below touches a marker file
+<project>/plugins/utility/scripts on it; an activated .venv does the same). Every fake tool below touches a marker file
 when it runs, and each test asserts that the marker stays absent. Temp dirs only.
 """
 import hashlib
@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import util_relaunch as ur  # noqa: E402
 from _helpers import PLUGIN, clean_env  # noqa: E402
 
-PYRUN = os.path.join(PLUGIN, "bin", "pyrun")
+PYRUN = os.path.join(PLUGIN, "scripts", "pyrun")
 SYSTEM_PY = "/usr/bin/python3"
 
 

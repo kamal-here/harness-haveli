@@ -9,7 +9,7 @@
             "command": "/bin/sh",
             "timeout": 10,
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/other.py"
             ]
           }
