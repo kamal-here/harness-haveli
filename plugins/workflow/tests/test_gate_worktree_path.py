@@ -390,6 +390,27 @@ class PlanToolsUnit(unittest.TestCase):
                 self.assertIn("allow-listed command", problem)
                 os.remove(os.path.join(self.top, "plugins", "p", "bin", name))
 
+    def test_a_plugins_scripts_folder_is_read_like_bin_and_its_shadows_are_refused(self):
+        """claude.ai refuses bin/, so a plugin keeps its helpers in scripts/: the gate must use the worktree's copy there."""
+        write_tool(os.path.join(self.top, "plugins", "p", "scripts", "bare-tool"), "S")
+        tools, problem = wf_gate.plan_tools(self.top, self.rules)
+        self.assertIsNone(problem)
+        self.assertEqual(sorted(tools), ["bare-tool"])
+        self.assertTrue(tools["bare-tool"].endswith(os.path.join("plugins", "p", "scripts", "bare-tool")))
+        write_tool(os.path.join(self.top, "plugins", "p", "scripts", "git"), "S")
+        tools, problem = wf_gate.plan_tools(self.top, self.rules)
+        self.assertEqual(tools, {})
+        self.assertIn("plugins/p/scripts/git", problem)
+        self.assertIn("allow-listed command", problem)
+
+    def test_the_same_bare_tool_in_scripts_and_bin_of_two_plugins_is_refused(self):
+        write_tool(os.path.join(self.top, "plugins", "a", "scripts", "bare-tool"), "A")
+        write_tool(os.path.join(self.top, "plugins", "b", "bin", "bare-tool"), "B")
+        tools, problem = wf_gate.plan_tools(self.top, self.rules)
+        self.assertEqual(tools, {})
+        self.assertIn("plugins/a/scripts", problem)
+        self.assertIn("plugins/b/bin", problem)
+
     def test_a_system_folder_name_is_refused_as_a_system_binary(self):
         self.bin("sysonly")
         tools, problem = wf_gate.plan_tools(self.top, self.rules)
