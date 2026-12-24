@@ -394,7 +394,7 @@ class EdgeCases(Env):
 
     def test_cli_runs_through_the_script(self):
         self.ledger([row("s1")], [out("s1")])
-        r = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "vl-report"), "--data", self.data, "--payoff",
+        r = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "vl-report"), "--data", self.data, "--payoff",
                             "--days", "36500", "--prices", self.prices()], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stdout, r"revenue\s+1")
