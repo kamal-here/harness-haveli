@@ -28,7 +28,7 @@ class DefaultsTests(unittest.TestCase):
         samples = [".git/config", ".github/workflows/ci.yml", ".claude/settings.json", ".claude/settings.local.json",
                    ".env", "app/.env.production", "certs/site.pem", "a/b/id.key", "src/my_secret.py", "src/secrets/x.txt",
                    "lib/broker_api.py", "src/payments/charge.py", "src/auth/login.py", "plugins/utility/hooks/x.py",
-                   "plugins/version-control/bin/x", "shared/secretscan.py", "CODING_STANDARDS.md", ".claude/one-way-doors",
+                   "plugins/version-control/scripts/x", "shared/secretscan.py", "CODING_STANDARDS.md", ".claude/one-way-doors",
                    ".claude/hooks/guard.py", "plugins/x/data/guards.json", "a/hooks.json", ".mcp.json", ".gitmodules"]
         deny = P.default_deny()
         for path in samples:

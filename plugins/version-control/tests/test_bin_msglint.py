@@ -5,7 +5,7 @@ import unittest
 
 from _helpers import PLUGIN
 
-BIN = os.path.join(PLUGIN, "bin", "vc-msglint")
+BIN = os.path.join(PLUGIN, "scripts", "vc-msglint")
 GOOD = "feat(commit): add the message linter\n\nThe commit skill needs a check it can run before git commit.\n\nRefs: VC-12\n"
 
 
