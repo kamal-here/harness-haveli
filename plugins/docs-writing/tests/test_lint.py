@@ -7,7 +7,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
-BIN = os.path.join(PLUGIN, "bin", "docs-lint")
+BIN = os.path.join(PLUGIN, "scripts", "docs-lint")
 
 LONG = " ".join(["word"] * 35) + "."
 

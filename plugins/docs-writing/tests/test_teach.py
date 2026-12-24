@@ -10,7 +10,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
-BIN = os.path.join(PLUGIN, "bin", "docs-teach")
+BIN = os.path.join(PLUGIN, "scripts", "docs-teach")
 ASSETS = os.path.join(PLUGIN, "lib", "teach_assets")
 NODE = shutil.which("node")
 

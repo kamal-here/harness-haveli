@@ -6,7 +6,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
-BIN = os.path.join(PLUGIN, "bin", "docs-claude-md")
+BIN = os.path.join(PLUGIN, "scripts", "docs-claude-md")
 
 
 class Base(unittest.TestCase):
