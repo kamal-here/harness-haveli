@@ -23,7 +23,7 @@ Raises a public issue. Never invent a fact: every line in the issue comes from t
    Done when: every fact is an answer from the user. A fact the user does not know is written as "not known". Never invent it.
 3. Write the facts as markdown with one heading per fact to a new file in the reports folder from `util-work path reports`, or in the temp folder if that fails. Write the title as one line of at most 70 characters, from the user's words.
    Done when: the body file exists and holds only what the user said.
-4. Run `vc-issue draft --kind <bug|feature> --title "<title>" --body-file <body> --plugin <plugin> --out <new file>`. The `--out` file must not exist yet. Add `--repo <OWNER/NAME>` if the command says it has no repo (this marketplace is `kamal-here/claude_plugin_marketplace`).
+4. Run `vc-issue draft --kind <bug|feature> --title "<title>" --body-file <body> --plugin <plugin> --out <new file>`. The `--out` file must not exist yet. Add `--repo <OWNER/NAME>` if the command says it has no repo (this marketplace is `kamal-here/harness-haveli`).
    Done when: the command exits 0 and prints a URL. On exit 2 with listed lines, show the lines (not a value), ask the user how to reword them, and go back to step 3. Do not edit around the check.
 5. Show the user the full text of the `--out` file and the URL.
    Done when: both are in your reply, unchanged.

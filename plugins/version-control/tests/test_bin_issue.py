@@ -8,7 +8,7 @@ import urllib.parse
 from _helpers import GIT, PLUGIN
 
 BIN = os.path.join(PLUGIN, "bin", "vc-issue")
-REPO = "kamal-here/claude_plugin_marketplace"
+REPO = "kamal-here/harness-haveli"
 CLEAN = "Plugin: coding 0.3.0\n\nThe hook exits 2 on an empty file.\n"
 # built from parts so the test file itself does not hold a scannable key
 KEY = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"

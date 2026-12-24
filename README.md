@@ -17,7 +17,7 @@ A personal Claude Code plugin marketplace. Each plugin is judged by what it save
 
 ## Install
 ```sh
-claude plugin marketplace add kamal-here/claude_plugin_marketplace
+claude plugin marketplace add kamal-here/harness-haveli
 claude plugin install utility@value-harness
 ```
 Pick any plugin from the table the same way, for example `design@value-harness`. The scripts need Python 3.9 or later. Plugins run Python hooks and put commands in `bin/` on your PATH, so read a plugin's README before you install it.
@@ -44,7 +44,7 @@ claude plugin install utility@value-harness
 A local-folder marketplace loads in place. After an edit, run `/reload-plugins` or start a new session.
 
 ## Conventions
-- **Bugs and requests.** Report them at https://github.com/kamal-here/claude_plugin_marketplace/issues/new/choose, or run `/version-control:issue bug` or `/version-control:issue feature` to draft one without secrets, personal paths or emails.
+- **Bugs and requests.** Report them at https://github.com/kamal-here/harness-haveli/issues/new/choose, or run `/version-control:issue bug` or `/version-control:issue feature` to draft one without secrets, personal paths or emails.
 - **Brief contract.** Every plan, slice, handoff, agent goal and subagent prompt has `## OBJECTIVE`, `## CONTEXT` and `## DONE-WHEN`. `brief-lint` checks it.
 - **WORKDIR.** Working files live in `WORKDIR/<YYYY-MM-DD-slug>/` in each project: STATE, WORK-PLAN, handoffs, research, reports, inputs. WORKDIR is gitignored.
 - **Routing.** `plugins/utility/data/routing.json` is the one source for tiers (model + effort). Agents, the routing rule and the `delegate` skill are generated from it.
