@@ -7,7 +7,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "--strict",
               "${CLAUDE_PLUGIN_ROOT}/hooks/afk_guard.py"
             ],
@@ -25,10 +25,24 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/afk_stop.py"
             ],
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/export_path.sh"
+            ],
+            "timeout": 5
           }
         ]
       }

@@ -6,8 +6,8 @@ import tempfile
 
 from _run_helpers import FIXTURES, PLUGIN, git, make_work, run_tool, sl  # noqa: F401
 
-WF_AFK = os.path.join(PLUGIN, "bin", "wf-afk")
-WF_PATHS = os.path.join(PLUGIN, "bin", "wf-paths")
+WF_AFK = os.path.join(PLUGIN, "scripts", "wf-afk")
+WF_PATHS = os.path.join(PLUGIN, "scripts", "wf-paths")
 AFK_PLAN = os.path.join(FIXTURES, "afk-plan")
 AFK_PATHS_JSON = os.path.join(PLUGIN, "data", "afk-paths.json")
 

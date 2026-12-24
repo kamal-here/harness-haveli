@@ -1,7 +1,7 @@
 {
   "version": 1,
   "note": "Allow-list for wf-gate (lib/wf_gate_screen.py). A command that passes the deny screen still runs only when its name is here. The closed rule: a check may not write a file that a later check could run, so nothing that writes, wraps another command, or runs a runner is listed.",
-  "reword": "Reword the item with a listed command, move the steps into a script under bin/ or scripts/ that the repo carries, or leave the item as manual.",
+  "reword": "Reword the item with a listed command, move the steps into a script under bin/, scripts/ or plugins/*/scripts/ that the repo carries, or leave the item as manual.",
   "system_dirs": ["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin", "/usr/sbin", "/sbin"],
   "commands": {
     "ls": {}, "cat": {}, "head": {}, "tail": {}, "wc": {}, "grep": {}, "egrep": {}, "fgrep": {},
@@ -40,7 +40,7 @@
   },
   "shell": {
     "names": ["sh", "bash", "zsh", "dash", "ksh"],
-    "script_globs": ["bin/*", "plugins/*/bin/*", "scripts/*"]
+    "script_globs": ["bin/*", "plugins/*/bin/*", "plugins/*/scripts/*", "scripts/*"]
   },
   "python": {
     "match": "^python[0-9.]*$",

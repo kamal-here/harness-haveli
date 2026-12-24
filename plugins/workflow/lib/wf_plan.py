@@ -57,7 +57,7 @@ _LAYER_OF = {w: layer for layer, words in _LAYERS.items() for w in words}
 
 _USER_WORD = re.compile(r"\b(users?|you)\b", re.I)
 _SLASH_CMD = re.compile(r"`/[a-z][\w-]*(?::[\w-]+)?(?:\s[^`]*)?`")
-_BIN_CMD = re.compile(r"`(?:sh |\./)?[\w./-]*\bbin/[\w.-]+[^`]*`")
+_BIN_CMD = re.compile(r"`(?:sh |\./)?[\w./-]*\b(?:bin|scripts)/[\w.-]+[^`]*`")
 _CHECKBOX = re.compile(r"^\s*[-*]\s+\[[ xX]\]\s*(.*)$")
 _HEAD = re.compile(r"^##\s+([A-Z][A-Z-]*)\s*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")

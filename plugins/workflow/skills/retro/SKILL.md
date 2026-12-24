@@ -14,7 +14,7 @@ metadata:
 
 Learn from what happened. The facts come from `wf-retro gather`, never from memory. You write one report, `WORKDIR/<work>/reports/retro-<YYYYMMDD-HHMM>.md`, and change a slice or plan status only after the user approves it. You never edit a skill, a standard, `CLAUDE.md` or any code: a fix is a proposal, written as a short brief the user can hand to a builder. You never copy a prompt or a brief into the report; quote a finding or a commit subject, nothing more.
 
-The tool is `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-retro`. Dates in the report are UTC.
+The tool is `sh ${CLAUDE_PLUGIN_ROOT}/scripts/wf-retro`. Dates in the report are UTC.
 
 ## The five buckets
 - check: a failure a script could have caught earlier (a gate item, a test, a lint rule that was missing).
@@ -26,7 +26,7 @@ The tool is `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-retro`. Dates in the report are UTC
 ## Steps
 1. Read the argument: `session`, `pr <branch>` or `week`. With none, ask with AskUserQuestion which of the three the user means. A `pr` without a branch: ask for it.
    Done when: you hold one scope (and a branch for `pr`).
-2. Run `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-retro gather --scope <scope> [--branch <branch>] --json`. On exit 2 show its message and stop.
+2. Run `sh ${CLAUDE_PLUGIN_ROOT}/scripts/wf-retro gather --scope <scope> [--branch <branch>] --json`. On exit 2 show its message and stop.
    Done when: you hold the JSON: `commits`, `slices`, `multi_round`, `gate_fails`, `review_findings`, `blockers`, `notes`.
 3. Find the work folder with `util-work path work_plan` (its parent is `<work>`). Read the slice files of the `finished` and `active` slices when a proposal needs them.
    Done when: you hold `<work>` and `<DIR>`, the WORK-PLAN folder (or know there is none).
@@ -36,9 +36,9 @@ The tool is `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-retro`. Dates in the report are UTC
    Done when: every proposal has an OBJECTIVE, a CONTEXT and a checkable DONE-WHEN.
 6. Choose. Ask with AskUserQuestion, `multiSelect: true`, at most 3 proposals per question (a question allows 4 options) plus the option "None of these". Show each title with its bucket. Continue until every proposal was offered.
    Done when: you hold the list the user kept.
-7. Close finished slices. For each entry in `slices.finished` with `closable: true`, ask in the same way (`multiSelect: true`, at most 3 per question plus "None of these") which to close. For each approved slice run `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-dag set-status <DIR> <id> closed`. Do nothing for a slice that is not `closable` (a `merge-ready` slice is not merged yet) or that the user did not approve.
+7. Close finished slices. For each entry in `slices.finished` with `closable: true`, ask in the same way (`multiSelect: true`, at most 3 per question plus "None of these") which to close. For each approved slice run `sh ${CLAUDE_PLUGIN_ROOT}/scripts/wf-dag set-status <DIR> <id> closed`. Do nothing for a slice that is not `closable` (a `merge-ready` slice is not merged yet) or that the user did not approve.
    Done when: each approved slice shows `closed` in `wf-dag board <DIR>`.
-8. Plan done. Run `sh ${CLAUDE_PLUGIN_ROOT}/bin/wf-dag board <DIR>`. When every slice is `closed` or `done` and the user approved closing the last one now, ask once whether to mark the plan done. If yes, set `status: done` in the frontmatter of `<DIR>/plan.md` (add the line when it is missing) and run `util-state add --kind done "retro: plan <work> marked done"`. Otherwise leave the plan as it is.
+8. Plan done. Run `sh ${CLAUDE_PLUGIN_ROOT}/scripts/wf-dag board <DIR>`. When every slice is `closed` or `done` and the user approved closing the last one now, ask once whether to mark the plan done. If yes, set `status: done` in the frontmatter of `<DIR>/plan.md` (add the line when it is missing) and run `util-state add --kind done "retro: plan <work> marked done"`. Otherwise leave the plan as it is.
    Done when: the plan is marked done, or at least one slice is still open, or the user said no.
 9. Write the report with Write to `<work>/reports/retro-<YYYYMMDD-HHMM>.md` (UTC time): a brief header (`## OBJECTIVE`, `## CONTEXT`, `## DONE-WHEN`). OBJECTIVE says which scope and range the retro covers. CONTEXT lists the numbers (commits, slices finished, rounds, gate fails, repeated findings, blockers), then the kept proposals, grouped by bucket and written as their short briefs, then the proposals the user dropped as one line each, then the closed slices. DONE-WHEN holds one checkable item per kept proposal, copied from its own DONE-WHEN. Run `brief-lint --kind plan <that file>`; on errors fix the named lines and run it again.
    Done when: `brief-lint` reports 0 errors.
