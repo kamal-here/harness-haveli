@@ -12,7 +12,7 @@ from _helpers import FIXTURES, PLUGIN, wf_dag
 import wf_qa  # noqa: E402  (lib/ is on sys.path through _helpers)
 from _vendor import safefs  # noqa: E402
 
-WF_QA = os.path.join(PLUGIN, "bin", "wf-qa")
+WF_QA = os.path.join(PLUGIN, "scripts", "wf-qa")
 BRIEF_LINT = os.path.join(PLUGIN, "..", "utility", "scripts", "brief-lint")
 
 

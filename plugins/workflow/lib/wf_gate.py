@@ -31,7 +31,7 @@ Children get a clean environment (PATH, HOME, locale, TMPDIR and the like; no to
 its credential helper, ssh command, pager, fsmonitor and hooks switched off, so a script that slips past the screen cannot
 push with the user's credentials.
 In a linked worktree a bare repo tool name (a `"bare": true` entry of data/gate-allow.json, such as `sm-validate`) runs
-that worktree's own copy, `plugins/*/bin/<name>`, not main's. The gate makes a private folder per run (mode 0700, in a
+that worktree's own copy, `plugins/*/scripts/<name>` (or `bin/`), not main's. The gate makes a private folder per run (mode 0700, in a
 TMPDIR that others cannot write or that has the sticky bit; removed in a `finally`), writes in it only a launcher per
 bare name (`exec '<the worktree's real file>' "$@"`, so the tool still finds its siblings through $0), and puts only
 that folder first on the child's PATH. No worktree folder is ever on PATH, so a file there named `python3`, `sh` or
@@ -166,7 +166,7 @@ def worktree_top(cwd):
 
 def plan_tools(top, rules):
     """-> (tools, problem). tools maps each bare tool name to the real path of the worktree's copy
-    (`plugins/*/bin/<name>`). Nothing here trusts a link: every bin folder and every tool is resolved with realpath
+    (`plugins/*/scripts/<name>` or `bin/`). Nothing here trusts a link: every helper folder and every tool is resolved with realpath
     and must stay inside `top`, and a tool must be an executable regular file. problem is set, and tools is empty,
     when that fails, when a file in a worktree bin has the name of a non-bare allow-listed command or of a binary in
     the system folders (it would shadow a system tool), or when two plugins hold the same bare name. A rules object
@@ -187,9 +187,11 @@ def plan_tools(top, rules):
     except OSError:
         return {}, None
     tools, owner = {}, {}
-    for plugin in names:
-        shown = "plugins/%s/bin" % plugin
-        bindir = os.path.join(plugins, plugin, "bin")
+    # A plugin keeps its helpers in scripts/ (claude.ai refuses bin/) or, until it is moved, in bin/. Both get the
+    # same checks below.
+    for plugin, sub in [(p, s) for p in names for s in ("scripts", "bin")]:
+        shown = "plugins/%s/%s" % (plugin, sub)
+        bindir = os.path.join(plugins, plugin, sub)
         if not os.path.lexists(bindir):
             continue
         real_dir = os.path.realpath(bindir)

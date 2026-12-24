@@ -684,7 +684,7 @@ class DenyAdditionsTests(unittest.TestCase):
                 env.close()
 
     def test_plugin_manifests_and_the_hook_runner_are_denied(self):
-        # A plugin manifest can declare hooks and MCP servers inline, and bin/pyrun runs every hook: all run outside the sandbox.
+        # A plugin manifest can declare hooks and MCP servers inline, and scripts/pyrun runs every hook: all run outside the sandbox.
         deny = wf_paths.default_deny()
         for path in ("plugins/x/.claude-plugin/plugin.json", ".claude-plugin/marketplace.json", "plugins/x/.mcp.json",
                      "plugins/x/.lsp.json", ".lsp.json", "plugins/x/bin/pyrun"):
@@ -713,7 +713,7 @@ class DenyAdditionsTests(unittest.TestCase):
         for path in ("plugins/workflow/data/afk-paths.json", "plugins/workflow/data/gate-allow.json",
                      "plugins/workflow/data/gate-deny.json"):
             self.assertIsNotNone(wf_paths.denied_by(path, deny), path)
-        for path in ("plugins/workflow/lib/wf_guard.py", "plugins/workflow/data/ladder.json", "plugins/workflow/bin/wf-afk"):
+        for path in ("plugins/workflow/lib/wf_guard.py", "plugins/workflow/data/ladder.json", "plugins/workflow/scripts/wf-afk"):
             self.assertIsNone(wf_paths.denied_by(path, deny), path)
         self.assertIsNone(wf_paths.slice_path_problem("plugins/workflow/**", deny))
 

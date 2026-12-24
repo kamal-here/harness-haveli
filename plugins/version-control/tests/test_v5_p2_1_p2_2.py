@@ -315,7 +315,7 @@ class P2_1_Helper(unittest.TestCase):
                                            "spawnl", "spawnv", "spawnlp", "spawnvp", "posix_spawn", "posix_spawnp")}
         banned_attr |= {("shutil", "which")}
         offenders = []
-        for sub in ("hooks", "lib", "bin"):
+        for sub in ("hooks", "lib", "scripts"):
             d = os.path.join(PLUGIN, sub)
             for name in sorted(os.listdir(d)):
                 path = os.path.join(d, name)

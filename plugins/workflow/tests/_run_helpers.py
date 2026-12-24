@@ -6,8 +6,8 @@ import tempfile
 
 from _helpers import BODY, FIXTURES, LIB, PLUGIN  # noqa: F401  (puts lib/ on sys.path)
 
-WF_FRONTIER = os.path.join(PLUGIN, "bin", "wf-frontier")
-WF_RUN = os.path.join(PLUGIN, "bin", "wf-run")
+WF_FRONTIER = os.path.join(PLUGIN, "scripts", "wf-frontier")
+WF_RUN = os.path.join(PLUGIN, "scripts", "wf-run")
 FRONTIER_PLAN = os.path.join(FIXTURES, "frontier-plan")
 
 

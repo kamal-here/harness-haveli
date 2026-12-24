@@ -315,7 +315,7 @@ class WiringTests(unittest.TestCase):
             hooks = json.load(fh)["hooks"]
         stop = hooks["Stop"][0]["hooks"][0]
         self.assertEqual(stop["command"], "/bin/sh")
-        self.assertEqual(stop["args"][0], "${CLAUDE_PLUGIN_ROOT}/bin/pyrun")
+        self.assertEqual(stop["args"][0], "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun")
         self.assertEqual(stop["args"][-1], "${CLAUDE_PLUGIN_ROOT}/hooks/afk_stop.py")
         self.assertEqual(stop["timeout"], 10)
         self.assertNotIn("onFailure", stop)
@@ -323,7 +323,7 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(pre["matcher"], "Edit|Write|MultiEdit|NotebookEdit")
         guard = pre["hooks"][0]
         self.assertEqual(guard["command"], "/bin/sh")
-        self.assertEqual(guard["args"][:2], ["${CLAUDE_PLUGIN_ROOT}/bin/pyrun", "--strict"])
+        self.assertEqual(guard["args"][:2], ["${CLAUDE_PLUGIN_ROOT}/scripts/pyrun", "--strict"])
         self.assertEqual(guard["args"][-1], "${CLAUDE_PLUGIN_ROOT}/hooks/afk_guard.py")
         self.assertEqual(guard["timeout"], 5)
         self.assertEqual(guard["onFailure"], "block")

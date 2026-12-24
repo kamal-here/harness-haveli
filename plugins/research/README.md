@@ -18,7 +18,7 @@ claude plugin install research@value-harness
 After install, run `/reload-plugins` or start a new session. The scripts need Python 3.9 or later. The plugin ships no network code and no telemetry. Searching and fetching use your own tools.
 
 ## Commands
-The skills run these by name. From your own terminal in this repo, use `sh plugins/research/bin/<name>`.
+The skills run these by name. From your own terminal in this repo, use `sh plugins/research/scripts/<name>`.
 
 The research folder is `--dir DIR`, or `WORKDIR/<current work>/research` when you give no `--dir`.
 

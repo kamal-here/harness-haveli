@@ -6,7 +6,7 @@ import subprocess
 from _afk_helpers import git, scratch_repo, write  # noqa: F401
 from _helpers import PLUGIN
 
-PYRUN = os.path.join(PLUGIN, "bin", "pyrun")
+PYRUN = os.path.join(PLUGIN, "scripts", "pyrun")
 STOP_HOOK = os.path.join(PLUGIN, "hooks", "afk_stop.py")
 GUARD_HOOK = os.path.join(PLUGIN, "hooks", "afk_guard.py")
 

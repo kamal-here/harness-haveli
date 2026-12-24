@@ -14,7 +14,7 @@ PLUGIN = os.path.dirname(HERE)
 SKILL = os.path.join(PLUGIN, "skills", "ask", "SKILL.md")
 AGENTS = os.path.join(PLUGIN, "agents")
 EVALS = os.path.join(PLUGIN, "evals")
-BIN = os.path.join(PLUGIN, "bin")
+BIN = os.path.join(PLUGIN, "scripts")
 sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 
 import lead_guard  # noqa: E402

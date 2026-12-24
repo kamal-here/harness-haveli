@@ -67,7 +67,7 @@ Closed forms:
 - Wrappers: `env`, `timeout`, `nice`, `time`, `xargs` and the like are not listed. Call the command directly.
 - By path: a command given with a slash (`./ls`, `bin/tool`) is refused. Only a system folder (`/usr/bin`, `/bin`) is accepted, so a planted `./grep` does not count.
 - Runners: `make`, `npm`, `cargo`, `go`, `node`, `perl`, `ruby` and `just` are not listed.
-- `sh` and `bash`: `-c` text (screened again), `-n FILE`, or a script under `bin/`, `plugins/*/bin/` or `scripts/`. Any other file is refused.
+- `sh` and `bash`: `-c` text (screened again), `-n FILE`, or a script under `bin/`, `plugins/*/bin/`, `plugins/*/scripts/` or `scripts/`. Any other file is refused.
 - `python3`: `-c` code that passed the deny screen, `-m unittest|pytest|json.tool|doctest`, or a relative `.py` file inside the worktree. Also `pytest`.
 - git: read-only subcommands only, such as `status`, `log`, `diff`, `show`, `rev-parse`, `ls-files` and `blame`. `branch` and `tag` only list. `stash` only `list` or `show`. `worktree` only `list`. `add`, `commit`, `checkout`, `switch`, `reset`, `init`, `mv`, `rm` and `apply` are refused.
 - The plugin's own tools, by bare name: `wf-dag check|board|next-id`, `wf-plan lint`, `sm-validate`, `sm-budget`, `sm-index --check`, `sm-version check`, `brief-lint`, `doc-lint`, `vc-msglint`, `util-state search`, `util-work path|current|list`.

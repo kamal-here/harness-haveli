@@ -333,7 +333,7 @@ class BadPrices(Env):
 
     def test_launcher_runs_end_to_end(self):
         self.ledger([row()])
-        r = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "vl-report"), "--data", self.data,
+        r = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "vl-report"), "--data", self.data,
                             "--days", "36500"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("cost unknown", r.stdout)

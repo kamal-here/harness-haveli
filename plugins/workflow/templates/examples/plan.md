@@ -8,7 +8,7 @@ A user can run `wf-dag stats DIR` and see how many slices are ready, in progress
 - `wf-dag` already reads every slice file through `lib/wf_slices.py`; the new command reuses it.
 
 ## DONE-WHEN
-- [ ] `sh plugins/workflow/bin/wf-dag stats plugins/workflow/tests/fixtures/good-plan` exits 0 and prints `ready`.
+- [ ] `sh plugins/workflow/scripts/wf-dag stats plugins/workflow/tests/fixtures/good-plan` exits 0 and prints `ready`.
 - [ ] `python3 -I -m unittest discover -s plugins/workflow/tests` exits 0.
 - [ ] The final report lists every slice's branch, test counts and one status line.
 

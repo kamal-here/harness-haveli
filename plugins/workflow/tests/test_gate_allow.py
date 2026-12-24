@@ -113,7 +113,7 @@ REFUSED = [
     ("wf_dag_set_status", "wf-dag set-status DIR A done", "allow-list"),
     ("sm_index_writes", "sm-index", "allow-list"),
     ("wf_gate_inside_the_gate", "wf-gate x.md", "allow-list"),
-    ("repo_tool_by_path", "plugins/workflow/bin/wf-dag check DIR", "allow-list"),
+    ("repo_tool_by_path", "plugins/workflow/scripts/wf-dag check DIR", "allow-list"),
     ("repo_tool_dot_slash", "./wf-dag check DIR", "allow-list"),
     ("util_state_writes", "util-state add --kind fact x", "allow-list"),
 ]
@@ -189,7 +189,7 @@ ALLOWED = [
     "sh bin/tool --help",
     "sh ./bin/tool --help",
     "sh scripts/check.sh",
-    "sh plugins/workflow/bin/wf-dag board --batches WORKDIR/x/WORK-PLAN",
+    "sh plugins/workflow/scripts/wf-dag board --batches WORKDIR/x/WORK-PLAN",
     "sh -c 'ls | wc -l'",
     "bash -lc 'test -d plugins'",
     # the plugin's own tools, by bare name

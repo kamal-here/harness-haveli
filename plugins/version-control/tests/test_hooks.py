@@ -1,4 +1,4 @@
-"""Hook scripts end to end: input JSON -> stdout (PR-I), exec form through bin/pyrun, a real
+"""Hook scripts end to end: input JSON -> stdout (PR-I), exec form through scripts/pyrun, a real
 temp repo, and the timing budget of UD4 (median <= 60 ms for non-git commands)."""
 import json
 import os
@@ -38,16 +38,16 @@ class HookEndToEnd(unittest.TestCase):
         self.assertEqual(decision(out), "deny")
 
     def test_brief_e2e_command_line(self):
-        """The exact invocation from the slice brief: sh bin/pyrun <hook>, PYRUN_ON_MISSING=ask."""
+        """The exact invocation from the slice brief: sh scripts/pyrun <hook>, PYRUN_ON_MISSING=ask."""
         event = {"tool_name": "Bash", "tool_input": {"command": "echo ok\ngit push origin HEAD:main"},
                  "cwd": self.root, "session_id": "t"}
-        p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "pyrun"), os.path.join(PLUGIN, "hooks", "vc_guard.py")],
+        p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "pyrun"), os.path.join(PLUGIN, "hooks", "vc_guard.py")],
                            input=json.dumps(event), capture_output=True, text=True, env=clean_env(PYRUN_ON_MISSING="ask"),
                            cwd=self.root)
         self.assertEqual(p.returncode, 0)
         self.assertEqual(json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
         event["tool_input"]["command"] = "git push -u origin feat/x"
-        p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "pyrun"), os.path.join(PLUGIN, "hooks", "vc_guard.py")],
+        p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "pyrun"), os.path.join(PLUGIN, "hooks", "vc_guard.py")],
                            input=json.dumps(event), capture_output=True, text=True, env=clean_env(PYRUN_ON_MISSING="ask"),
                            cwd=self.root)
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
@@ -94,7 +94,7 @@ class HookEndToEnd(unittest.TestCase):
 
     def test_unreadable_input_asks(self):
         for raw in ("", "not json", "[1,2]", "null", '{"tool_name": 5}', '{"tool_input": {}}'):
-            p = subprocess.run(["sh", os.path.join(PLUGIN, "bin", "pyrun"), "--strict",
+            p = subprocess.run(["sh", os.path.join(PLUGIN, "scripts", "pyrun"), "--strict",
                                 os.path.join(PLUGIN, "hooks", "vc_guard.py")], input=raw, capture_output=True, text=True,
                                env=clean_env())
             self.assertEqual(p.returncode, 0, raw)
@@ -160,7 +160,7 @@ class HookEndToEnd(unittest.TestCase):
         self.assertTrue(by_matcher[file_matcher]["args"][-3].endswith("hooks/file_guard.py"))
         for h in by_matcher.values():
             self.assertEqual(h["command"], "/bin/sh")
-            self.assertTrue(h["args"][0].startswith("${CLAUDE_PLUGIN_ROOT}/bin/pyrun"))
+            self.assertTrue(h["args"][0].startswith("${CLAUDE_PLUGIN_ROOT}/scripts/pyrun"))
             self.assertEqual((h["onFailure"], h["timeout"], h["type"]), ("block", 10, "command"))
         with open(os.path.join(PLUGIN, "data", "guards.json")) as fh:
             self.assertEqual(json.load(fh)["guards"], ["vc_guard", "file_guard"])
@@ -209,7 +209,7 @@ class Timing(unittest.TestCase):
         env = clean_env()
         data = tempfile.mkdtemp()
         script = os.path.join(PLUGIN, "hooks", "vc_guard.py")
-        pyrun = os.path.join(PLUGIN, "bin", "pyrun")
+        pyrun = os.path.join(PLUGIN, "scripts", "pyrun")
         ts = []
         for c in cmds:
             payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": c}, "cwd": "/tmp", "session_id": "t"})

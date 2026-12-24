@@ -7,7 +7,7 @@ from _helpers import FIXTURES, PLUGIN, make_plan, slice_text
 
 import wf_plan
 
-WF_PLAN = os.path.join(PLUGIN, "bin", "wf-plan")
+WF_PLAN = os.path.join(PLUGIN, "scripts", "wf-plan")
 GOOD = os.path.join(FIXTURES, "good-plan")
 _EMPTY_REPO = tempfile.TemporaryDirectory()  # V3 reads files under `paths`; tests pin the repository so the real one never counts
 EMPTY = _EMPTY_REPO.name
@@ -75,7 +75,7 @@ class V1Tests(unittest.TestCase):
         return text
 
     def test_a_bin_command_in_done_when_clears_it(self):
-        text = self._plain("- [ ] `sh plugins/workflow/bin/wf-dag board DIR` exits 0.")
+        text = self._plain("- [ ] `sh plugins/workflow/scripts/wf-dag board DIR` exits 0.")
         tmp, root = make_plan({"01-a.md": text})
         with tmp:
             self.assertNotIn("V1", codes(root))

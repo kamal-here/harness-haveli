@@ -37,6 +37,7 @@
     "**/.mcp.json",
     "**/.lsp.json",
     "plugins/*/bin/pyrun",
+    "plugins/*/scripts/pyrun",
     "**/afk-paths.json",
     "**/gate-allow.json",
     "**/gate-deny.json"

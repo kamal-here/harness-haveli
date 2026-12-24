@@ -10,7 +10,7 @@ import unittest
 
 from _helpers import LIB, PLUGIN  # noqa: F401  (puts lib/ on sys.path)
 
-WF_GATE = os.path.join(PLUGIN, "bin", "wf-gate")
+WF_GATE = os.path.join(PLUGIN, "scripts", "wf-gate")
 
 
 def fake_aws_key():
@@ -416,7 +416,7 @@ class AllowList(GateBase):
         shim = os.path.join(self.sc.root, "shim")
         os.makedirs(shim, exist_ok=True)
         with open(os.path.join(shim, "wf-dag"), "w") as fh:  # wf-dag is not executable in the tree, so shim it
-            fh.write('#!/bin/sh\nexec sh "%s" "$@"\n' % os.path.join(PLUGIN, "bin", "wf-dag"))
+            fh.write('#!/bin/sh\nexec sh "%s" "$@"\n' % os.path.join(PLUGIN, "scripts", "wf-dag"))
         os.chmod(os.path.join(shim, "wf-dag"), 0o755)
         util = os.path.join(PLUGIN, "..", "utility", "scripts")
         return {"PATH": "%s:%s:%s" % (shim, os.path.realpath(util), os.environ.get("PATH", ""))}

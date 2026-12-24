@@ -7,7 +7,7 @@ import tempfile
 PLUGIN = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 LIB = os.path.join(PLUGIN, "lib")
 FIXTURES = os.path.join(PLUGIN, "tests", "fixtures")
-WF_DAG = os.path.join(PLUGIN, "bin", "wf-dag")
+WF_DAG = os.path.join(PLUGIN, "scripts", "wf-dag")
 if LIB not in sys.path:
     sys.path.insert(0, LIB)
 
@@ -49,6 +49,6 @@ def make_plan(files):
 
 
 def wf_dag(*args):
-    """Run bin/wf-dag; returns (returncode, stdout, stderr)."""
+    """Run scripts/wf-dag; returns (returncode, stdout, stderr)."""
     p = subprocess.run(["sh", WF_DAG] + list(args), capture_output=True, text=True)
     return p.returncode, p.stdout, p.stderr

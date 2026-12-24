@@ -111,7 +111,7 @@ class IngestLock(Base):
             with open(os.path.join(d, "ledger_hook.py"), "w") as f:
                 f.write(planted % os.path.join(cwd, "marker"))
         env = dict(os.environ, SL_REVIEW="1")
-        p = subprocess.Popen(["/bin/sh", os.path.join(PLUGIN, "bin", "vl-ingest"), "--data", self.data, self.t],
+        p = subprocess.Popen(["/bin/sh", os.path.join(PLUGIN, "scripts", "vl-ingest"), "--data", self.data, self.t],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=env)
         try:
             p.wait(timeout=30)

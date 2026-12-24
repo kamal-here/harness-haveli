@@ -19,7 +19,7 @@ claude plugin install design@value-harness
 ```
 After an edit, run `/reload-plugins` or start a new session.
 
-The scripts need Python 3.9 or newer and only its standard library. Claude Code puts them on its Bash path when the plugin is enabled. In your own terminal, run them as `sh plugins/design/bin/<name>` from this repo.
+The scripts need Python 3.9 or newer and only its standard library. Claude Code puts them on its Bash path when the plugin is enabled. In your own terminal, run them as `sh plugins/design/scripts/<name>` from this repo.
 
 ## Scripts
 | Script | What it does | Exit codes |
