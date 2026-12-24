@@ -7,13 +7,27 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/gcode_hook.py"
             ],
             "timeout": 15
           }
         ],
         "matcher": "Edit|Write|MultiEdit"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/export_path.sh"
+            ],
+            "timeout": 5
+          }
+        ]
       }
     ]
   }

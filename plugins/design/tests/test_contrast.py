@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 
 import design_contrast  # noqa: E402
 
-BIN = os.path.join(PLUGIN, "bin", "design-contrast")
+BIN = os.path.join(PLUGIN, "scripts", "design-contrast")
 
 
 def run(*args):

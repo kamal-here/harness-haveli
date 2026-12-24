@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 import design_theme  # noqa: E402
 import design_tokens  # noqa: E402
 
-BIN = os.path.join(PLUGIN, "bin", "design-theme")
+BIN = os.path.join(PLUGIN, "scripts", "design-theme")
 SKILL = os.path.join(PLUGIN, "skills", "theme", "SKILL.md")
 START = b"/* design-tokens:start */"
 END = b"/* design-tokens:end */"

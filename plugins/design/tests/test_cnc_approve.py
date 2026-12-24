@@ -18,7 +18,7 @@ import cnc_approve  # noqa: E402
 import gcode_check  # noqa: E402
 import gcode_hook  # noqa: E402
 
-BIN = os.path.join(PLUGIN, "bin", "design-cnc-approve")
+BIN = os.path.join(PLUGIN, "scripts", "design-cnc-approve")
 LIB_FILE = os.path.join(PLUGIN, "lib", "cnc_approve.py")
 
 GOOD = b"""(a small part)
