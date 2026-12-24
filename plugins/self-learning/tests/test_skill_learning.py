@@ -23,8 +23,8 @@ EVALS = os.path.join(PLUGIN, "evals")
 TRIGGERS = ["learning-trigger-%d" % n for n in (1, 2, 3)]
 NEAR = ["learning-near-miss-%d" % n for n in (1, 2)]
 KEYS = ["name", "description", "tags", "runs", "model", "max_turns", "timeout_seconds", "allowed_tools"]
-MONEY = '"${CLAUDE_PLUGIN_ROOT}/bin/sl-promote" promote'
-MONEY_BACK = '"${CLAUDE_PLUGIN_ROOT}/bin/sl-promote" rollback'
+MONEY = '"${CLAUDE_PLUGIN_ROOT}/scripts/sl-promote" promote'
+MONEY_BACK = '"${CLAUDE_PLUGIN_ROOT}/scripts/sl-promote" rollback'
 MONEY_SIGN = "(`sl-ladder` prints `reason: money-path agent`, or fails)"
 # Quoted text in the skill that holds a space and is not a command. Every other such span must call a plugin script.
 NOT_COMMANDS = {"Draft sha256:", "verifier fail", "verifier pass", "reason: money-path agent",
@@ -105,9 +105,9 @@ class LearningSkill(unittest.TestCase):
                  if (" " in s or s.startswith("sl-")) and s not in NOT_COMMANDS]
         self.assertGreaterEqual(len(spans), 10)
         for span in spans:
-            first = shlex.split(span)[0].replace("${CLAUDE_PLUGIN_ROOT}/bin/", "")
+            first = shlex.split(span)[0].replace("${CLAUDE_PLUGIN_ROOT}/scripts/", "")
             self.assertRegex(first, r"\Asl-[a-z]+\Z", span)
-            self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "bin", first)), span)
+            self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "scripts", first)), span)
 
     def test_every_draft_and_reply_path_is_quoted(self):
         for span in re.findall(r"`([^`\n]+)`", read(SKILL)):
@@ -232,7 +232,7 @@ class ApprovalRequirements(unittest.TestCase):
 
 
 class CommandsAgainstTheScripts(unittest.TestCase):
-    """Run the commands written in the skill, with its placeholders filled in, against bin/."""
+    """Run the commands written in the skill, with its placeholders filled in, against scripts/."""
 
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="sl 9 "))
@@ -264,7 +264,7 @@ class CommandsAgainstTheScripts(unittest.TestCase):
         # Filled in before splitting, as a shell would see it: an unquoted path with a space breaks the command.
         argv = shlex.split(re.sub(r"\$\{\w+\}|\b(?:DRAFT|ROOT|AGENT|SHA256|REPLY|N)\b", lambda m: values[m.group(0)],
                                   text))
-        path = os.path.join(PLUGIN, "bin", os.path.basename(argv[0]))
+        path = os.path.join(PLUGIN, "scripts", os.path.basename(argv[0]))
         env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PLUGIN_DATA", "CLAUDE_PROJECT_DIR")}
         return subprocess.run(["sh", path] + argv[1:], cwd=self.tmp, env=env, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=60)

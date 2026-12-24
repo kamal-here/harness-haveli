@@ -7,7 +7,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/journal_hook.py",
               "start",
               "--data",
@@ -26,7 +26,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
               "${CLAUDE_PLUGIN_ROOT}/hooks/journal_hook.py",
               "stop",
               "--data",
@@ -34,6 +34,20 @@
             ],
             "async": true,
             "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/export_path.sh"
+            ],
+            "timeout": 5
           }
         ]
       }

@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 import agentfiles  # noqa: E402
 
 SCRIPT = os.path.join(PLUGIN, "lib", "agentfiles.py")
-LAUNCHER = os.path.join(PLUGIN, "bin", "sl-compile")
+LAUNCHER = os.path.join(PLUGIN, "scripts", "sl-compile")
 UTILITY = os.path.join(os.path.dirname(PLUGIN), "utility")
 
 SOUL = "# Soul\n\nA careful, terse reviewer of news digests.\n"

@@ -9,7 +9,7 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
-INTAKE = os.path.join(PLUGIN, "bin", "research-intake")
+INTAKE = os.path.join(PLUGIN, "scripts", "research-intake")
 sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 
 import intake  # noqa: E402
