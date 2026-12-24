@@ -9,7 +9,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
-WRAPPER = os.path.join(PLUGIN, "bin", "research-sources")
+WRAPPER = os.path.join(PLUGIN, "scripts", "research-sources")
 sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 import research_sources  # noqa: E402
 

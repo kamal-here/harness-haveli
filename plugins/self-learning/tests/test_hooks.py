@@ -1,6 +1,6 @@
 """SL4: the SubagentStart and SubagentStop hooks journal runs and inject a short goal note, and never block or fail.
 
-The real hook script runs through bin/pyrun as a subprocess with a temp HOME, project and data folder.
+The real hook script runs through scripts/pyrun as a subprocess with a temp HOME, project and data folder.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
-PYRUN = os.path.join(PLUGIN, "bin", "pyrun")
+PYRUN = os.path.join(PLUGIN, "scripts", "pyrun")
 HOOK = os.path.join(PLUGIN, "hooks", "journal_hook.py")
 HOOKS_JSON = os.path.join(PLUGIN, "hooks", "hooks.json")
 sys.path.insert(0, os.path.join(PLUGIN, "lib"))
@@ -365,11 +365,12 @@ class Wiring(unittest.TestCase):
     def test_hooks_json(self):
         with open(HOOKS_JSON, encoding="utf-8") as fh:
             hooks = json.load(fh)["hooks"]
-        self.assertEqual(sorted(hooks), ["SubagentStart", "SubagentStop"])
+        # SessionStart only puts scripts/ on the PATH (export_path.sh); the journal is the two Subagent hooks.
+        self.assertEqual(sorted(hooks), ["SessionStart", "SubagentStart", "SubagentStop"])
         for event, mode in (("SubagentStart", "start"), ("SubagentStop", "stop")):
             handler, = hooks[event][0]["hooks"]
             self.assertEqual(handler["command"], "/bin/sh")
-            self.assertEqual(handler["args"], ["${CLAUDE_PLUGIN_ROOT}/bin/pyrun",
+            self.assertEqual(handler["args"], ["${CLAUDE_PLUGIN_ROOT}/scripts/pyrun",
                                                "${CLAUDE_PLUGIN_ROOT}/hooks/journal_hook.py", mode,
                                                "--data", "${CLAUDE_PLUGIN_DATA}"])
             self.assertTrue(0 < handler["timeout"] <= 15)

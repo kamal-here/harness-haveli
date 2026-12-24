@@ -280,7 +280,8 @@ class Wiring(unittest.TestCase):
         return [self.handler["command"]] + [a.replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN) for a in self.handler["args"]]
 
     def test_it_runs_before_agent_and_task_calls_only(self):
-        self.assertEqual(list(self.hooks), ["PreToolUse"])
+        # SessionStart only puts scripts/ on the PATH (export_path.sh); the guard is the one PreToolUse hook.
+        self.assertEqual(sorted(self.hooks), ["PreToolUse", "SessionStart"])
         self.assertEqual(sorted(self.matcher.split("|")), TOOLS)
         self.assertGreater(self.handler["timeout"], 0)
 
