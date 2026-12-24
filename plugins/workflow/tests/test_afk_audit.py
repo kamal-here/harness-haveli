@@ -578,7 +578,7 @@ class PluginInPlaceTests(unittest.TestCase):
 
     def run_copy(self, dest, *args):
         import subprocess
-        p = subprocess.run(["sh", os.path.join(dest, "bin", "wf-afk")] + list(args), capture_output=True, text=True)
+        p = subprocess.run(["sh", os.path.join(dest, "scripts", "wf-afk")] + list(args), capture_output=True, text=True)
         return p.returncode, p.stdout, p.stderr
 
     def test_loop_and_start_refuse_a_plugin_that_lives_inside_the_project(self):
@@ -614,7 +614,7 @@ class PluginInPlaceTests(unittest.TestCase):
         import struct
         import subprocess
         import tempfile
-        pyrun = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "pyrun")
+        pyrun = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "pyrun")
         with tempfile.TemporaryDirectory() as tmp:
             lib = os.path.join(os.path.realpath(tmp), "lib")
             os.makedirs(os.path.join(lib, "__pycache__"))

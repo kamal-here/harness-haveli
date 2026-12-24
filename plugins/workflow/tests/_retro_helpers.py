@@ -6,7 +6,7 @@ import tempfile
 
 from _helpers import PLUGIN, slice_text  # noqa: F401  (puts lib/ on sys.path)
 
-WF_RETRO = os.path.join(PLUGIN, "bin", "wf-retro")
+WF_RETRO = os.path.join(PLUGIN, "scripts", "wf-retro")
 WORK = "2026-11-18-demo"
 PROMPT = "ZZPROMPTZZ do not store this"
 NOW = "2026-11-20T12:00:00Z"

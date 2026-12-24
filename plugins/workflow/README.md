@@ -6,11 +6,11 @@ Plan and ship work in vertical slices. A plan is a folder of slice files with a 
 `wf-dag` works on a WORK-PLAN folder (`plan.md` plus `slices/NN-slug.md`). The slice format is in `references/slice-format.md`.
 
 ```sh
-sh plugins/workflow/bin/wf-dag check DIR                  # frontmatter, brief contract, unknown ids, cycles
-sh plugins/workflow/bin/wf-dag build DIR                  # write dag.json and the board block of plan.md
-sh plugins/workflow/bin/wf-dag board DIR --batches        # one row per slice, with its batch
-sh plugins/workflow/bin/wf-dag set-status DIR ID STATUS   # change one status line
-sh plugins/workflow/bin/wf-dag next-id DIR --prefix W     # the next free id
+sh plugins/workflow/scripts/wf-dag check DIR                  # frontmatter, brief contract, unknown ids, cycles
+sh plugins/workflow/scripts/wf-dag build DIR                  # write dag.json and the board block of plan.md
+sh plugins/workflow/scripts/wf-dag board DIR --batches        # one row per slice, with its batch
+sh plugins/workflow/scripts/wf-dag set-status DIR ID STATUS   # change one status line
+sh plugins/workflow/scripts/wf-dag next-id DIR --prefix W     # the next free id
 ```
 
 Batches hold at most 2 unfinished slices, and a slice always lands in a later batch than every slice that blocks it.
@@ -21,15 +21,15 @@ Batches hold at most 2 unfinished slices, and a slice always lands in a later ba
 This is a one-way door. An unattended agent has no one to catch a mistake, so the scripts fail closed: when a check cannot run or is unsure, the slice goes `blocked` and nothing is ticked.
 
 ```sh
-sh plugins/workflow/bin/wf-afk pick DIR [--json]                  # what may be built unattended, in order, and what is refused and why
-sh plugins/workflow/bin/wf-afk start DIR ID --session SID         # the picked slice only: in-progress, run record, state file
-sh plugins/workflow/bin/wf-afk brief DIR ID [--note PATH]         # the builder's brief (afk rules, `git log -5 --oneline`)
-sh plugins/workflow/bin/wf-afk check DIR ID                       # after every agent returns: path check; a failure blocks the slice
-sh plugins/workflow/bin/wf-afk finish DIR ID --session SID [--message F]   # end the iteration; prints the merge command: checked commit, message inline
-sh plugins/workflow/bin/wf-afk loop DIR --session SID [--max N]   # start a loop (state only; the skill runs the iterations)
-sh plugins/workflow/bin/wf-afk status [--root R]                  # every afk session of the project
-sh plugins/workflow/bin/wf-afk stop [--abandon] [--root R]        # write the STOP file and end every loop (you run --abandon, not the agent)
-sh plugins/workflow/bin/wf-paths check --worktree WT --base BASE --allow 'src/**' [--deny FILE]
+sh plugins/workflow/scripts/wf-afk pick DIR [--json]                  # what may be built unattended, in order, and what is refused and why
+sh plugins/workflow/scripts/wf-afk start DIR ID --session SID         # the picked slice only: in-progress, run record, state file
+sh plugins/workflow/scripts/wf-afk brief DIR ID [--note PATH]         # the builder's brief (afk rules, `git log -5 --oneline`)
+sh plugins/workflow/scripts/wf-afk check DIR ID                       # after every agent returns: path check; a failure blocks the slice
+sh plugins/workflow/scripts/wf-afk finish DIR ID --session SID [--message F]   # end the iteration; prints the merge command: checked commit, message inline
+sh plugins/workflow/scripts/wf-afk loop DIR --session SID [--max N]   # start a loop (state only; the skill runs the iterations)
+sh plugins/workflow/scripts/wf-afk status [--root R]                  # every afk session of the project
+sh plugins/workflow/scripts/wf-afk stop [--abandon] [--root R]        # write the STOP file and end every loop (you run --abandon, not the agent)
+sh plugins/workflow/scripts/wf-paths check --worktree WT --base BASE --allow 'src/**' [--deny FILE]
 ```
 
 - `pick` lists a slice under `refused` when its base branch (`main`, or a blocker's branch) does not exist in the repository; `start` refuses it too.
@@ -37,7 +37,7 @@ sh plugins/workflow/bin/wf-paths check --worktree WT --base BASE --allow 'src/**
 - Refused, with the reasons listed: a `type: HITL` slice, `door: one-way`, and `needs: network` or `needs: secrets` (no Docker runner yet). Also refused: a slice with no `paths` (nothing to check the changes against), a path that leaves the repo, and a path that names a denied place. Anything refused is yours to do.
 - Deny list, `data/afk-paths.json`: `.git/** .github/** .claude/settings*.json **/.env* **/*.pem **/*.key **/*secret* **/*broker* **/*payment* **/auth/** plugins/*/hooks/** plugins/version-control/** shared/secretscan.py CODING_STANDARDS.md`. The list also holds these:
   - `.claude/one-way-doors`, `.claude/hooks/**`, `**/guards.json`, `**/hooks.json`, `.mcp.json`, `.gitmodules`.
-  - What can start a process outside the sandbox: `**/.claude-plugin/**` (can declare hooks and MCP servers inline), `**/.mcp.json`, `**/.lsp.json` and `plugins/*/bin/pyrun` (runs every hook).
+  - What can start a process outside the sandbox: `**/.claude-plugin/**` (can declare hooks and MCP servers inline), `**/.mcp.json`, `**/.lsp.json` and `plugins/*/scripts/pyrun` (runs every hook; `plugins/*/bin/pyrun` too, for a plugin not moved yet).
   - The afk and gate policy files: `**/afk-paths.json`, `**/gate-allow.json`, `**/gate-deny.json`. A slice on `plugins/workflow/**` is still picked. The path check blocks a change to them.
   - What Claude Code loads as instructions: `.claude/agents/**`, `.claude/skills/**`, `.claude/commands/**`, `.claude/rules/**`, `.claude/output-styles/**`, `.claude/CLAUDE.md`, `CLAUDE.md`, `**/CLAUDE.md` and `**/CLAUDE.local.md` (nested ones too).
   - A repo adds its own in `.claude/one-way-doors`, one glob per line (`#` comments). Nothing there removes a default.
@@ -68,7 +68,7 @@ sh plugins/workflow/bin/wf-paths check --worktree WT --base BASE --allow 'src/**
   - It holds no control or format character other than newline and tab (a terminal could show something else than the command).
   - It holds no secret.
 - The merge command can span several lines; paste it whole.
-- In-place plugin: `loop` and `start` refuse, exit 2, when the workflow plugin's own folder lies inside the project or the repository. A local-folder marketplace loads a plugin in place. There a sandboxed builder can rewrite its hooks and checks, and those run outside the sandbox. For unattended runs, install it from a copy outside the project. Use `claude plugin install`, which uses the cache folder. `pick`, `check` and the rest still run in place. `bin/pyrun` also runs Python with `-B` and a pycache prefix that cannot exist. So a `__pycache__` planted beside the sources is never read (each hook compiles its imports, about 100 ms).
+- In-place plugin: `loop` and `start` refuse, exit 2, when the workflow plugin's own folder lies inside the project or the repository. A local-folder marketplace loads a plugin in place. There a sandboxed builder can rewrite its hooks and checks, and those run outside the sandbox. For unattended runs, install it from a copy outside the project. Use `claude plugin install`, which uses the cache folder. `pick`, `check` and the rest still run in place. `scripts/pyrun` also runs Python with `-B` and a pycache prefix that cannot exist. So a `__pycache__` planted beside the sources is never read (each hook compiles its imports, about 100 ms).
 - Not covered (residual risk):
   - The agent runs in the same sandbox as these checks, and `WORKDIR` is writable from it through Bash. So no snapshot can be out of its reach.
   - An agent that rewrites the slice file, the run record and the session state together and consistently with shell commands can widen its own allow list. It can change its recorded base commit or git-folder snapshot. It can drop the afk marker so `wf-run next` skips the path-check rule. It can point the record's worktree at another checkout.
@@ -89,7 +89,7 @@ sh plugins/workflow/bin/wf-paths check --worktree WT --base BASE --allow 'src/**
   - Run afk loops on macOS or Linux.
 
 ### Loop mode
-`wf-afk loop` writes `WORKDIR/.sessions/afk/<session id>.json` with `mode: loop`, `iteration`, `max` (cut at 10), `phase` (`idle` or `running`), the running `slice`, the `next` pick and the `results`. `start` and `finish` move the phase. Nothing else changes the slice. `start` builds one slice per iteration. A second `start` in the same turn is refused, so `--max` bounds the slices, not only the turns. Two hooks (`hooks/hooks.json`, `/bin/sh` through `bin/pyrun`) read that state, and only that session's:
+`wf-afk loop` writes `WORKDIR/.sessions/afk/<session id>.json` with `mode: loop`, `iteration`, `max` (cut at 10), `phase` (`idle` or `running`), the running `slice`, the `next` pick and the `results`. `start` and `finish` move the phase. Nothing else changes the slice. `start` builds one slice per iteration. A second `start` in the same turn is refused, so `--max` bounds the slices, not only the turns. Two hooks (`hooks/hooks.json`, `/bin/sh` through `scripts/pyrun`) read that state, and only that session's:
 - Stop hook `afk_stop.py` (timeout 10, fails open: any doubt ends the loop). At the end of each turn it ends the loop, without a block and with `mode: done`, in any of these cases:
   - the STOP file exists;
   - the last message holds `<afk-done/>`;
@@ -117,15 +117,15 @@ sh plugins/workflow/bin/wf-paths check --worktree WT --base BASE --allow 'src/**
 - Table header: `| Term | Meaning | Use in code as | Avoid |`. `/workflow:grill` reads this file and challenges a term that clashes with it.
 
 ```sh
-sh plugins/workflow/bin/wf-glossary scan [--root R] [--limit 60] [--json]   # candidates, counts, top 3 files each
-sh plugins/workflow/bin/wf-glossary check GLOSSARY.md                       # exit 0 ok, 1 errors, 2 usage
+sh plugins/workflow/scripts/wf-glossary scan [--root R] [--limit 60] [--json]   # candidates, counts, top 3 files each
+sh plugins/workflow/scripts/wf-glossary check GLOSSARY.md                       # exit 0 ok, 1 errors, 2 usage
 ```
 
 - A candidate is a lowercase word of 3 or more letters taken from the parts of CamelCase and snake_case identifiers (non-markdown files), markdown headings, and the `name:` line of frontmatter. It needs 2 or more occurrences. Words in `data/glossary-stop.txt` never appear; add a line there to silence a word.
 - The scan skips `.git`, `dump`, `WORKDIR`, `node_modules`, `_vendor` and `__pycache__`, symlinks, binaries, files that are not UTF-8, and files over 1 MB. The output is sorted, with no timestamps, so the same tree gives the same bytes.
 - `check` fails on a missing or different header, a row without 4 columns, an empty Term or Meaning, and a duplicate Term (case-insensitive).
 
-Try it: run `/workflow:glossary scan`, pick 2 terms, confirm the table. Then `sh plugins/workflow/bin/wf-glossary check GLOSSARY.md` prints `ok`.
+Try it: run `/workflow:glossary scan`, pick 2 terms, confirm the table. Then `sh plugins/workflow/scripts/wf-glossary check GLOSSARY.md` prints `ok`.
 
 ## grill
 `/workflow:grill [topic] [--max N]` asks you one multiple-choice question at a time about an idea and writes the answers to `WORKDIR/<work>/WORK-PLAN/grill-<YYYYMMDD-HHMM>.md` as a plan brief (OBJECTIVE, a question/answer/why table, DONE-WHEN). It runs on Opus with high effort and only when you type it.
@@ -145,8 +145,8 @@ Try it: in a session with this plugin loaded (`claude --plugin-dir plugins/workf
 - It finishes with `wf-plan lint` and the board.
 
 ```sh
-sh plugins/workflow/bin/wf-qa new DIR --title "fix x" --kind bug --type AFK
-sh plugins/workflow/bin/wf-qa new DIR --title "calmer help text" --kind polish --type HITL --blocked-by G2 --paths "src/cli/**"
+sh plugins/workflow/scripts/wf-qa new DIR --title "fix x" --kind bug --type AFK
+sh plugins/workflow/scripts/wf-qa new DIR --title "calmer help text" --kind polish --type HITL --blocked-by G2 --paths "src/cli/**"
 ```
 
 - `new` takes the id from `wf-dag next-id` and writes `slices/NN-slug.md`. `--objective`, `--context` and `--done-when` fill the brief (the last two can repeat); without them it writes generic lines. Then it checks the plan (`brief-lint --kind slice`, ids, cycles) and rebuilds `dag.json` and the board block of `plan.md`. If the check fails, the new file is removed again.
@@ -170,9 +170,9 @@ Try it: copy a plan folder, run `wf-qa new <copy> --title "fix x" --kind bug --t
 - A filled report is `references/retro-example.md`; it passes `brief-lint --kind plan`.
 
 ```sh
-sh plugins/workflow/bin/wf-retro gather --scope week --json              # 7 UTC days ending today
-sh plugins/workflow/bin/wf-retro gather --scope session --json           # the last 24 hours (--since D to change it)
-sh plugins/workflow/bin/wf-retro gather --scope pr --branch B --json     # commits of main..B and B's slice
+sh plugins/workflow/scripts/wf-retro gather --scope week --json              # 7 UTC days ending today
+sh plugins/workflow/scripts/wf-retro gather --scope session --json           # the last 24 hours (--since D to change it)
+sh plugins/workflow/scripts/wf-retro gather --scope pr --branch B --json     # commits of main..B and B's slice
 ```
 
 - Range: `since` is inclusive, `until` exclusive, both UTC; `--since` and `--until` take `YYYY-MM-DD` or an ISO time with `Z` or an offset. Commits are compared by their epoch time, so the machine's time zone changes nothing.
@@ -206,12 +206,12 @@ The run loop, per slice, has these steps in order:
 At most 4 slices run at once. A `type: HITL` slice is listed, never dispatched. After you merge, `/workflow:run sync` sets `done` for each merged slice and nothing else.
 
 ```sh
-sh plugins/workflow/bin/wf-frontier DIR [--max 4] [--json]   # who may start now, and why the rest wait
-sh plugins/workflow/bin/wf-run start DIR ID                  # in-progress + run record + the worktree command
-sh plugins/workflow/bin/wf-run brief DIR ID --role build     # the launch brief (or --role review)
-sh plugins/workflow/bin/wf-run adopt DIR ID --worktree PATH # record where the isolated builder works (checks the branch name)
-sh plugins/workflow/bin/wf-run next DIR ID --gate fail       # one action: review, merge-ready, dispatch-same|fresh, blocked
-sh plugins/workflow/bin/wf-run sync DIR                      # merge-ready -> done when `git branch --merged main` lists the branch
+sh plugins/workflow/scripts/wf-frontier DIR [--max 4] [--json]   # who may start now, and why the rest wait
+sh plugins/workflow/scripts/wf-run start DIR ID                  # in-progress + run record + the worktree command
+sh plugins/workflow/scripts/wf-run brief DIR ID --role build     # the launch brief (or --role review)
+sh plugins/workflow/scripts/wf-run adopt DIR ID --worktree PATH # record where the isolated builder works (checks the branch name)
+sh plugins/workflow/scripts/wf-run next DIR ID --gate fail       # one action: review, merge-ready, dispatch-same|fresh, blocked
+sh plugins/workflow/scripts/wf-run sync DIR                      # merge-ready -> done when `git branch --merged main` lists the branch
 ```
 
 - A slice may start when it is `ready` and `AFK` and a slot is free. Every blocker must be `done` or `closed`, or `merge-ready`: the slice then stacks, and its base is that blocker's branch. Its `paths` must overlap no slice in `in-progress` or `review`, and none picked in the same run. The slice that unblocks the longest chain goes first. The `model:` line names the tier (`builder / sonnet-medium` is `builder`; none means builder).
@@ -260,8 +260,8 @@ sh plugins/workflow/bin/wf-run sync DIR                      # merge-ready -> do
 | V4 | error | two unfinished slices have overlapping `paths` and no `blocked-by` chain orders them |
 
 ```sh
-sh plugins/workflow/bin/wf-plan lint DIR                       # exit 0 ok, 1 error, 2 usage
-sh plugins/workflow/bin/wf-plan lint DIR --slice-tokens 60000  # or `slice_tokens: 60000` in plan.md frontmatter
+sh plugins/workflow/scripts/wf-plan lint DIR                       # exit 0 ok, 1 error, 2 usage
+sh plugins/workflow/scripts/wf-plan lint DIR --slice-tokens 60000  # or `slice_tokens: 60000` in plan.md frontmatter
 ```
 
 Try it: in a session with this plugin loaded (`claude --plugin-dir plugins/workflow`), run `/utility:work new demo`, then `/workflow:to-work-plan --small "a tool that prints today's date in three formats"`. Approve the board. Then run `wf-dag check` and `wf-plan lint` on the WORK-PLAN folder (both exit 0) and `util-state search "board approved"` (shows your decision).
