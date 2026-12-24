@@ -1,6 +1,7 @@
 # Code that runs on users' machines or gates the repo needs the maintainer's review.
 /plugins/*/hooks/ @kamal-here
 /plugins/*/bin/ @kamal-here
+/plugins/*/scripts/ @kamal-here
 /plugins/*/lib/ @kamal-here
 /shared/ @kamal-here
 /scripts/ @kamal-here
