@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 200" role="img" aria-labelledby="t d">
+  <title id="t">harness-haveli: nine Claude Code plugins in one marketplace</title>
+  <desc id="d">Banner with the repository name, a one-line summary and the counts: 9 plugins, 55 skills, 20 agents, 71 command-line helpers.</desc>
+  <style>
+    .bg { fill: #fdf8f1; }
+    .rule { fill: #9a3412; }
+    .name { fill: #2b211a; font: 700 48px Georgia, 'Times New Roman', serif; }
+    .tag { fill: #5f5044; font: 400 18px system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    .stat { fill: #9a3412; font: 600 16px ui-monospace, 'SF Mono', Menlo, monospace; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #1a1512; }
+      .rule { fill: #fdba74; }
+      .name { fill: #f5ebdd; }
+      .tag { fill: #c4b5a5; }
+      .stat { fill: #fdba74; }
+    }
+  </style>
+  <rect class="bg" width="800" height="200"/>
+  <rect class="rule" x="40" y="36" width="64" height="5"/>
+  <text class="name" x="40" y="96">harness-haveli</text>
+  <text class="tag" x="40" y="130">Claude Code plugins that author, guard, plan, build and check your work.</text>
+  <text class="stat" x="40" y="168">9 plugins · 55 skills · 20 agents · 71 helpers</text>
+</svg>
