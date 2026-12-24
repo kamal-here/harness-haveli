@@ -10,7 +10,7 @@ PLUGIN = os.path.dirname(HERE)
 SKILL = os.path.join(PLUGIN, "skills", "teach", "SKILL.md")
 FORMATS = os.path.join(PLUGIN, "references", "teach-formats.md")
 LINT = os.path.join(PLUGIN, "lib", "docs_lint.py")
-BIN = os.path.join(PLUGIN, "bin", "docs-teach")
+BIN = os.path.join(PLUGIN, "scripts", "docs-teach")
 
 
 def read(path):

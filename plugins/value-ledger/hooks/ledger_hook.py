@@ -2,7 +2,7 @@
 
 created_by: skill-manager
 created: 2026-11-23
-Usage (from hooks.json, through bin/pyrun): ledger_hook.py MODE --data ${CLAUDE_PLUGIN_DATA}, hook input as JSON on stdin.
+Usage (from hooks.json, through scripts/pyrun): ledger_hook.py MODE --data ${CLAUDE_PLUGIN_DATA}, hook input as JSON on stdin.
   stop           ingest the event's transcript_path (the session transcript);
   subagent-stop  ingest the subagent transcript (agent_transcript_path, else <session>/subagents/agent-<agent_id>.jsonl
                  beside transcript_path); its meta.json is read by the ingest itself, which is how the agent type is joined;

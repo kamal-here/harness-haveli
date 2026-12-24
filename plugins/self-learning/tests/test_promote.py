@@ -428,7 +428,7 @@ class MoneyPathStays(Base):
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_")}
 
         def run(name, *args):
-            return subprocess.run(["sh", os.path.join(PLUGIN, "bin", name)] + list(args), env=env, cwd=self.tmp,
+            return subprocess.run(["sh", os.path.join(PLUGIN, "scripts", name)] + list(args), env=env, cwd=self.tmp,
                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
 
         def compile_in(project, line):
@@ -716,7 +716,7 @@ class MoneyRollback(Base):
 class Cli(Base):
     def run_bin(self, name, *args):
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_")}
-        return subprocess.run(["sh", os.path.join(PLUGIN, "bin", name)] + list(args), env=env, cwd=self.tmp,
+        return subprocess.run(["sh", os.path.join(PLUGIN, "scripts", name)] + list(args), env=env, cwd=self.tmp,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
 
     def test_help(self):

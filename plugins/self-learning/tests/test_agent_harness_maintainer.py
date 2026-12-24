@@ -73,9 +73,11 @@ def bin_names():
     """Every command a plugin of this repo ships, e.g. sm-new or util-state."""
     names = set()
     for plugin in os.listdir(os.path.join(REPO, "plugins")):
-        folder = os.path.join(REPO, "plugins", plugin, "bin")
-        if os.path.isdir(folder):
-            names.update(os.path.splitext(n)[0] for n in os.listdir(folder))
+        # A plugin keeps its helpers in scripts/ (claude.ai refuses bin/) or, until it is moved, in bin/.
+        for sub in ("scripts", "bin"):
+            folder = os.path.join(REPO, "plugins", plugin, sub)
+            if os.path.isdir(folder):
+                names.update(os.path.splitext(n)[0] for n in os.listdir(folder))
     return names
 
 
@@ -217,8 +219,9 @@ class MatchesTheTools(unittest.TestCase):
 
     def test_the_commands_exist(self):
         for command in COMMANDS:
-            self.assertTrue(os.path.isfile(os.path.join(UTILITY, "bin", command.split()[0])), command)
-        # The scan for other commands sees the real bin folders, so it cannot pass by finding none.
+            self.assertTrue(any(os.path.isfile(os.path.join(UTILITY, sub, command.split()[0]))
+                                for sub in ("scripts", "bin")), command)
+        # The scan for other commands sees the real helper folders, so it cannot pass by finding none.
         self.assertTrue({"sm-new", "util-state", "sl-promote"} <= bin_names())
 
     def test_the_quoted_words_are_what_the_tools_print(self):
