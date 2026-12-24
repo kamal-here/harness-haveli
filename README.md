@@ -1,26 +1,49 @@
-# value-harness
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="harness-haveli: nine Claude Code plugins in one marketplace" width="800">
+</p>
 
-A personal Claude Code plugin marketplace. Each plugin is judged by what it saves or earns: money, time, or impact.
+<p align="center">
+  <a href="https://github.com/kamal-here/harness-haveli/actions/workflows/check.yml"><img src="https://github.com/kamal-here/harness-haveli/actions/workflows/check.yml/badge.svg" alt="check"></a>
+  <img src="https://img.shields.io/badge/python-3.9%2B%20stdlib%20only-9a3412" alt="Python 3.9 or later, standard library only">
+  <img src="https://img.shields.io/badge/license-MIT-9a3412" alt="MIT license">
+</p>
 
-## Plugins
-| Plugin | Status | What it does |
-|---|---|---|
-| `utility` | built | `skill-manager` authors every skill, agent, hook and rule. Routing tiers run each subagent on the right model and effort. Context survival keeps a sourced STATE file per work folder. `/fresh` starts a new session with a handoff; `/refresh` restarts and resumes the same one. |
-| `version-control` | built | Git guard (protected branches, destructive commands, secret scan), Conventional Commits, branches, local PR text with Merge Danger. |
-| `workflow` | built | grill, glossary, to-work-plan, run (gate and fresh review), afk (once or loop, with edit guard), qa, retro, on local WORK-PLAN files. |
-| `coding` | built | `code-check` and `code-redfirst`, a format-on-edit hook for Python and TS/JS, and skills tdd, diagnose, implement, standards-review. |
-| `value-ledger` | built | Per-session and per-subagent tokens, model mix and cost from transcripts, outcomes you log, payoff report, HTML page, hooks keep it current. |
-| `design` | built | Contrast-checked tokens, `ui-build`, `diagram`, three layout variants, `theme`, `playground` and the read-only `design-critic` agent. Also `cad-model`, `cam`, `video-explainer`, the `design-gcode-check` text checker with a G-code hook, and `cnc-release` with `design-cnc-approve`, where you type the file's hash. A check is not a safety proof. Run live once as a dry run with no machine; `video-explainer` has not been run. |
-| `docs-writing` | built | Output ladder (text → diagram → HTML → video), STE-style rewrite, doc lint. |
-| `research` | built | `ask` reports with quotes checked against saved pages, four tiered research agents, `note`, `intake`, `watch` (a scheduled reminder) and the `research-sources` ledger. `ask` has been run live once on a small question. |
-| `self-learning` | built | A journal of subagent runs, agents with a persona and goal, and a draft-first lesson loop with a verifier, your approval and a trust level. Lessons are stored, not yet given to agents. A live review has run, but no lesson has come out of it yet. |
+A haveli is a mansion with many rooms. This is one house of nine [Claude Code](https://claude.com/claude-code) plugins, each a room with one job. Together they help you write skills and agents, keep git safe, plan and run work in small slices, check designs and G-code, research with quotes checked against saved pages, and see what a session cost. The marketplace id is `value-harness`; each plugin is judged by what it saves or earns: money, time or impact.
 
-## Install
+## Quick start
 ```sh
-claude plugin marketplace add kamal-here/claude_plugin_marketplace
+claude plugin marketplace add kamal-here/harness-haveli
 claude plugin install utility@value-harness
 ```
-Pick any plugin from the table the same way, for example `design@value-harness`. The scripts need Python 3.9 or later. Plugins run Python hooks and put commands in `bin/` on your PATH, so read a plugin's README before you install it.
+Pick any plugin from the map below the same way, for example `design@value-harness`. After you install or edit one, run `/reload-plugins` or start a new session. You need Python 3.9 or later; the plugins use only its standard library.
+
+Plugins run Python hooks and put commands from their `bin/` folder on your PATH. Read [What the hooks do](#what-the-hooks-do) and the plugin's own README before you install it.
+
+## The map
+<p align="center">
+  <img src="docs/assets/map.svg" alt="The nine plugins grouped by job: run the work (utility, workflow, version-control, coding), make things (design, docs-writing), know and improve (research, self-learning, value-ledger)" width="800">
+</p>
+
+| Plugin | Version | What you get |
+|---|---|---|
+| [`utility`](plugins/utility) | 0.3.1 | `skill-manager` authors every skill, agent, hook and rule. Routing tiers run each subagent on the right model and effort. A sourced STATE file per work folder survives restarts. `/fresh` starts a new session with a handoff; `/refresh` restarts and resumes the same one. |
+| [`workflow`](plugins/workflow) | 0.2.0 | `grill`, `glossary`, `to-work-plan`, `run` (gate and fresh review), `afk` (once or loop, with an edit guard), `qa` and `retro`, on local WORK-PLAN files. |
+| [`version-control`](plugins/version-control) | 0.3.0 | A git guard (protected branches, destructive commands, secret scan), Conventional Commits, branches, worktrees, local PR text with a Merge Danger line, and `issue` drafts without secrets or personal paths. |
+| [`coding`](plugins/coding) | 0.2.0 | `tdd`, `diagnose`, `implement` and `standards-review`, `code-check` and `code-redfirst`, and a format-on-edit hook for Python and TS/JS. |
+| [`design`](plugins/design) | 0.2.1 | Contrast-checked tokens, `ui-build`, `diagram`, three layout variants, `theme`, `playground` and a read-only `design-critic` agent. Also `cad-model`, `cam`, `video-explainer`, a G-code text checker with a hook, and `cnc-release` with an approval you type yourself. A check is not a safety proof. |
+| [`docs-writing`](plugins/docs-writing) | 0.3.0 | An output ladder (text, diagram, HTML, video), STE-style rewrite, `claude-md` audit, doc lint, and `teach`: one topic over many sessions, with quizzes and reviews on a schedule. |
+| [`research`](plugins/research) | 0.1.0 | `ask` reports whose quotes are checked against saved pages, four tiered research agents, `note`, `intake`, `watch` and a `research-sources` ledger. |
+| [`self-learning`](plugins/self-learning) | 0.1.1 | A journal of subagent runs, agents with a persona and goal, and a draft-first lesson loop with a verifier, your approval and a trust level. |
+| [`value-ledger`](plugins/value-ledger) | 0.2.0 | Tokens, model mix and cost per session and per subagent, from transcripts, plus outcomes you log and a payoff report. |
+
+55 skills, 20 agents and 71 command-line helpers in all.
+
+## What has been tried live
+These plugins were built test-first, and the tests cover the scripts and the key rules in each skill. Live use is thinner, and the notes below say where.
+- `research`: `ask` ran live once on a small question.
+- `design`: run once live as a dry run with no machine. `video-explainer` has not been run, and FreeCAD, CadQuery, Manim and Kokoro were not run by the tests.
+- `self-learning`: lessons are stored but not yet given to agents. A live review ran, and no lesson came out of it.
+- `docs-writing`: the `teach` quizzes were checked in Chrome, WebKit and Safari. Firefox is untested.
 
 ## What the hooks do
 Installing a plugin adds its hooks to every project you open. They are local scripts that run through `bin/pyrun`, outside Claude Code's sandbox, with your permissions. Each plugin's README lists what its hooks read and write. To switch one plugin off, run `/plugin disable <plugin>@value-harness`.
@@ -36,32 +59,30 @@ Installing a plugin adds its hooks to every project you open. They are local scr
 | `self-learning` | Record each subagent run in a journal, in every project. |
 | `value-ledger` | Read changed transcripts under `~/.claude/projects` after a session or subagent ends, and update the usage and cost ledger. |
 
-## Install (local development)
+`docs-writing` has no hooks.
+
+## How the plugins work together
+- **Brief contract.** Every plan, slice, handoff, agent goal and subagent prompt has `## OBJECTIVE`, `## CONTEXT` and `## DONE-WHEN`. `brief-lint` checks it.
+- **WORKDIR.** Working files live in `WORKDIR/<YYYY-MM-DD-slug>/` in each project: STATE, WORK-PLAN, handoffs, research, reports and inputs. WORKDIR is gitignored.
+- **Routing.** `plugins/utility/data/routing.json` is the one source for tiers (model and effort). The agents, the routing rule and the `delegate` skill are generated from it.
+- **Runtime.** Python 3.9 standard library only. Hooks run through `bin/pyrun`, which finds `python3`, `py -3` or `python`.
+
+## Local development
 ```sh
-claude plugin marketplace add ~/Documents/Project-claude-plugin-activity
+claude plugin marketplace add ~/path/to/harness-haveli
 claude plugin install utility@value-harness
 ```
-A local-folder marketplace loads in place. After an edit, run `/reload-plugins` or start a new session.
+A local-folder marketplace loads in place. After an edit, run `/reload-plugins`.
 
-## Conventions
-- **Bugs and requests.** Report them at https://github.com/kamal-here/claude_plugin_marketplace/issues/new/choose, or run `/version-control:issue bug` or `/version-control:issue feature` to draft one without secrets, personal paths or emails.
-- **Brief contract.** Every plan, slice, handoff, agent goal and subagent prompt has `## OBJECTIVE`, `## CONTEXT` and `## DONE-WHEN`. `brief-lint` checks it.
-- **WORKDIR.** Working files live in `WORKDIR/<YYYY-MM-DD-slug>/` in each project: STATE, WORK-PLAN, handoffs, research, reports, inputs. WORKDIR is gitignored.
-- **Routing.** `plugins/utility/data/routing.json` is the one source for tiers (model + effort). Agents, the routing rule and the `delegate` skill are generated from it.
-- **Runtime.** Python 3.9 standard library only. Hooks run through `bin/pyrun`, which finds `python3`, `py -3` or `python`.
-- **Contributing.** Outside pull requests and bug reports: see `CONTRIBUTING.md`.
-
-## Layout
 ```
 .claude-plugin/marketplace.json   marketplace catalog
 plugins/<name>/                   one plugin each
-shared/                           canonical Python modules (+ tests), vendored into plugins/*/lib/_vendor/
+shared/                           canonical Python modules, vendored into plugins/*/lib/_vendor/
 scripts/                          sync_shared.py, check_all.py
 .changes/<plugin>/*.md            changelog fragments, compiled at release
 .out-of-scope/                    ideas we decided not to build, and why
+docs/assets/                      the images in this README
 ```
-
-## Development
 ```sh
 python3 -I scripts/sync_shared.py          # after editing shared/
 python3 -I scripts/check_all.py            # tests, vendor drift, validators, budget
@@ -69,5 +90,10 @@ claude plugin validate --strict .
 ```
 Never edit `plugins/*/lib/_vendor/` by hand. Edit `shared/` and sync.
 
+## Contributing and security
+- **Bugs and requests.** Open one at [Issues](https://github.com/kamal-here/harness-haveli/issues/new/choose), or run `/version-control:issue bug` or `/version-control:issue feature` to draft one without secrets, personal paths or emails.
+- **Pull requests.** See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Vulnerabilities.** Report them privately, as [`SECURITY.md`](SECURITY.md) says. Do not open a public issue.
+
 ## License
-MIT. See `LICENSE`. Sources we learned from are listed in `CREDITS.md`; Apache-2.0-derived files are listed in `NOTICE`.
+MIT. See [`LICENSE`](LICENSE). Sources we learned from are listed in [`CREDITS.md`](CREDITS.md); Apache-2.0-derived files are listed in [`NOTICE`](NOTICE).
