@@ -76,6 +76,7 @@ def _camel(module):
 
 
 def _hooks_json(plugin_dir, event, module, guard, created):
+    hdir = "scripts" if os.path.isdir(os.path.join(plugin_dir, "scripts")) else "bin"
     path = os.path.join(plugin_dir, "hooks", "hooks.json")
     if os.path.isfile(path):
         data, err = sm_common.read_json(path)
@@ -87,7 +88,7 @@ def _hooks_json(plugin_dir, event, module, guard, created):
     handler = {
         "type": "command",
         "command": "/bin/sh",
-        "args": ["${CLAUDE_PLUGIN_ROOT}/bin/pyrun", "${CLAUDE_PLUGIN_ROOT}/hooks/%s.py" % module],
+        "args": ["${CLAUDE_PLUGIN_ROOT}/%s/pyrun" % hdir, "${CLAUDE_PLUGIN_ROOT}/hooks/%s.py" % module],
         "timeout": 10,
     }
     if guard:
@@ -153,7 +154,8 @@ def scaffold(kind, name, plugin_dir, model_invoked=False, tier=None, event=None,
         _hooks_json(plugin_dir, event, module, guard, created)
         if guard:
             _register_guard(plugin_dir, module)
-        pyrun = os.path.join(plugin_dir, "bin", "pyrun")
+        hdir = "scripts" if os.path.isdir(os.path.join(plugin_dir, "scripts")) else "bin"
+        pyrun = os.path.join(plugin_dir, hdir, "pyrun")
         if not os.path.isfile(pyrun):
             os.makedirs(os.path.dirname(pyrun), exist_ok=True)
             shutil.copyfile(os.path.join(sm_common.OWN_PLUGIN, "bin", "pyrun"), pyrun)

@@ -115,6 +115,22 @@ class SyncPyrunTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.root, "plugins", "nobin", "bin")))
         self.assertEqual(self.run_sync("--check").returncode, 0)
 
+    def test_a_plugin_with_a_scripts_folder_gets_its_copy_there_and_no_bin_folder(self):
+        """claude.ai and Cowork refuse a plugin with bin/, so a plugin may keep pyrun in scripts/ instead."""
+        shutil.rmtree(os.path.join(self.root, "plugins", "a", "bin"))
+        os.makedirs(os.path.join(self.root, "plugins", "a", "scripts"))
+        r = self.run_sync()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        placed = os.path.join(self.root, "plugins", "a", "scripts", "pyrun")
+        self.assertEqual(os.stat(placed).st_mode & 0o777, 0o755)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "plugins", "a", "bin")))
+        self.assertTrue(os.path.isfile(self.copy("b")))
+        self.assertEqual(self.run_sync("--check").returncode, 0)
+        os.remove(placed)
+        r = self.run_sync("--check")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("plugins/a/scripts/pyrun", r.stdout + r.stderr)
+
     def test_check_reports_a_missing_copy_and_changes_nothing(self):
         r = self.run_sync("--check")
         self.assertEqual(r.returncode, 1)
@@ -202,11 +218,13 @@ class SyncPyrunTests(unittest.TestCase):
         pdir = os.path.join(REPO, "plugins")
         found = 0
         for name in sorted(os.listdir(pdir)):
-            p = os.path.join(pdir, name, "bin", "pyrun")
-            if os.path.isdir(os.path.join(pdir, name, "bin")):
-                found += 1
-                self.assertEqual(open(p, "rb").read(), shared, name)
-                self.assertTrue(os.access(p, os.X_OK), name)
+            for d in ("scripts", "bin"):
+                p = os.path.join(pdir, name, d, "pyrun")
+                if os.path.isdir(os.path.join(pdir, name, d)):
+                    found += 1
+                    self.assertEqual(open(p, "rb").read(), shared, name)
+                    self.assertTrue(os.access(p, os.X_OK), name)
+                    break
         self.assertGreaterEqual(found, 5)
 
 

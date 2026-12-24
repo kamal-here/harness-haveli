@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-WRAPPER = os.path.join(os.path.dirname(HERE), "bin", "code-redfirst")
+WRAPPER = os.path.join(os.path.dirname(HERE), "scripts", "code-redfirst")
 FAIL = ["python3", "-c", "import sys; sys.exit(1)"]
 PASS = ["python3", "-c", "pass"]
 # one command that fails until the marker file exists, then passes: the same argv for red and green

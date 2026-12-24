@@ -59,7 +59,7 @@ class ReviewSkill(unittest.TestCase):
         self.assertEqual(sorted(tools), sorted(
             ["Read", "Grep", "Glob", "Edit", "Write", "Bash(git diff *)", "Bash(git log *)",
              "Bash(git status *)", "Bash(git add *)", "Bash(git commit *)",
-             "Bash(code-check *)", "Bash(code-redfirst *)"]))
+             'Bash("${CLAUDE_PLUGIN_ROOT}/scripts/code-check" *)', 'Bash("${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" *)']))
 
     def test_no_push_or_merge_tool_is_allowed(self):
         raw = re.search(r"^allowed-tools: (.+)$", text(), re.M).group(1)
@@ -113,7 +113,7 @@ class ReviewSkill(unittest.TestCase):
     def test_findings_are_validated_by_rereading_or_running(self):
         s = step_with("Validate each noted item")[0]
         self.assertIn("Read the code again, or run it", s)
-        self.assertIn("code-check <changed files>", s)
+        self.assertIn('"${CLAUDE_PLUGIN_ROOT}/scripts/code-check" <changed files>', s)
 
     def test_standards_are_pointed_to_never_inlined(self):
         t = text()
@@ -176,7 +176,7 @@ class ReviewSkill(unittest.TestCase):
         s = step_with("Score each item")[0]
         self.assertIn("exits 2 for any other extension", s)
         self.assertIn("`--lang <lang>`", s)
-        self.assertIn("<fixed code files>", step_with("code-redfirst red")[0])
+        self.assertIn("<fixed code files>", step_with('"${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" red')[0])
 
     def test_reviewer_is_never_the_author(self):
         self.assertIn("never the author", rules(text()))
@@ -189,8 +189,8 @@ class ReviewSkill(unittest.TestCase):
         self.assertIn("stop and ask the user which base", s)
 
     def test_new_test_for_a_gap_goes_red_then_green(self):
-        s = step_with("code-redfirst red")[0]
-        self.assertIn("code-redfirst green", s)
+        s = step_with('"${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" red')[0]
+        self.assertIn('"${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" green', s)
         self.assertIn("exactly the argv of the red step", s)
 
     def test_report_ends_in_a_status_line(self):

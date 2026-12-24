@@ -7,7 +7,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
-PYRUN = os.path.join(PLUGIN, "bin", "pyrun")
+PYRUN = os.path.join(PLUGIN, "scripts", "pyrun")
 HOOK = os.path.join(PLUGIN, "hooks", "format_on_edit.py")
 HOOKS_JSON = os.path.join(PLUGIN, "hooks", "hooks.json")
 
@@ -411,7 +411,7 @@ class HooksJson(unittest.TestCase):
         self.assertEqual(entry["matcher"], "Edit|Write|MultiEdit")
         hook = entry["hooks"][0]
         self.assertEqual(hook["command"], "/bin/sh")
-        self.assertEqual(hook["args"], ["${CLAUDE_PLUGIN_ROOT}/bin/pyrun", "${CLAUDE_PLUGIN_ROOT}/hooks/format_on_edit.py"])
+        self.assertEqual(hook["args"], ["${CLAUDE_PLUGIN_ROOT}/scripts/pyrun", "${CLAUDE_PLUGIN_ROOT}/hooks/format_on_edit.py"])
         self.assertEqual(hook["timeout"], 15)
         self.assertNotIn("onFailure", hook)  # a failure must never block an edit
 

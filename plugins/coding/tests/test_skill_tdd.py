@@ -29,18 +29,18 @@ class TddSkill(unittest.TestCase):
 
     def test_calls_the_three_commands(self):
         t = text()
-        for cmd in ("code-redfirst red", "code-redfirst green", "code-check"):
+        for cmd in ('"${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" red', '"${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" green', "code-check"):
             self.assertIn(cmd, t)
 
     def test_green_reuses_the_red_command(self):
         t = text()
         self.assertRegex(t, r"(?i)same (test )?command")
-        step5 = [s for s in steps(t) if "code-redfirst green" in s]
+        step5 = [s for s in steps(t) if '"${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" green' in s]
         self.assertEqual(len(step5), 1)
         self.assertRegex(step5[0], r"exactly the argv of step 3")
 
     def test_stops_and_asks_when_red_passes(self):
-        step3 = [s for s in steps(text()) if "code-redfirst red" in s]
+        step3 = [s for s in steps(text()) if '"${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" red' in s]
         self.assertEqual(len(step3), 1)
         self.assertIn("passed before", step3[0])
         self.assertIn("stop and ask", step3[0])
@@ -57,7 +57,7 @@ class TddSkill(unittest.TestCase):
         tools = re.search(r"^allowed-tools: (.+)$", t, re.M).group(1)
         tools = re.findall(r"[A-Za-z]+(?:\([^)]*\))?", tools)
         self.assertEqual(sorted(tools), sorted(
-            ["Read", "Grep", "Glob", "Edit", "Write", "Bash(code-redfirst *)", "Bash(code-check *)"]))
+            ["Read", "Grep", "Glob", "Edit", "Write", 'Bash("${CLAUDE_PLUGIN_ROOT}/scripts/code-redfirst" *)', 'Bash("${CLAUDE_PLUGIN_ROOT}/scripts/code-check" *)']))
 
     def test_states_the_rules(self):
         t = text().lower()
