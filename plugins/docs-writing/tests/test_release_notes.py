@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BIN = os.path.join(os.path.dirname(HERE), "bin", "docs-release-notes")
+BIN = os.path.join(os.path.dirname(HERE), "scripts", "docs-release-notes")
 
 
 def frag(type_, text, bump="minor"):
