@@ -11,7 +11,7 @@ Learning agents for Claude Code: it journals subagent runs, builds agents with a
 
 ## Install
 ```sh
-claude plugin marketplace add ~/Documents/Project-claude-plugin-activity
+claude plugin marketplace add kamal-here/harness-haveli
 claude plugin install self-learning@value-harness
 ```
 After install or an edit, run `/reload-plugins` or start a new session. The scripts need Python 3.9 or later.

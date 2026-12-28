@@ -4,7 +4,7 @@ Token use, model mix, cost and outcomes per session, read from your Claude Code 
 
 ## Install
 ```sh
-claude plugin marketplace add ~/Documents/Project-claude-plugin-activity
+claude plugin marketplace add kamal-here/harness-haveli
 claude plugin install value-ledger@value-harness
 ```
 The skills run the `scripts/` commands for you. To run one by hand, use `sh plugins/value-ledger/scripts/<command>`.

@@ -13,7 +13,7 @@ The base plugin of value-harness. Install it first; the other plugins are writte
 
 ## Install
 ```sh
-claude plugin marketplace add <path-or-repo-of-value-harness>
+claude plugin marketplace add kamal-here/harness-haveli
 claude plugin install utility@value-harness
 ```
 
