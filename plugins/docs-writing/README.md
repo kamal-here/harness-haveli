@@ -4,7 +4,7 @@ Write plain docs. This plugin lints prose, writes release notes, audits a CLAUDE
 
 ## Install
 ```sh
-claude plugin marketplace add ~/Documents/Project-claude-plugin-activity
+claude plugin marketplace add kamal-here/harness-haveli
 claude plugin install docs-writing@value-harness
 ```
 After install, run `/reload-plugins` or start a new session.

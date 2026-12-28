@@ -76,7 +76,7 @@ def _camel(module):
 
 
 def _hooks_json(plugin_dir, event, module, guard, created):
-    hdir = "scripts" if os.path.isdir(os.path.join(plugin_dir, "scripts")) else "bin"
+    hdir = "bin" if os.path.isdir(os.path.join(plugin_dir, "bin")) and not os.path.isdir(os.path.join(plugin_dir, "scripts")) else "scripts"
     path = os.path.join(plugin_dir, "hooks", "hooks.json")
     if os.path.isfile(path):
         data, err = sm_common.read_json(path)
@@ -154,7 +154,7 @@ def scaffold(kind, name, plugin_dir, model_invoked=False, tier=None, event=None,
         _hooks_json(plugin_dir, event, module, guard, created)
         if guard:
             _register_guard(plugin_dir, module)
-        hdir = "scripts" if os.path.isdir(os.path.join(plugin_dir, "scripts")) else "bin"
+        hdir = "bin" if os.path.isdir(os.path.join(plugin_dir, "bin")) and not os.path.isdir(os.path.join(plugin_dir, "scripts")) else "scripts"
         pyrun = os.path.join(plugin_dir, hdir, "pyrun")
         if not os.path.isfile(pyrun):
             os.makedirs(os.path.dirname(pyrun), exist_ok=True)

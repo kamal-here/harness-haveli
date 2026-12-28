@@ -117,7 +117,11 @@ class Hooks(ScaffoldBase):
         with open(os.path.join(bare, "README.md"), "w") as fh:
             fh.write("# bare\n")
         sm_new.scaffold("hook", "first", bare)
-        self.assertTrue(os.path.isfile(os.path.join(bare, "bin", "pyrun")))
+        # claude.ai and Cowork refuse a plugin with bin/, so a new plugin gets scripts/ (issue #1)
+        self.assertTrue(os.path.isfile(os.path.join(bare, "scripts", "pyrun")))
+        self.assertFalse(os.path.exists(os.path.join(bare, "bin")))
+        with open(os.path.join(bare, "hooks", "hooks.json")) as fh:
+            self.assertIn("${CLAUDE_PLUGIN_ROOT}/scripts/pyrun", fh.read())
         issues = sm_validate.validate_plugin(bare)
         self.assertEqual([i for i in issues if i.level == "error"], [])
 
