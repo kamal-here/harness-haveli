@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 - 2026-12-28
+
+### Changed
+- Moved the helpers `code-check`, `code-redfirst` and `pyrun` from `bin/` to `scripts/`, and the skills and the format hook now call them by full path. The Claude desktop app refuses a plugin that has a `bin/` folder, so the marketplace could not be added there (issue #1). Typing `code-check` as a bare command no longer works; run it by path.
+
+### Fixed
+- Added the SessionStart hook that puts `scripts/` on the PATH, which the other eight plugins got when their helpers moved out of `bin/`. Until now `code-check` and `code-redfirst` only worked by full path.
+
 ## 0.2.0 - 2026-12-06
 
 ### Changed

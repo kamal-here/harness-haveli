@@ -1,6 +1,6 @@
 {
   "name": "research",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Cited research for Claude Code: researcher agents, quote checks against saved pages, license-verdict notes, a clone-folder intake and a scheduled digest reminder.",
   "author": {
     "name": "value-harness"

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 - 2026-12-28
+
+### Changed
+- Moved the helpers from `bin/` to `scripts/`, because the Claude desktop app and claude.ai refuse a plugin that has a `bin/` folder, so this plugin was missing from the marketplace there (issue #1). A SessionStart hook puts `scripts/` on the PATH of the Bash tool, so the helpers still run by bare name in Claude Code; from your own terminal, run them by path.
+
+### Fixed
+- Removed the `<topic>` placeholder from the description of `/docs-writing:explain`. The Claude desktop app strips angle brackets from skill descriptions and warned about it when the marketplace was added; the usage hint stays in `argument-hint`.
+
 ## 0.3.0 - 2026-12-09
 
 ### Added

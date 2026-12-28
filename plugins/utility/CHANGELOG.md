@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 - 2026-12-28
+
+### Changed
+- Moved the helpers from `bin/` to `scripts/`, because the Claude desktop app and claude.ai refuse a plugin that has a `bin/` folder, so this plugin was missing from the marketplace there (issue #1). A SessionStart hook puts `scripts/` on the PATH of the Bash tool, so the helpers still run by bare name in Claude Code; from your own terminal, run them by path.
+
+### Fixed
+- `sm-new` now creates `scripts/pyrun`, not `bin/pyrun`, in a plugin that has no helper folder yet, and writes the hook path to match. The Claude desktop app skips a plugin that has a `bin/` folder, so a plugin made with the old default would not have been listed there.
+
 ## 0.3.1 - 2026-12-06
 
 ### Fixed
