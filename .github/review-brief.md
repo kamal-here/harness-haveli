@@ -12,6 +12,9 @@ matter. Be useful, not loud. Report only what you can show.
   result). No concrete failure, no finding.
 - Skip style, naming and formatting, and everything in "Known and deliberate" below.
 - Never write an email address or a person's real name in a finding or an issue. Refer to a commit by its short hash only.
+- Your answer is posted in public, in a pull request comment or a GitHub issue. For a security finding give the
+  file, the line and the kind of problem (for example "the path check can be bypassed with a symlink"), but no
+  steps to exploit it and no working payload. The owner will ask for details in private.
 
 ## Look for, in this order
 1. **Security.** A guard or hook that can be bypassed or can fail open; a path, symlink or PATH trick that
@@ -41,5 +44,7 @@ One block per finding, most severe first, at most ten:
 - **claim:** one sentence
 - **failure:** the input or state, then the wrong result
 - **fix idea:** one sentence (do not apply it)
+
+If you find nothing worth reporting, answer with exactly `NO FINDINGS` and nothing else.
 
 End with one status line: `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`.
