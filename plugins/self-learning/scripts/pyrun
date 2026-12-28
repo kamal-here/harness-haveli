@@ -1,7 +1,7 @@
 #!/bin/sh
 # pyrun: run a script with the first usable Python >= 3.9 (python3, py -3, python), isolated (-I -S) and without bytecode.
-# One source for every plugin: shared/pyrun is copied to plugins/<p>/bin/pyrun by scripts/sync_shared.py. The copies are
-# byte-identical; the plugin name in a message is taken at run time from the plugin folder (the parent of this bin/).
+# One source for every plugin: shared/pyrun is copied to plugins/<p>/scripts/pyrun by scripts/sync_shared.py. The copies are
+# byte-identical; the plugin name in a message is taken at run time from the plugin folder (the parent of this folder).
 # Leading flags (before the script path):
 #   --strict  no Python found: print the reason on stderr and exit 2 (a PreToolUse hook exit 2 blocks the
 #             tool call; exit 127 would let it run on Claude Code before 2.1.295). Guards use this.
@@ -15,7 +15,7 @@
 #
 # Which interpreter (audit P2-2): the hook runs outside the sandbox, and a sandboxed command can write the
 # project. A `python3` planted in a PATH entry inside the project (.venv/bin, node_modules/.bin, the in-place
-# marketplace's plugins/<p>/bin, ...) would run on every hook event and switch every guard off. So the system dirs are
+# marketplace's plugins/<p>/scripts, ...) would run on every hook event and switch every guard off. So the system dirs are
 # tried first, then the PATH, and these entries are skipped: empty and relative ones, and any entry, or any binary
 # reached through a symlink chain of which any hop is inside a project root ($CLAUDE_PROJECT_DIR; the nearest ancestor of
 # $PWD that has .git or WORKDIR/), $PWD or the plugin root. When $CLAUDE_PROJECT_DIR or $PWD is the file-system root (or

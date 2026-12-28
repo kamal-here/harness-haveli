@@ -52,7 +52,7 @@ Helpers in `scripts/`: `vc-msglint`, `vc-prbody`, `vc-gone`, `vc-sandbox`, `vc-i
 
 ## Install
 ```sh
-claude plugin marketplace add <path-or-repo-of-value-harness>
+claude plugin marketplace add kamal-here/harness-haveli
 claude plugin install version-control@value-harness
 ```
 

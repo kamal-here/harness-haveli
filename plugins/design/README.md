@@ -14,7 +14,7 @@ The G-code parts of this plugin (`design-gcode-check`, the hook, `design-cnc-app
 
 ## Install
 ```sh
-claude plugin marketplace add ~/Documents/Project-claude-plugin-activity
+claude plugin marketplace add kamal-here/harness-haveli
 claude plugin install design@value-harness
 ```
 After an edit, run `/reload-plugins` or start a new session.

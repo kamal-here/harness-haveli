@@ -15,4 +15,4 @@ Added: <!-- which tests, or why none -->
 - [ ] No secrets, personal paths or emails
 - [ ] I did not edit `plugins/*/lib/_vendor` by hand
 
-Changes under `hooks/`, `bin/` or `lib/` need extra review.
+Changes under `hooks/`, `scripts/` or `lib/` need extra review.

@@ -17,7 +17,7 @@ claude plugin install utility@value-harness
 ```
 Pick any plugin from the map below the same way, for example `design@value-harness`. After you install or edit one, run `/reload-plugins` or start a new session. You need Python 3.9 or later; the plugins use only its standard library.
 
-Plugins run Python hooks and put commands from their `bin/` folder on your PATH. Read [What the hooks do](#what-the-hooks-do) and the plugin's own README before you install it.
+Plugins run Python hooks, and each one adds its `scripts/` folder to the PATH of Claude Code's shell commands. Read [What the hooks do](#what-the-hooks-do) and the plugin's own README before you install it.
 
 ## The map
 <p align="center">
@@ -46,7 +46,7 @@ These plugins were built test-first, and the tests cover the scripts and the key
 - `docs-writing`: the `teach` quizzes were checked in Chrome, WebKit and Safari. Firefox is untested.
 
 ## What the hooks do
-Installing a plugin adds its hooks to every project you open. They are local scripts that run through `bin/pyrun`, outside Claude Code's sandbox, with your permissions. Each plugin's README lists what its hooks read and write. To switch one plugin off, run `/plugin disable <plugin>@value-harness`.
+Installing a plugin adds its hooks to every project you open. They are local scripts that run through `scripts/pyrun`, outside Claude Code's sandbox, with your permissions. A small `SessionStart` hook in each plugin (`hooks/export_path.sh`) does one thing: it adds that plugin's `scripts/` folder to the PATH of Claude Code's shell commands. Each plugin's README lists what its hooks read and write. To switch one plugin off, run `/plugin disable <plugin>@value-harness`.
 
 | Plugin | What its hooks do |
 |---|---|
@@ -65,7 +65,7 @@ Installing a plugin adds its hooks to every project you open. They are local scr
 - **Brief contract.** Every plan, slice, handoff, agent goal and subagent prompt has `## OBJECTIVE`, `## CONTEXT` and `## DONE-WHEN`. `brief-lint` checks it.
 - **WORKDIR.** Working files live in `WORKDIR/<YYYY-MM-DD-slug>/` in each project: STATE, WORK-PLAN, handoffs, research, reports and inputs. WORKDIR is gitignored.
 - **Routing.** `plugins/utility/data/routing.json` is the one source for tiers (model and effort). The agents, the routing rule and the `delegate` skill are generated from it.
-- **Runtime.** Python 3.9 standard library only. Hooks run through `bin/pyrun`, which finds `python3`, `py -3` or `python`.
+- **Runtime.** Python 3.9 standard library only. Hooks run through `scripts/pyrun`, which finds `python3`, `py -3` or `python`.
 
 ## Local development
 ```sh

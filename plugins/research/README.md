@@ -12,7 +12,7 @@ Cited research for Claude Code. It has three commands, four skills, four agents 
 
 ## Install
 ```sh
-claude plugin marketplace add ~/Documents/Project-claude-plugin-activity
+claude plugin marketplace add kamal-here/harness-haveli
 claude plugin install research@value-harness
 ```
 After install, run `/reload-plugins` or start a new session. The scripts need Python 3.9 or later. The plugin ships no network code and no telemetry. Searching and fetching use your own tools.

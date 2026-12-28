@@ -12,7 +12,7 @@ The `reviewer` agent and `coding:standards-review` load this file. Implementers 
 ## Runtime
 - Python 3.9 standard library only. No 3.10+ syntax. Why: the only interpreter on the main machine is 3.9.6.
 - Entry scripts run as `python3 -I` and add their own `lib/` to `sys.path`. Why: `-I` drops the script directory from the path.
-- Hooks use exec form through `${CLAUDE_PLUGIN_ROOT}/bin/pyrun`. Never rely on PATH inside a hook. Why: spike S3, plugin `bin/` is not on the hook PATH.
+- Hooks use exec form through `${CLAUDE_PLUGIN_ROOT}/scripts/pyrun`. Never rely on PATH inside a hook. Why: spike S3, a plugin's helper folder is not on the hook PATH. Keep helpers in `scripts/`, never `bin/`: claude.ai and Cowork refuse a plugin that has a `bin/` folder (issue #1).
 - No GNU-only tools (`timeout`, `sed -i` without a suffix, `readlink -f`). Use `command rm`, not `rm`. Why: macOS + user shell aliases.
 
 ## Hooks
