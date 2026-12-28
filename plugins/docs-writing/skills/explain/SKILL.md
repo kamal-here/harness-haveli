@@ -1,6 +1,6 @@
 ---
 name: explain
-description: User-invoked: explain a topic at the lowest output rung that works (text, diagram, HTML page). Asks before video. Run /docs-writing:explain <topic>.
+description: User-invoked: explain a topic at the lowest output rung that works (text, diagram, HTML page). Asks before video. Run /docs-writing:explain followed by the topic.
 disable-model-invocation: true
 argument-hint: <topic>
 allowed-tools: Read
