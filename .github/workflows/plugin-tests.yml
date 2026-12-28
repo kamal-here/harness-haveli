@@ -1,0 +1,34 @@
+# Layer 1 of the review agent: no model, no secret, no cost. Once a week (and on demand) it runs every plugin's
+# full unit-test suite on Python 3.9 and 3.12. The normal CI job (check.yml) runs only the fast checks.
+# continue-on-error is on for the first runs: read them, fix or skip what fails only on a GitHub runner,
+# then remove the line so a red run means something.
+name: plugin-tests
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"   # Monday 03:00 UTC, an hour before the model review
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.12"]
+        plugin: [utility, version-control, workflow, coding, value-ledger, docs-writing, research, self-learning, design]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      # Some tests make commits in a temporary repository and need an identity; it is not a real one.
+      - run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - run: cd plugins/${{ matrix.plugin }}/tests && python3 -B -m unittest discover -s . -p 'test_*.py'
