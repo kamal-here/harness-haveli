@@ -26,15 +26,15 @@ Plugins run Python hooks, and each one adds its `scripts/` folder to the PATH of
 
 | Plugin | Version | What you get |
 |---|---|---|
-| [`utility`](plugins/utility) | 0.3.1 | `skill-manager` authors every skill, agent, hook and rule. Routing tiers run each subagent on the right model and effort. A sourced STATE file per work folder survives restarts. `/fresh` starts a new session with a handoff; `/refresh` restarts and resumes the same one. |
-| [`workflow`](plugins/workflow) | 0.2.0 | `grill`, `glossary`, `to-work-plan`, `run` (gate and fresh review), `afk` (once or loop, with an edit guard), `qa` and `retro`, on local WORK-PLAN files. |
-| [`version-control`](plugins/version-control) | 0.3.0 | A git guard (protected branches, destructive commands, secret scan), Conventional Commits, branches, worktrees, local PR text with a Merge Danger line, and `issue` drafts without secrets or personal paths. |
-| [`coding`](plugins/coding) | 0.2.0 | `tdd`, `diagnose`, `implement` and `standards-review`, `code-check` and `code-redfirst`, and a format-on-edit hook for Python and TS/JS. |
-| [`design`](plugins/design) | 0.2.1 | Contrast-checked tokens, `ui-build`, `diagram`, three layout variants, `theme`, `playground` and a read-only `design-critic` agent. Also `cad-model`, `cam`, `video-explainer`, a G-code text checker with a hook, and `cnc-release` with an approval you type yourself. A check is not a safety proof. |
-| [`docs-writing`](plugins/docs-writing) | 0.3.0 | An output ladder (text, diagram, HTML, video), STE-style rewrite, `claude-md` audit, doc lint, and `teach`: one topic over many sessions, with quizzes and reviews on a schedule. |
-| [`research`](plugins/research) | 0.1.0 | `ask` reports whose quotes are checked against saved pages, four tiered research agents, `note`, `intake`, `watch` and a `research-sources` ledger. |
-| [`self-learning`](plugins/self-learning) | 0.1.1 | A journal of subagent runs, agents with a persona and goal, and a draft-first lesson loop with a verifier, your approval and a trust level. |
-| [`value-ledger`](plugins/value-ledger) | 0.2.0 | Tokens, model mix and cost per session and per subagent, from transcripts, plus outcomes you log and a payoff report. |
+| [`utility`](plugins/utility) | 0.4.0 | `skill-manager` authors every skill, agent, hook and rule. Routing tiers run each subagent on the right model and effort. A sourced STATE file per work folder survives restarts. `/fresh` starts a new session with a handoff; `/refresh` restarts and resumes the same one. |
+| [`workflow`](plugins/workflow) | 0.3.0 | `grill`, `glossary`, `to-work-plan`, `run` (gate and fresh review), `afk` (once or loop, with an edit guard), `qa` and `retro`, on local WORK-PLAN files. |
+| [`version-control`](plugins/version-control) | 0.4.0 | A git guard (protected branches, destructive commands, secret scan), Conventional Commits, branches, worktrees, local PR text with a Merge Danger line, and `issue` drafts without secrets or personal paths. |
+| [`coding`](plugins/coding) | 0.3.0 | `tdd`, `diagnose`, `implement` and `standards-review`, `code-check` and `code-redfirst`, and a format-on-edit hook for Python and TS/JS. |
+| [`design`](plugins/design) | 0.3.0 | Contrast-checked tokens, `ui-build`, `diagram`, three layout variants, `theme`, `playground` and a read-only `design-critic` agent. Also `cad-model`, `cam`, `video-explainer`, a G-code text checker with a hook, and `cnc-release` with an approval you type yourself. A check is not a safety proof. |
+| [`docs-writing`](plugins/docs-writing) | 0.4.0 | An output ladder (text, diagram, HTML, video), STE-style rewrite, `claude-md` audit, doc lint, and `teach`: one topic over many sessions, with quizzes and reviews on a schedule. |
+| [`research`](plugins/research) | 0.2.0 | `ask` reports whose quotes are checked against saved pages, four tiered research agents, `note`, `intake`, `watch` and a `research-sources` ledger. |
+| [`self-learning`](plugins/self-learning) | 0.2.0 | A journal of subagent runs, agents with a persona and goal, and a draft-first lesson loop with a verifier, your approval and a trust level. |
+| [`value-ledger`](plugins/value-ledger) | 0.3.0 | Tokens, model mix and cost per session and per subagent, from transcripts, plus outcomes you log and a payoff report. |
 
 55 skills, 20 agents and 71 command-line helpers in all.
 
