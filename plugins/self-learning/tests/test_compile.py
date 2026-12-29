@@ -332,12 +332,11 @@ class Targets(Base):
                 self.refused("home folder", project=other)
         self.assertFalse(os.path.exists(os.path.join(home, ".claude")))
 
-    def test_at_most_five_compiled_agents(self):
+    def test_no_limit_on_compiled_agents(self):
         self.write(os.path.join(self.project, ".claude", "agents", "hand.md"), "---\nname: hand\n---\n")
-        for n in range(5):
+        for n in range(8):
             self.drafts("a%d" % n)
-            self.compile("a%d" % n)
-        self.refused("at most 5")
+            self.assertTrue(os.path.isfile(self.compile("a%d" % n)[0]))
         self.compile("a0", overwrite=True)
 
 
@@ -354,6 +353,19 @@ class Cli(Base):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("wrote " + self.target(), done.stdout)
         self.assertNotIn("manual only", done.stdout)
+
+    def test_notes_the_session_cost_only_past_five_agents(self):
+        for n in range(4):                  # four others plus digest = five: no note
+            self.drafts("a%d" % n)
+            self.compile("a%d" % n)
+        done = self.run_cli()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("note:", done.stdout)
+        self.drafts("a4")
+        self.compile("a4")                  # six in all
+        done = self.run_cli("--overwrite")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("note: this project now has 6 compiled agents", done.stdout)
 
     def test_reports_the_money_path(self):
         self.drafts("digest", goal_text=goal(None))
