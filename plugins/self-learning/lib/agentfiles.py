@@ -17,7 +17,7 @@ project's agent file of that name may say money path.
 Rules: model and effort must be a pair in TIERS (a copy of the utility routing table; a test compares them). Tools
 default to READ_ONLY; others need allow_wide. A linked target, `.claude` or `.claude/agents` is refused. An existing
 file needs overwrite. The project must be an existing folder that is not the home folder, the file-system root or
-inside a plugin. At most MAX_AGENTS compiled agents per project. No frontmatter line may hold `---`.
+inside a plugin. No limit on compiled agents per project; the CLI warns past WARN_AFTER. No frontmatter line may hold `---`.
 
 Interface:
   money_path(goal_text) -> bool
@@ -53,7 +53,7 @@ __all__ = ["AgentError", "TIERS", "READ_ONLY", "money_path", "project_money_path
 TIERS = (("haiku", "low"), ("sonnet", "low"), ("sonnet", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"),
          ("sonnet", "max"), ("opus", "high"), ("opus", "max"))
 READ_ONLY = ("Read", "Grep", "Glob")
-MAX_AGENTS = 5              # compiled agents per project
+WARN_AFTER = 5              # the CLI notes the session cost past this many compiled agents; nothing is refused
 DESCRIPTION_MAX = 55        # every agent description is loaded in every session
 DRAFT_CAP = 16 * 1024
 CREATOR = "  created_by: self-learning"
@@ -245,8 +245,6 @@ def compile_agent(data, name, project, model, effort, description, tools=None, a
                          % (", ".join(wide), ", ".join(READ_ONLY)))
     project = _project_dir(project)
     path = _target(project, name, overwrite)
-    if _compiled(project, name) >= MAX_AGENTS:
-        raise AgentError("the project already has compiled agents: at most %d" % MAX_AGENTS)
     soul = _split(_draft(data, ident, "SOUL.md"))[1].strip()
     if not soul:
         raise AgentError("SOUL.md is empty")
@@ -301,6 +299,10 @@ def main(argv=None):
     print("wrote %s" % path)
     if money:
         print("money path: learning for this agent is manual only")
+    total = _compiled(project, args.name) + 1
+    if total > WARN_AFTER:
+        print("note: this project now has %d compiled agents; each description is loaded in every session, "
+              "about 15 to 30 tokens per agent" % total)
     return 0
 
 

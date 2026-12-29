@@ -282,6 +282,17 @@ class Note(Base):
         agentfiles.compile_agent(self.data, "notes", self.project, "haiku", "low", "Keeps notes")
         self.assertIn("Keep the release notes of this project accurate.", self.note(self.start()))
 
+    def test_the_sixth_compiled_agent_still_gets_its_note(self):
+        """Issue #16: a project is not limited to five compiled agents, and learning reaches the sixth."""
+        for n in range(5):
+            self.write(os.path.join(self.data, "agents", "other%d" % n, "SOUL.md"), "You help.\n")
+            self.write(os.path.join(self.data, "agents", "other%d" % n, "GOAL.md"), GOAL)
+            agentfiles.compile_agent(self.data, "other%d" % n, self.project, "haiku", "low", "Helps %d" % n)
+        self.goal(compiled=False)
+        self.write(os.path.join(self.data, "agents", "notes", "SOUL.md"), "You keep notes.\n")
+        agentfiles.compile_agent(self.data, "notes", self.project, "haiku", "low", "Keeps notes")
+        self.assertIn("Keep the release notes of this project accurate.", self.note(self.start()))
+
     def test_a_copied_marker_does_not_get_the_goal(self):
         """A cloned repo can ship the marker under a name the user has a goal for; it must not learn the goal."""
         self.goal(compiled=False)

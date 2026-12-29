@@ -112,7 +112,7 @@ sl-compile NAME --model MODEL --effort EFFORT --description TEXT [--tools LIST]
 - It turns `SOUL.md` and `GOAL.md` from `<data>/agents/NAME/` into `<project>/.claude/agents/NAME.md`.
 - Model and effort must be one of: haiku/low, sonnet/low, sonnet/medium, sonnet/high, sonnet/xhigh, sonnet/max, opus/high, opus/max.
 - Tools default to `Read,Grep,Glob`; wider ones need `--allow-wide-tools`. An existing file needs `--overwrite`.
-- The description is at most 55 characters. A project holds at most 5 compiled agents.
+- The description is at most 55 characters. A project can hold any number of compiled agents. Past 5, `sl-compile` adds a note: each description is loaded in every session, about 15 to 30 tokens per agent.
 - Without `--project` and `CLAUDE_PROJECT_DIR`, the current folder is used.
 
 Exit codes: 0 written, 2 refused, usage or file error.
