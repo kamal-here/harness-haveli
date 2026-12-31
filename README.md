@@ -33,7 +33,7 @@ Plugins run Python hooks, and each one adds its `scripts/` folder to the PATH of
 | [`design`](plugins/design) | 0.3.0 | Contrast-checked tokens, `ui-build`, `diagram`, three layout variants, `theme`, `playground` and a read-only `design-critic` agent. Also `cad-model`, `cam`, `video-explainer`, a G-code text checker with a hook, and `cnc-release` with an approval you type yourself. A check is not a safety proof. |
 | [`docs-writing`](plugins/docs-writing) | 0.4.0 | An output ladder (text, diagram, HTML, video), STE-style rewrite, `claude-md` audit, doc lint, and `teach`: one topic over many sessions, with quizzes and reviews on a schedule. |
 | [`research`](plugins/research) | 0.2.0 | `ask` reports whose quotes are checked against saved pages, four tiered research agents, `note`, `intake`, `watch` and a `research-sources` ledger. |
-| [`self-learning`](plugins/self-learning) | 0.2.0 | A journal of subagent runs, agents with a persona and goal, and a draft-first lesson loop with a verifier, your approval and a trust level. |
+| [`self-learning`](plugins/self-learning) | 0.2.1 | A journal of subagent runs, agents with a persona and goal, and a draft-first lesson loop with a verifier, your approval and a trust level. |
 | [`value-ledger`](plugins/value-ledger) | 0.3.0 | Tokens, model mix and cost per session and per subagent, from transcripts, plus outcomes you log and a payoff report. |
 
 55 skills, 20 agents and 71 command-line helpers in all.
